@@ -23,7 +23,7 @@ interface Session {
   stores: Map<string, StoreInstance>;
   /** Every instance the log may still need, including ones a reload replaced. */
   instances: StoreInstance[];
-  /** The event log: the newest `maxChanges` entries, oldest first, with consecutive ids. */
+  /** The event log: the newest `maxEntries` entries, oldest first, with consecutive ids. */
   log: LogEntry[];
   /** The id of the newest entry ever recorded; 0 before the first. */
   lastEntryId: number;
@@ -75,7 +75,7 @@ interface Lifecycle {
 }
 
 /** How many entries a session's log keeps by default (ADR 6). */
-export const DEFAULT_MAX_CHANGES = 10_000;
+export const DEFAULT_MAX_ENTRIES = 10_000;
 
 /**
  * Everything the daemon knows, per session (browser tab): its store instances,
@@ -84,10 +84,10 @@ export const DEFAULT_MAX_CHANGES = 10_000;
  */
 export class Sessions {
   readonly #sessions = new Map<string, Session>();
-  readonly #maxChanges: number;
+  readonly #maxEntries: number;
 
-  constructor(maxChanges = DEFAULT_MAX_CHANGES) {
-    this.#maxChanges = maxChanges;
+  constructor(maxEntries = DEFAULT_MAX_ENTRIES) {
+    this.#maxEntries = maxEntries;
   }
 
   /** An app socket said hello. Reconnecting with a known id continues that session. */
@@ -169,7 +169,7 @@ export class Sessions {
   #append(session: Session, entry: LogEntry): void {
     session.lastEntryId = entry.id;
     session.log.push(entry);
-    while (session.log.length > this.#maxChanges) {
+    while (session.log.length > this.#maxEntries) {
       const dropped = session.log.shift()!;
       if (dropped.kind === 'change') {
         dropped.store.base = dropped.state ?? applyPatch(dropped.store.base, dropped.patch);
@@ -300,13 +300,13 @@ export class Sessions {
   #checkRetained(session: Session, id: number): void {
     if (!Number.isInteger(id) || id < 1 || id > session.lastEntryId) {
       throw new QueryError(
-        `No change #${id} in session ${session.id}. ${session.lastEntryId === 0 ? 'Its log is empty.' : `The newest is #${session.lastEntryId}.`}`,
+        `No entry #${id} in session ${session.id}. ${session.lastEntryId === 0 ? 'Its log is empty.' : `The newest is #${session.lastEntryId}.`}`,
       );
     }
     const oldest = firstRetainedId(session);
     if (id < oldest) {
       throw new QueryError(
-        `#${id} is no longer in the log, which keeps the last ${this.#maxChanges} entries. The oldest is #${oldest}.`,
+        `#${id} is no longer in the log, which keeps the last ${this.#maxEntries} entries. The oldest is #${oldest}.`,
       );
     }
   }
@@ -402,13 +402,10 @@ const UNKNOWN_CAUSE = { confidence: 'unknown' } as const;
 function summarize(entry: LogEntry) {
   const summary = { id: entry.id, kind: entry.kind, store: entry.store.id, time: new Date(entry.time).toISOString() };
   if (entry.kind === 'change') return { ...summary, cause: UNKNOWN_CAUSE };
-  if (entry.kind === 'created' && entry.store.component !== undefined) {
-    return { ...summary, component: entry.store.component };
-  }
-  return summary;
+  return entry.store.component === undefined ? summary : { ...summary, component: entry.store.component };
 }
 
-/** The id of the oldest change in the log, or of the next one if the log is empty. */
+/** The id of the oldest entry in the log, or of the next one if the log is empty. */
 function firstRetainedId(session: Session): number {
   return session.log[0]?.id ?? session.lastEntryId + 1;
 }

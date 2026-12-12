@@ -71,7 +71,7 @@ describe('store instances', () => {
       { id: 4, store: 'cart#2', kind: 'created', component: 'CartComponent' },
       { id: 5, store: 'cart#2', kind: 'change', paths: ['total'] },
     ]);
-    expect(await agent.call('get_change', { id: 3 })).toMatchObject({ id: 3, store: 'cart#1', kind: 'destroyed' });
+    expect(await agent.call('get_change', { id: 3 })).toMatchObject({ id: 3, store: 'cart#1', kind: 'destroyed', component: 'CartComponent' });
     expect(await agent.call('get_state', { store: 'cart#1' })).toEqual({ total: 3 });
     expect(await agent.call('get_state', { store: 'cart', at: 1 })).toEqual({ total: 0 });
   });

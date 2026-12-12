@@ -2,13 +2,13 @@
 import { parseArgs } from 'node:util';
 import { DAEMON_HOST, DEFAULT_PORT } from '@whystate/protocol';
 import { startDaemon } from './daemon.ts';
-import { DEFAULT_MAX_CHANGES } from './sessions.ts';
+import { DEFAULT_MAX_ENTRIES } from './sessions.ts';
 import { serveMcp } from './mcp.ts';
 
 const usage = `Usage:
   whystate [--port <port>] [--max-changes <n>]
                                  Start the daemon (default port ${DEFAULT_PORT}), keeping the
-                                 last n log entries per session (default ${DEFAULT_MAX_CHANGES})
+                                 last n log entries per session (default ${DEFAULT_MAX_ENTRIES})
   whystate mcp [--port <port>]   Serve MCP over stdio, starting the daemon if it isn't running`;
 
 const { values, positionals } = parseArgs({
@@ -22,7 +22,7 @@ const { values, positionals } = parseArgs({
 
 const port = values.port === undefined ? DEFAULT_PORT : Number(values.port);
 const command = positionals[0];
-const maxChanges = values['max-changes'] === undefined ? DEFAULT_MAX_CHANGES : Number(values['max-changes']);
+const maxChanges = values['max-changes'] === undefined ? DEFAULT_MAX_ENTRIES : Number(values['max-changes']);
 
 if (values.help) {
   console.log(usage);

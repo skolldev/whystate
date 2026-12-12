@@ -84,7 +84,7 @@ describe('change history', () => {
       diff: [{ op: 'replace', path: 'total', before: 3, after: 7 }],
       stack: expect.stringContaining('changes.spec.ts'),
     });
-    expect(await agent.callError('get_change', { id: 99 })).toContain('No change #99');
+    expect(await agent.callError('get_change', { id: 99 })).toContain('No entry #99');
   });
 
   it('returns the state as of an older change', async () => {
