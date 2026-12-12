@@ -13,3 +13,7 @@ The skills speak in terms of five canonical triage roles. This file maps those r
 When a skill mentions a role (e.g. "apply the AFK-ready triage label"), use the corresponding label string from this table.
 
 Edit the "Label in our tracker" column to match whatever vocabulary you actually use.
+
+## Before applying `ready-for-agent`
+
+Check the ticket's readiness when you apply `ready-for-agent`, not later. Every MCP tool, option or message that an acceptance criterion names must either exist on `main` or be built by a ticket listed under Blocked by. If one doesn't, move that part of the criterion to the ticket that builds it, then apply the label.

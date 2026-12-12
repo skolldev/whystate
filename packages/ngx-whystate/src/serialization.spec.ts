@@ -197,4 +197,13 @@ describe('state that is not plain JSON', () => {
       kept: true,
     });
   });
+
+  it('tells an agent every tag get_state can return', async () => {
+    const description = await agent.describe('get_state');
+
+    for (const tag of ['Date', 'Map', 'Set', 'Number', 'BigInt', 'Symbol', 'Function', 'Circular', 'Excluded', 'Unserializable']) {
+      expect(description).toContain(`$type: "${tag}"`);
+    }
+    expect(description).toContain('$class');
+  });
 });
