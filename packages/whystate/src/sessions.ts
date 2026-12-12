@@ -49,10 +49,11 @@ interface StoreInstance {
 }
 
 /**
- * One entry of the event log. Changes, and the creation and destruction of
- * store instances, share one sequence of ids, so `at` and `since` take any of them.
+ * One entry of the event log. Changes, the creation and destruction of store
+ * instances, and navigations share one sequence of ids, so `at` and `since`
+ * take any of them.
  */
-type LogEntry = Change | Lifecycle;
+type LogEntry = Change | Lifecycle | Navigation;
 
 /** One recorded change: a `patchState` on a store instance. */
 interface Change {
@@ -64,6 +65,8 @@ interface Change {
   /** The full state after the change, on the app's periodic snapshots. */
   state: JsonValue | undefined;
   stack: string;
+  /** The app's route when the change happened. */
+  route: string | undefined;
 }
 
 /** A store instance was created or destroyed. */
@@ -72,6 +75,14 @@ interface Lifecycle {
   id: number;
   store: StoreInstance;
   time: number;
+}
+
+/** The app's router moved to `route`, a URL after redirects. */
+interface Navigation {
+  kind: 'navigation';
+  id: number;
+  time: number;
+  route: string;
 }
 
 /** How many entries a session's log keeps by default (ADR 6). */
@@ -145,6 +156,10 @@ export class Sessions {
       case 'change':
         this.#recordChange(session, message, now);
         break;
+      case 'navigation':
+        if (typeof message.url !== 'string') throw new Error('A navigation must carry a URL');
+        this.#append(session, { kind: 'navigation', id: session.lastEntryId + 1, time: timeOf(message.time, now), route: message.url });
+        break;
     }
   }
 
@@ -162,6 +177,7 @@ export class Sessions {
       patch: message.patch,
       state: message.state,
       stack: typeof message.stack === 'string' ? message.stack : '',
+      route: typeof message.route === 'string' ? message.route : undefined,
     });
   }
 
@@ -245,9 +261,10 @@ export class Sessions {
   }
 
   /**
-   * The entries in a session's log, oldest first, filtered: changes, and the
-   * creation and destruction of store instances. With `since`, the first
-   * `limit` entries after it; without, the newest `limit`.
+   * The entries in a session's log, oldest first, filtered: changes, the
+   * creation and destruction of store instances, and navigations. With
+   * `since`, the first `limit` entries after it; without, the newest `limit`.
+   * A store filter leaves out navigations; a path filter keeps only changes.
    */
   listChanges(sessionId: string | undefined, filter: ChangeFilter) {
     const session = this.#session(sessionId);
@@ -256,8 +273,9 @@ export class Sessions {
     const sinceTime = typeof since === 'string' ? parseTime(since) : undefined;
     const matches = session.log.filter(
       (entry) =>
-        (filter.store === undefined || entry.store.id === filter.store || entry.store.name === filter.store) &&
-        // Only changes touch paths; a path filter leaves out creations and destructions.
+        (filter.store === undefined ||
+          (entry.kind !== 'navigation' && (entry.store.id === filter.store || entry.store.name === filter.store))) &&
+        // Only changes touch paths; a path filter leaves out every other kind.
         (path === undefined ||
           (entry.kind === 'change' && entry.patch.some((operation) => overlaps(parsePointer(operation.path), path)))) &&
         (since === undefined || (typeof since === 'number' ? entry.id > since : entry.time >= sinceTime!)),
@@ -273,7 +291,7 @@ export class Sessions {
 
   /**
    * One log entry in full. For a change: what it changed (with the values
-   * before and after), its cause and its stack trace.
+   * before and after), its cause, its route and its stack trace.
    */
   getChange(sessionId: string | undefined, id: number) {
     const session = this.#session(sessionId);
@@ -400,8 +418,11 @@ const UNKNOWN_CAUSE = { confidence: 'unknown' } as const;
 
 /** What `list_changes` and `get_change` both say about a log entry. */
 function summarize(entry: LogEntry) {
-  const summary = { id: entry.id, kind: entry.kind, store: entry.store.id, time: new Date(entry.time).toISOString() };
-  if (entry.kind === 'change') return { ...summary, cause: UNKNOWN_CAUSE };
+  const time = new Date(entry.time).toISOString();
+  if (entry.kind === 'navigation') return { id: entry.id, kind: entry.kind, time, route: entry.route };
+  const summary = { id: entry.id, kind: entry.kind, store: entry.store.id, time };
+  // A change's route is null without the router or before its first navigation.
+  if (entry.kind === 'change') return { ...summary, route: entry.route ?? null, cause: UNKNOWN_CAUSE };
   return entry.store.component === undefined ? summary : { ...summary, component: entry.store.component };
 }
 
@@ -422,7 +443,7 @@ function stateAt(session: Session, store: StoreInstance, at: number): JsonValue 
   let snapshot: JsonValue | undefined;
   for (; start >= 0; start -= 1) {
     const entry = session.log[start]!;
-    if (entry.store === store && entry.kind === 'change' && entry.state !== undefined) {
+    if (entry.kind === 'change' && entry.store === store && entry.state !== undefined) {
       snapshot = entry.state;
       break;
     }
@@ -430,7 +451,7 @@ function stateAt(session: Session, store: StoreInstance, at: number): JsonValue 
   let state = snapshot ?? store.base;
   for (let index = start + 1; index <= end; index += 1) {
     const entry = session.log[index]!;
-    if (entry.store === store && entry.kind === 'change') state = applyPatch(state, entry.patch);
+    if (entry.kind === 'change' && entry.store === store) state = applyPatch(state, entry.patch);
   }
   return state;
 }

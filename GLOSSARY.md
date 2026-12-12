@@ -8,7 +8,8 @@ Project name: **whystate**. The Angular library is `ngx-whystate`; the CLI is `w
 - **Change**: one recorded state update: the state patch, timestamp, store instance, and its cause (if known).
 - **Cause**: what triggered a change: store method name and arguments, call stack, and (later) a causal chain across async work.
 - **Entry**: one item in the event log, with an id: a change, a store instance being created or destroyed, or a navigation. _Avoid_: change, for an entry that isn't a state update.
-- **Event log**: the ordered list of entries plus periodic full snapshots, held by the daemon.
+- **Event log**: the ordered list of entries plus periodic full snapshots, held by the daemon. Its entries share one sequence of ids.
+- **Navigation**: an event log entry recording that the app's router moved to a new URL. Each change carries the **route** (URL) of the latest navigation before it.
 - **Daemon**: the local Node process (`npx <tool>`) that receives events from apps over WebSocket and serves the MCP server and the sidecar.
 - **Session**: one connected app instance (one browser tab). The daemon keeps sessions apart.
 - **Sidecar**: the separate UI for browsing and replaying the event log. Replay happens only in the sidecar, never in the app.

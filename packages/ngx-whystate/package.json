@@ -14,7 +14,13 @@
   },
   "peerDependencies": {
     "@angular/core": "^22.0.0",
-    "@ngrx/signals": "^22.0.0"
+    "@ngrx/signals": "^22.0.0",
+    "@angular/router": "^22.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@angular/router": {
+      "optional": true
+    }
   },
   "dependencies": {
     "@whystate/protocol": "workspace:*",
@@ -28,6 +34,7 @@
     "@angular/compiler-cli": "~22.3.3",
     "@angular/core": "~22.3.3",
     "@angular/platform-browser": "~22.3.3",
+    "@angular/router": "~22.3.3",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@ngrx/signals": "22.0.1",
     "@types/node": "^24.19.5",

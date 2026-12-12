@@ -81,15 +81,16 @@ export async function serveMcp(port: number): Promise<void> {
     'list_changes',
     {
       description:
-        'Lists the event log of a session, oldest first. Each entry has an id, a `kind`, a store instance and a time. ' +
-        'Kind `change` is one state change (each patchState is one), with the paths it changed and its cause; kinds `created` and `destroyed` record a store instance starting and ending, and `created` names the providing component if any. ' +
+        'Lists the event log of a session, oldest first. Each entry has an id, a `kind` and a time. ' +
+        'Kind `change` is one state change (each patchState is one), with the paths it changed, its cause and the `route` (URL) the app was on, null before the first navigation or without the router; kinds `created` and `destroyed` record a store instance starting and ending, and `created` names the providing component if any. ' +
+        'In apps that use the router, kind `navigation` records the app moving to a `route` (URL after redirects); it has no store, and a store or path filter leaves it out. ' +
         'Without `since` it returns the newest `limit` matches; with `since`, the first `limit` matches after it. Use get_change for the details of one.',
       inputSchema: {
         store: z.string().optional().describe('Only changes of this store: an instance id such as `cart#2`, or a name such as `cart` for all its instances.'),
         path: z
           .string()
           .optional()
-          .describe('Only changes that touched this path (`items[0].price`), including ones that replaced a parent of it (such as the whole `items` array) or changed something inside it. Leaves out `created` and `destroyed` entries.'),
+          .describe('Only changes that touched this path (`items[0].price`), including ones that replaced a parent of it (such as the whole `items` array) or changed something inside it. Leaves out entries other than changes.'),
         since: z
           .union([z.number().int().positive(), z.string()])
           .optional()
@@ -106,7 +107,7 @@ export async function serveMcp(port: number): Promise<void> {
     'get_change',
     {
       description:
-        'Returns one log entry in full. For a change: its diff (each changed path with its value before and after), its cause and the stack trace captured when it happened. For a `created` or `destroyed` entry: its store instance, time and providing component. ' +
+        'Returns one log entry in full. For a change: its diff (each changed path with its value before and after), its cause, the route it happened on and the stack trace captured when it happened. For a `created` or `destroyed` entry: its store instance, time and providing component. For a `navigation`: its time and route. ' +
         TAGGED_VALUES_GUIDE,
       inputSchema: {
         id: z.number().int().positive().describe('An entry id from list_changes.'),
