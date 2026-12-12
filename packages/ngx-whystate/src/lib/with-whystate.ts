@@ -1,6 +1,6 @@
 import { inject } from '@angular/core';
 import { getState, watchState, withHooks } from '@ngrx/signals';
-import { diff, serialize, storeId } from '@whystate/protocol';
+import { diff, serialize, storeId, type SerializeOptions } from '@whystate/protocol';
 import { WhyStateConnection } from './connection';
 
 export interface WithWhyStateOptions {
@@ -9,7 +9,7 @@ export interface WithWhyStateOptions {
    * Written as in `get_state` (`cache`, `items[0].blob`); `*` matches any key
    * or index (`items[*].blob`). The agent sees `{ $type: 'Excluded' }` there.
    */
-  exclude?: string[];
+  exclude?: SerializeOptions['exclude'];
 }
 
 /**

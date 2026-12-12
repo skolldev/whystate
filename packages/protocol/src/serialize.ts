@@ -25,9 +25,8 @@ export interface SerializeOptions {
  * Never throws: a value that can't be read becomes an `Unserializable` marker.
  */
 export function serialize(value: unknown, options: SerializeOptions = {}): JsonValue {
-  const walk = new Walk((options.exclude ?? []).map(parseStatePath));
   try {
-    return walk.toJson(value);
+    return new Walk((options.exclude ?? []).map(parseStatePath)).toJson(value);
   } catch (error) {
     return unserializable(error);
   }
@@ -36,10 +35,12 @@ export function serialize(value: unknown, options: SerializeOptions = {}): JsonV
 class Walk {
   /** Where the value being serialized sits, as keys and indexes from the root. */
   readonly #path: (string | number)[] = [];
-  /** The objects enclosing it, root first: a reference to one of them is circular. Values reached twice by different routes aren't. */
-  readonly #ancestors: object[] = [];
-  /** How long `#path` was at each ancestor. */
-  readonly #ancestorPaths: number[] = [];
+  /**
+   * The objects enclosing it, root first, with the length of `#path` at each.
+   * A reference to one of them is circular. Values reached twice by different
+   * routes aren't.
+   */
+  readonly #ancestors: { object: object; pathLength: number }[] = [];
   readonly #exclude: string[][];
 
   constructor(exclude: string[][]) {
@@ -54,7 +55,8 @@ class Walk {
       case 'string':
         return value;
       case 'number':
-        return Number.isFinite(value) ? value : { $type: 'Number', value: String(value) };
+        // `-0` is `0` in JSON; keeping it would log a change from `0` that shows as none.
+        return Number.isFinite(value) ? value || 0 : { $type: 'Number', value: String(value) };
       case 'bigint':
         return { $type: 'BigInt', value: value.toString() };
       case 'symbol':
@@ -65,18 +67,14 @@ class Walk {
     if (value === null) return null;
 
     const object = value as object;
-    const depth = this.#ancestors.indexOf(object);
-    if (depth !== -1) {
-      return { $type: 'Circular', path: formatStatePath(this.#path.slice(0, this.#ancestorPaths[depth])) };
-    }
+    const ancestor = this.#ancestors.find((enclosing) => enclosing.object === object);
+    if (ancestor) return { $type: 'Circular', path: formatStatePath(this.#path.slice(0, ancestor.pathLength)) };
 
-    this.#ancestors.push(object);
-    this.#ancestorPaths.push(this.#path.length);
+    this.#ancestors.push({ object, pathLength: this.#path.length });
     try {
       return this.#objectToJson(object);
     } finally {
       this.#ancestors.pop();
-      this.#ancestorPaths.pop();
     }
   }
 
@@ -96,9 +94,15 @@ class Walk {
     if (object instanceof Set) return { $type: 'Set', values: [...object].map((item, index) => this.#child(item, 'values', index)) };
     if (Array.isArray(object)) return object.map((item: unknown, index) => this.#child(item, index));
 
-    const result: { [key: string]: JsonValue } = {};
+    // No prototype, so an own `__proto__` key is kept like any other.
+    const result = Object.create(null) as { [key: string]: JsonValue };
     const prototype = Object.getPrototypeOf(object) as object | null;
     if (prototype !== null && prototype !== Object.prototype) result['$class'] = className(prototype);
+    // An error's name and message aren't own enumerable fields.
+    if (object instanceof Error) {
+      result['name'] = this.#child(object.name, 'name');
+      result['message'] = this.#child(object.message, 'message');
+    }
     for (const key of Object.keys(object)) {
       let item: unknown;
       try {

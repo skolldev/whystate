@@ -115,6 +115,14 @@ describe('state that is not plain JSON', () => {
     expect(await agent.call('get_state', { store: 'order', path: 'total.amount' })).toBe(12);
   });
 
+  it('keeps the class, name and message of an error', async () => {
+    TestBed.inject(WidgetStore).setOdd(new TypeError('price is not a number'));
+
+    await expect
+      .poll(() => agent.call('get_state', { store: 'widget', path: 'odd' }))
+      .toEqual({ $class: 'TypeError', name: 'TypeError', message: 'price is not a number' });
+  });
+
   it('replaces a function with a marker', async () => {
     TestBed.inject(WidgetStore).setCallback(function notify() {});
 
