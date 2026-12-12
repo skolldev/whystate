@@ -446,23 +446,57 @@ function summarize(entry: LogEntry) {
   return entry.store.component === undefined ? summary : { ...summary, component: entry.store.component };
 }
 
-/** A cause as `list_changes` shows it: its confidence and the chain of method names (`checkout > clearCart`). */
+/**
+ * A cause as `list_changes` shows it: its confidence and the chain of method
+ * names (`checkout > clearCart`), or for an ambiguous cause each candidate's.
+ */
 function causeSummary(cause: Cause) {
-  if (cause.confidence === 'unknown') return { confidence: cause.confidence };
-  return { confidence: cause.confidence, chain: cause.calls.map((call) => call.method).join(' > ') };
+  switch (cause.confidence) {
+    case 'unknown':
+      return { confidence: cause.confidence };
+    case 'ambiguous':
+      return { confidence: cause.confidence, candidates: cause.candidates.map(chainOf) };
+    case 'exact':
+    case 'likely':
+      return { confidence: cause.confidence, chain: chainOf(cause.calls) };
+  }
 }
 
-/** A cause as `get_change` shows it: its summary plus each call's store and arguments. */
+/** A cause as `get_change` shows it: with each call's store and arguments, for its chain or each candidate's. */
 function causeInFull(cause: Cause) {
-  return {
-    ...causeSummary(cause),
-    ...(cause.confidence === 'unknown' ? {} : { calls: cause.calls.map(({ storeId, method, args }) => ({ store: storeId, method, args })) }),
-  };
+  switch (cause.confidence) {
+    case 'unknown':
+      return { confidence: cause.confidence };
+    case 'ambiguous':
+      return {
+        confidence: cause.confidence,
+        candidates: cause.candidates.map((calls) => ({ chain: chainOf(calls), calls: callsInFull(calls) })),
+      };
+    case 'exact':
+    case 'likely':
+      return { ...causeSummary(cause), calls: callsInFull(cause.calls) };
+  }
 }
 
-/** The method calls in a cause's chain; none for an unknown cause. */
+function chainOf(calls: MethodCall[]): string {
+  return calls.map((call) => call.method).join(' > ');
+}
+
+function callsInFull(calls: MethodCall[]) {
+  return calls.map(({ storeId, method, args }) => ({ store: storeId, method, args }));
+}
+
+/** The method calls in a cause's chain, or in any of its candidates' chains; none for an unknown cause. */
 function callsOf(cause: Cause): MethodCall[] {
-  return cause.confidence === 'unknown' ? [] : cause.calls;
+  switch (cause.confidence) {
+    case 'unknown':
+      return [];
+    case 'ambiguous':
+      return cause.candidates.flat();
+    case 'exact':
+    case 'likely':
+      return cause.calls;
+  }
 }
 
 /** The id of the oldest entry in the log, or of the next one if the log is empty. */
@@ -535,13 +569,26 @@ function isPatch(value: unknown): value is JsonPatch {
 /** Whether `value` looks like a cause. Checked on arrival, like patches. */
 function isCause(value: unknown): value is Cause {
   if (typeof value !== 'object' || value === null) return false;
-  const cause = value as { confidence?: unknown; calls?: unknown };
-  if (cause.confidence === 'unknown') return true;
+  const cause = value as { confidence?: unknown; calls?: unknown; candidates?: unknown };
+  switch (cause.confidence) {
+    case 'unknown':
+      return true;
+    case 'exact':
+    case 'likely':
+      return isChain(cause.calls);
+    case 'ambiguous':
+      return Array.isArray(cause.candidates) && cause.candidates.every(isChain);
+    default:
+      return false;
+  }
+}
+
+/** Whether `value` is a non-empty chain of method calls. */
+function isChain(value: unknown): value is MethodCall[] {
   return (
-    cause.confidence === 'exact' &&
-    Array.isArray(cause.calls) &&
-    cause.calls.length > 0 &&
-    cause.calls.every(
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.every(
       (call: unknown) =>
         typeof call === 'object' &&
         call !== null &&
