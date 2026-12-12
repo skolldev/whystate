@@ -323,13 +323,37 @@ pause
 # ── 8 ────────────────────────────────────────────────────────────────────
 stage "Playwright browsers (optional)"
 say "Ticket #11 runs a Playwright smoke test. The sandbox can't install browsers itself"
-say "(no root), so it uses ~/.cache/ms-playwright from this host, read-only."
-if [[ -d "$HOME/.cache/ms-playwright" ]]; then
-  printf '  %s✓%s already installed\n' "$GREEN" "$RESET"
-elif confirm "Install Chromium and its system libraries now (about 300 MB, needs sudo)?"; then
-  npx -y playwright install --with-deps chromium
+say "(no root), so it uses ~/.cache/ms-playwright from this host, read-only. It needs"
+say "the Chromium revision of the demo's pinned @playwright/test, not the latest one."
+PW_INSTALL="pnpm --dir packages/demo exec playwright install --with-deps chromium"
+# Folders the pinned Playwright installs Chromium into, read from its
+# playwright-core's browsers.json, e.g. "chromium-1259 chromium_headless_shell-1259".
+PW_DIRS=$(cd "$REPO_DIR/packages/demo" && node -e '
+  const { dirname, join } = require("node:path");
+  const test = require.resolve("@playwright/test/package.json");
+  const pw = require.resolve("playwright/package.json", { paths: [test] });
+  const core = dirname(require.resolve("playwright-core/package.json", { paths: [pw] }));
+  const { browsers } = require(join(core, "browsers.json"));
+  const dirs = browsers.filter(b => b.name === "chromium" || b.name === "chromium-headless-shell")
+    .map(b => `${b.name.replaceAll("-", "_")}-${b.revision}`);
+  if (!dirs.length) throw new Error("no chromium in " + join(core, "browsers.json"));
+  console.log(dirs.join(" "));
+') || PW_DIRS=""
+PW_CACHE="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"
+PW_MISSING=()
+for dir in $PW_DIRS; do
+  [[ -d "$PW_CACHE/$dir" ]] || PW_MISSING+=("$dir")
+done
+if [[ -z "$PW_DIRS" ]]; then
+  warn "couldn't read the pinned Playwright's Chromium revision"
+  SKIPPED+=("Playwright browsers: before #11, run '$PW_INSTALL' in $REPO_DIR")
+elif (( ${#PW_MISSING[@]} == 0 )); then
+  printf '  %s✓%s already installed: %s\n' "$GREEN" "$RESET" "$PW_DIRS"
+elif say "Missing from $PW_CACHE: ${PW_MISSING[*]}" \
+  && confirm "Install it with '$PW_INSTALL' (about 300 MB, needs sudo)?"; then
+  (cd "$REPO_DIR" && $PW_INSTALL)
 else
-  SKIPPED+=("Playwright browsers: before #11, run 'npx playwright install --with-deps chromium' in $REPO_DIR")
+  SKIPPED+=("Playwright browsers: before #11, run '$PW_INSTALL' in $REPO_DIR")
 fi
 pause
 
