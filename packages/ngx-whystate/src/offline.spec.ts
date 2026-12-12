@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { patchState, signalStore, withMethods, withState } from '@ngrx/signals';
 import { provideWhyState, withWhyState } from './public-api';
-import { appUrl, connectAgent, freePort, linkTo, startDaemon, type Agent, type Daemon, type Link } from './testing/harness';
+import { appUrl, connectAgent, freePort, linkTo, startDaemon, type Agent, type Daemon, type Entry, type Link } from './testing/harness';
 
 const CartStore = signalStore(
   { providedIn: 'root' },
@@ -62,13 +62,9 @@ describe('while the daemon is down', () => {
 
     const agent = await startDaemonAndAgent();
 
-    await expect.poll(() => agent.call('list_changes')).toMatchObject([
-      { id: 1, kind: 'created' },
-      { id: 2, kind: 'change' },
-      { id: 3, kind: 'change' },
-    ]);
+    const [, first] = await agent.entries([{ kind: 'created' }, { kind: 'change' }, { kind: 'change' }]);
     expect(await agent.call('get_state', { store: 'cart', path: 'total' })).toBe(3);
-    expect(await agent.call('get_state', { store: 'cart', path: 'total', at: 2 })).toBe(1);
+    expect(await agent.call('get_state', { store: 'cart', path: 'total', at: first!.id })).toBe(1);
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("can't reach the daemon"));
   });
@@ -77,7 +73,7 @@ describe('while the daemon is down', () => {
     let agent = await startDaemonAndAgent();
     const cart = openApp();
     cart.add(1);
-    await expect.poll(() => agent.call('list_changes')).toMatchObject([{ kind: 'created' }, { id: 2, kind: 'change' }]);
+    await agent.entries([{ kind: 'created' }, { kind: 'change' }]);
 
     await agent.close();
     await daemon!.stop();
@@ -88,13 +84,9 @@ describe('while the daemon is down', () => {
     agent = await startDaemonAndAgent();
 
     // The new daemon's history starts at the restart, from the state the old one last had.
-    await expect.poll(() => agent.call('list_changes')).toMatchObject([
-      { id: 1, kind: 'created' },
-      { id: 2, kind: 'change' },
-      { id: 3, kind: 'change' },
-    ]);
-    expect(await agent.call('get_state', { store: 'cart', path: 'total', at: 1 })).toBe(1);
-    expect(await agent.call('get_state', { store: 'cart', path: 'total', at: 2 })).toBe(3);
+    const [created, first] = await agent.entries([{ kind: 'created' }, { kind: 'change' }, { kind: 'change' }]);
+    expect(await agent.call('get_state', { store: 'cart', path: 'total', at: created!.id })).toBe(1);
+    expect(await agent.call('get_state', { store: 'cart', path: 'total', at: first!.id })).toBe(3);
     expect(await agent.call('get_state', { store: 'cart', path: 'total' })).toBe(6);
     expect(await agent.call('list_stores')).toMatchObject([{ store: 'cart#1', alive: true }]);
     expect(warn).toHaveBeenCalledTimes(1);
@@ -107,14 +99,16 @@ describe('while the daemon is down', () => {
     const agent = await startDaemonAndAgent();
 
     await expect.poll(() => agent.call('get_state', { store: 'cart', path: 'total' })).toBe(1_500);
-    const entries = (await agent.call('list_changes', { limit: 1_000 })) as { kind: string }[];
-    expect(entries[0]).toMatchObject({ id: 1, kind: 'created' });
+    const entries = (await agent.call('list_changes', { limit: 1_000 })) as Entry[];
+    const [created, first] = entries;
+    expect(created).toMatchObject({ kind: 'created' });
+    expect(first).toMatchObject({ kind: 'change' });
     const kept = entries.filter((entry) => entry.kind === 'change').length;
     expect(kept).toBeGreaterThan(0);
     expect(kept).toBeLessThan(1_500);
     // The instance starts at the state the dropped changes led to, so the ones kept still add up.
-    expect(await agent.call('get_state', { store: 'cart', path: 'total', at: 1 })).toBe(1_500 - kept);
-    expect(await agent.call('get_state', { store: 'cart', path: 'total', at: 2 })).toBe(1_500 - kept + 1);
+    expect(await agent.call('get_state', { store: 'cart', path: 'total', at: created!.id })).toBe(1_500 - kept);
+    expect(await agent.call('get_state', { store: 'cart', path: 'total', at: first!.id })).toBe(1_500 - kept + 1);
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
@@ -123,7 +117,7 @@ describe('while the daemon is down', () => {
     link = await linkTo(port);
     const cart = openApp({ url: link.url });
     cart.add(1);
-    await expect.poll(() => agent.call('list_changes')).toMatchObject([{ kind: 'created' }, { id: 2, kind: 'change' }]);
+    await agent.entries([{ kind: 'created' }, { kind: 'change' }]);
 
     link.cut();
     await expect.poll(() => warn).toHaveBeenCalled();
@@ -132,11 +126,7 @@ describe('while the daemon is down', () => {
 
     await expect.poll(() => agent.call('get_state', { store: 'cart', path: 'total' })).toBe(3);
     // The store's announcement on reconnect matches what the daemon has, so it adds no entry.
-    expect(await agent.call('list_changes')).toMatchObject([
-      { id: 1, kind: 'created' },
-      { id: 2, kind: 'change' },
-      { id: 3, kind: 'change' },
-    ]);
+    expect(await agent.call('list_changes')).toMatchObject([{ kind: 'created' }, { kind: 'change' }, { kind: 'change' }]);
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
@@ -146,7 +136,7 @@ describe('while the daemon is down', () => {
     // No snapshots, which would otherwise repair the state soon after.
     const cart = openApp({ url: link.url, snapshotEvery: 100_000 });
     cart.add(1);
-    await expect.poll(() => agent.call('list_changes')).toMatchObject([{ kind: 'created' }, { id: 2, kind: 'change' }]);
+    const [, first] = await agent.entries([{ kind: 'created' }, { kind: 'change' }]);
 
     link.cut();
     await expect.poll(() => warn).toHaveBeenCalled();
@@ -156,7 +146,7 @@ describe('while the daemon is down', () => {
     link.restore();
 
     await expect.poll(() => agent.call('get_state', { store: 'cart' })).toEqual({ total: 1_501, coupon: 'SAVE10' });
-    expect(await agent.call('get_state', { store: 'cart', path: 'total', at: 2 })).toBe(1);
+    expect(await agent.call('get_state', { store: 'cart', path: 'total', at: first!.id })).toBe(1);
     expect(await agent.call('list_stores')).toMatchObject([{ store: 'cart#1', alive: true }]);
     expect(warn).toHaveBeenCalledTimes(1);
   });

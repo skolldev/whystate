@@ -94,7 +94,7 @@ export const DEFAULT_MAX_ENTRIES = 10_000;
 
 /**
  * Everything the daemon knows, per session (browser tab): its store instances,
- * their current state and the event log of their changes, kept in memory across
+ * their current state and their event log, kept in memory across
  * app reloads, plus the queries the MCP tools answer from it.
  */
 export class Sessions {
@@ -284,7 +284,7 @@ export class Sessions {
    * `since`, the first `limit` entries after it; without, the newest `limit`.
    * A store filter leaves out navigations; a path filter keeps only changes.
    */
-  listChanges(sessionId: string | undefined, filter: ChangeFilter) {
+  listEntries(sessionId: string | undefined, filter: EntryFilter) {
     const session = this.#session(sessionId);
     const path = filter.path === undefined ? undefined : parseStatePath(filter.path);
     const since = filter.since;
@@ -313,16 +313,16 @@ export class Sessions {
    * One log entry in full. For a change: what it changed (with the values
    * before and after), its cause, its route and its stack trace.
    */
-  getChange(sessionId: string | undefined, id: number) {
+  getEntry(sessionId: string | undefined, id: number) {
     const session = this.#session(sessionId);
     this.#checkRetained(session, id);
-    const change = session.log[id - firstRetainedId(session)]!;
-    if (change.kind !== 'change') return summarize(change);
-    const before = stateAt(session, change.store, id - 1);
+    const entry = session.log[id - firstRetainedId(session)]!;
+    if (entry.kind !== 'change') return summarize(entry);
+    const before = stateAt(session, entry.store, id - 1);
     return {
-      ...summarize(change),
-      cause: causeInFull(change.cause),
-      diff: change.patch.map((operation) => {
+      ...summarize(entry),
+      cause: causeInFull(entry.cause),
+      diff: entry.patch.map((operation) => {
         const segments = parsePointer(operation.path);
         return {
           op: operation.op,
@@ -331,7 +331,7 @@ export class Sessions {
           ...(operation.op === 'remove' ? {} : { after: operation.value }),
         };
       }),
-      stack: change.stack,
+      stack: entry.stack,
     };
   }
 
@@ -422,14 +422,14 @@ export class Sessions {
   }
 }
 
-export interface ChangeFilter {
+export interface EntryFilter {
   /** A store instance id (`cart#2`) or a store name (`cart`, all its instances). */
   store?: string;
   /** Changes with a call of this method anywhere in their cause's chain. */
   method?: string;
   /** Changes that touched this path, a parent of it or a child of it. */
   path?: string;
-  /** Changes after this change id, or at or after this ISO time. */
+  /** Entries after this entry id, or at or after this ISO time. */
   since?: number | string;
   limit?: number;
 }
@@ -446,23 +446,57 @@ function summarize(entry: LogEntry) {
   return entry.store.component === undefined ? summary : { ...summary, component: entry.store.component };
 }
 
-/** A cause as `list_changes` shows it: its confidence and the chain of method names (`checkout > clearCart`). */
+/**
+ * A cause as `list_changes` shows it: its confidence and the chain of method
+ * names (`checkout > clearCart`), or for an ambiguous cause each candidate's.
+ */
 function causeSummary(cause: Cause) {
-  if (cause.confidence === 'unknown') return { confidence: cause.confidence };
-  return { confidence: cause.confidence, chain: cause.calls.map((call) => call.method).join(' > ') };
+  switch (cause.confidence) {
+    case 'unknown':
+      return { confidence: cause.confidence };
+    case 'ambiguous':
+      return { confidence: cause.confidence, candidates: cause.candidates.map(chainOf) };
+    case 'exact':
+    case 'likely':
+      return { confidence: cause.confidence, chain: chainOf(cause.calls) };
+  }
 }
 
-/** A cause as `get_change` shows it: its summary plus each call's store and arguments. */
+/** A cause as `get_change` shows it: with each call's store and arguments, for its chain or each candidate's. */
 function causeInFull(cause: Cause) {
-  return {
-    ...causeSummary(cause),
-    ...(cause.confidence === 'unknown' ? {} : { calls: cause.calls.map(({ storeId, method, args }) => ({ store: storeId, method, args })) }),
-  };
+  switch (cause.confidence) {
+    case 'unknown':
+      return { confidence: cause.confidence };
+    case 'ambiguous':
+      return {
+        confidence: cause.confidence,
+        candidates: cause.candidates.map((calls) => ({ chain: chainOf(calls), calls: callsInFull(calls) })),
+      };
+    case 'exact':
+    case 'likely':
+      return { ...causeSummary(cause), calls: callsInFull(cause.calls) };
+  }
 }
 
-/** The method calls in a cause's chain; none for an unknown cause. */
+function chainOf(calls: MethodCall[]): string {
+  return calls.map((call) => call.method).join(' > ');
+}
+
+function callsInFull(calls: MethodCall[]) {
+  return calls.map(({ storeId, method, args }) => ({ store: storeId, method, args }));
+}
+
+/** The method calls in a cause's chain, or in any of its candidates' chains; none for an unknown cause. */
 function callsOf(cause: Cause): MethodCall[] {
-  return cause.confidence === 'unknown' ? [] : cause.calls;
+  switch (cause.confidence) {
+    case 'unknown':
+      return [];
+    case 'ambiguous':
+      return cause.candidates.flat();
+    case 'exact':
+    case 'likely':
+      return cause.calls;
+  }
 }
 
 /** The id of the oldest entry in the log, or of the next one if the log is empty. */
@@ -471,9 +505,9 @@ function firstRetainedId(session: Session): number {
 }
 
 /**
- * The state of `store` as of change `at` (after it): from the newest snapshot
+ * The state of `store` as of entry `at` (after it): from the newest snapshot
  * of that store at or before `at` still in the log, or from its base, with the
- * patches since applied. `at` must be no older than the change before the
+ * patches since applied. `at` must be no older than the entry before the
  * oldest one in the log.
  */
 function stateAt(session: Session, store: StoreInstance, at: number): JsonValue {
@@ -535,13 +569,26 @@ function isPatch(value: unknown): value is JsonPatch {
 /** Whether `value` looks like a cause. Checked on arrival, like patches. */
 function isCause(value: unknown): value is Cause {
   if (typeof value !== 'object' || value === null) return false;
-  const cause = value as { confidence?: unknown; calls?: unknown };
-  if (cause.confidence === 'unknown') return true;
+  const cause = value as { confidence?: unknown; calls?: unknown; candidates?: unknown };
+  switch (cause.confidence) {
+    case 'unknown':
+      return true;
+    case 'exact':
+    case 'likely':
+      return isChain(cause.calls);
+    case 'ambiguous':
+      return Array.isArray(cause.candidates) && cause.candidates.every(isChain);
+    default:
+      return false;
+  }
+}
+
+/** Whether `value` is a non-empty chain of method calls. */
+function isChain(value: unknown): value is MethodCall[] {
   return (
-    cause.confidence === 'exact' &&
-    Array.isArray(cause.calls) &&
-    cause.calls.length > 0 &&
-    cause.calls.every(
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.every(
       (call: unknown) =>
         typeof call === 'object' &&
         call !== null &&
@@ -566,7 +613,7 @@ function timeOf(time: unknown, now: number): number {
 
 function parseTime(time: string): number {
   const parsed = Date.parse(time);
-  if (Number.isNaN(parsed)) throw new QueryError(`since must be a change id or an ISO time, not ${time}.`);
+  if (Number.isNaN(parsed)) throw new QueryError(`since must be an entry id or an ISO time, not ${time}.`);
   return parsed;
 }
 

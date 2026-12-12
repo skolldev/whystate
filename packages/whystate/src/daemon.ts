@@ -12,10 +12,10 @@ export interface RunningDaemon {
 
 /**
  * Starts the daemon on `port` (0 picks a free one), keeping the last
- * `maxChanges` log entries per session. Rejects if the port is taken.
+ * `maxEntries` log entries per session. Rejects if the port is taken.
  */
-export async function startDaemon(port: number, maxChanges?: number): Promise<RunningDaemon> {
-  const sessions = new Sessions(maxChanges);
+export async function startDaemon(port: number, maxEntries?: number): Promise<RunningDaemon> {
+  const sessions = new Sessions(maxEntries);
   const sockets = new WebSocketServer({ noServer: true });
   const server = createServer((request, response) => {
     handleHttp(sessions, request, response).catch((error: unknown) => {
@@ -119,7 +119,7 @@ function answer(sessions: Sessions, tool: string, args: Record<string, unknown>)
     case 'get_state':
       return sessions.getState(session, requiredString(args, 'store'), optionalString(args, 'path'), optionalInteger(args, 'at'));
     case 'list_changes':
-      return sessions.listChanges(session, {
+      return sessions.listEntries(session, {
         store: optionalString(args, 'store'),
         method: optionalString(args, 'method'),
         path: optionalString(args, 'path'),
@@ -127,7 +127,7 @@ function answer(sessions: Sessions, tool: string, args: Record<string, unknown>)
         limit: optionalInteger(args, 'limit'),
       });
     case 'get_change':
-      return sessions.getChange(session, requiredInteger(args, 'id'));
+      return sessions.getEntry(session, requiredInteger(args, 'id'));
     default:
       throw new QueryError(`Unknown tool ${tool}`);
   }
@@ -159,7 +159,7 @@ function optionalInteger(args: Record<string, unknown>, key: string): number | u
   return value as number;
 }
 
-/** A change id or an ISO time. */
+/** An entry id or an ISO time. */
 function optionalSince(args: Record<string, unknown>): number | string | undefined {
   return typeof args['since'] === 'string' ? args['since'] : optionalInteger(args, 'since');
 }

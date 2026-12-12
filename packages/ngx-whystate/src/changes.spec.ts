@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { patchState, signalStore, withMethods, withState } from '@ngrx/signals';
 import { provideWhyState, withWhyState } from './public-api';
-import { useSeamOne } from './testing/harness';
+import { ids, useSeamOne } from './testing/harness';
 
 const CartStore = signalStore(
   { providedIn: 'root' },
@@ -31,11 +31,11 @@ describe('change history', () => {
     cart.addItem('apple', 3);
     cart.applyCoupon('SAVE10');
 
-    await expect.poll(() => seam.agent.call('list_changes')).toMatchObject([
-      { id: 1, store: 'cart#1', kind: 'created' },
-      { id: 2, store: 'cart#1', kind: 'change', paths: ['items'], cause: { confidence: 'exact', chain: 'addItem' } },
-      { id: 3, store: 'cart#1', kind: 'change', paths: ['total'], cause: { confidence: 'exact', chain: 'addItem' } },
-      { id: 4, store: 'cart#1', kind: 'change', paths: ['coupon'], cause: { confidence: 'exact', chain: 'applyCoupon' } },
+    await seam.agent.entries([
+      { store: 'cart#1', kind: 'created' },
+      { store: 'cart#1', kind: 'change', paths: ['items'], cause: { confidence: 'exact', chain: 'addItem' } },
+      { store: 'cart#1', kind: 'change', paths: ['total'], cause: { confidence: 'exact', chain: 'addItem' } },
+      { store: 'cart#1', kind: 'change', paths: ['coupon'], cause: { confidence: 'exact', chain: 'applyCoupon' } },
     ]);
   });
 
@@ -45,9 +45,18 @@ describe('change history', () => {
     cart.applyCoupon('SAVE10');
     cart.addItem('pear', 4);
 
-    await expect.poll(() => seam.agent.call('list_changes', { path: 'total' })).toMatchObject([{ id: 3 }, { id: 6 }]);
-    expect(await seam.agent.call('list_changes', { path: 'items[0].price' })).toMatchObject([{ id: 2 }, { id: 5 }]);
-    expect(await seam.agent.call('list_changes', { path: 'coupon', store: 'cart' })).toMatchObject([{ id: 4 }]);
+    const [, apple, appleTotal, coupon, pear, pearTotal] = await seam.agent.entries([
+      { kind: 'created' },
+      { kind: 'change', paths: ['items'] },
+      { kind: 'change', paths: ['total'] },
+      { kind: 'change', paths: ['coupon'] },
+      { kind: 'change', paths: ['items'] },
+      { kind: 'change', paths: ['total'] },
+    ]);
+
+    expect(ids(await seam.agent.call('list_changes', { path: 'total' }))).toEqual(ids([appleTotal, pearTotal]));
+    expect(ids(await seam.agent.call('list_changes', { path: 'items[0].price' }))).toEqual(ids([apple, pear]));
+    expect(ids(await seam.agent.call('list_changes', { path: 'coupon', store: 'cart' }))).toEqual(ids([coupon]));
     expect(await seam.agent.call('list_changes', { store: 'basket' })).toEqual([]);
   });
 
@@ -56,8 +65,16 @@ describe('change history', () => {
     cart.addItem('apple', 3);
     cart.addItem('pear', 4);
 
-    await expect.poll(() => seam.agent.call('list_changes', { limit: 2 })).toMatchObject([{ id: 4 }, { id: 5 }]);
-    expect(await seam.agent.call('list_changes', { since: 1, limit: 2 })).toMatchObject([{ id: 2 }, { id: 3 }]);
+    const all = await seam.agent.entries([
+      { kind: 'created' },
+      { kind: 'change', paths: ['items'] },
+      { kind: 'change', paths: ['total'] },
+      { kind: 'change', paths: ['items'] },
+      { kind: 'change', paths: ['total'] },
+    ]);
+
+    expect(ids(await seam.agent.call('list_changes', { limit: 2 }))).toEqual(ids(all.slice(3)));
+    expect(ids(await seam.agent.call('list_changes', { since: all[0]!.id, limit: 2 }))).toEqual(ids(all.slice(1, 3)));
   });
 
   it('returns one change with its diff, its stack trace and its cause', async () => {
@@ -65,14 +82,25 @@ describe('change history', () => {
     cart.addItem('apple', 3);
     cart.addItem('pear', 4);
 
-    await expect.poll(() => seam.agent.call('get_change', { id: 5 })).toMatchObject({
-      id: 5,
+    const [, , , , pearTotal] = await seam.agent.entries([
+      { kind: 'created' },
+      { kind: 'change', paths: ['items'] },
+      { kind: 'change', paths: ['total'] },
+      { kind: 'change', paths: ['items'] },
+      { kind: 'change', paths: ['total'] },
+    ]);
+
+    expect(await seam.agent.call('get_change', { id: pearTotal!.id })).toMatchObject({
+      id: pearTotal!.id,
+      kind: 'change',
       store: 'cart#1',
       cause: { confidence: 'exact', calls: [{ method: 'addItem', args: ['pear', 4] }] },
       diff: [{ op: 'replace', path: 'total', before: 3, after: 7 }],
       stack: expect.stringContaining('changes.spec.ts'),
     });
-    expect(await seam.agent.callError('get_change', { id: 99 })).toContain('No entry #99');
+    // The newest entry is the pear's total, so the id after it isn't in the log yet.
+    const unknown = pearTotal!.id + 1;
+    expect(await seam.agent.callError('get_change', { id: unknown })).toContain(`No entry #${unknown}`);
   });
 
   it('returns the state as of an older change', async () => {
@@ -82,16 +110,23 @@ describe('change history', () => {
     cart.applyCoupon('SAVE10');
     cart.addItem('pear', 4);
 
-    await expect.poll(() => seam.agent.call('get_state', { store: 'cart', path: 'total' })).toBe(7);
-    // #1 is the store's creation.
-    expect(await seam.agent.call('get_state', { store: 'cart', at: 1 })).toEqual({ items: [], total: 0, coupon: null });
-    expect(await seam.agent.call('get_state', { store: 'cart', at: 2 })).toEqual({
+    const [created, apple, , coupon, pear] = await seam.agent.entries([
+      { kind: 'created' },
+      { kind: 'change', paths: ['items'] },
+      { kind: 'change', paths: ['total'] },
+      { kind: 'change', paths: ['coupon'] },
+      { kind: 'change', paths: ['items'] },
+      { kind: 'change', paths: ['total'] },
+    ]);
+
+    expect(await seam.agent.call('get_state', { store: 'cart', at: created!.id })).toEqual({ items: [], total: 0, coupon: null });
+    expect(await seam.agent.call('get_state', { store: 'cart', at: apple!.id })).toEqual({
       items: [{ name: 'apple', price: 3 }],
       total: 0,
       coupon: null,
     });
-    expect(await seam.agent.call('get_state', { store: 'cart#1', at: 4, path: 'coupon' })).toBe('SAVE10');
-    expect(await seam.agent.call('get_state', { store: 'cart', at: 5 })).toEqual({
+    expect(await seam.agent.call('get_state', { store: 'cart#1', at: coupon!.id, path: 'coupon' })).toBe('SAVE10');
+    expect(await seam.agent.call('get_state', { store: 'cart', at: pear!.id })).toEqual({
       items: [
         { name: 'apple', price: 3 },
         { name: 'pear', price: 4 },
@@ -108,14 +143,20 @@ describe('change history', () => {
     cart.applyCoupon('SAVE10');
     cart.addItem('pear', 4);
 
-    // #1 is the store's creation, which the cap drops too.
-    await expect.poll(() => seam.agent.call('list_changes')).toMatchObject([{ id: 4 }, { id: 5 }, { id: 6 }]);
-    expect(await seam.agent.call('get_state', { store: 'cart', at: 4 })).toEqual({
+    // The store's creation is dropped too.
+    const [oldestKept] = await seam.agent.entries([
+      { kind: 'change', paths: ['coupon'] },
+      { kind: 'change', paths: ['items'] },
+      { kind: 'change', paths: ['total'] },
+    ]);
+    expect(await seam.agent.call('get_state', { store: 'cart', at: oldestKept!.id })).toEqual({
       items: [{ name: 'apple', price: 3 }],
       total: 3,
       coupon: 'SAVE10',
     });
-    expect(await seam.agent.callError('get_state', { store: 'cart', at: 3 })).toContain('no longer in the log');
+    expect(await seam.agent.callError('get_state', { store: 'cart', at: oldestKept!.id - 1 })).toContain(
+      'no longer in the log',
+    );
   });
 
   it("tells an agent what get_state's `at` may point to", async () => {
