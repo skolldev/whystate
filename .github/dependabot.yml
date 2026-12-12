@@ -1,0 +1,19 @@
+# Each @ngrx/signals minor and patch release arrives as a PR that bumps the
+# exact dev pin, so CI runs the causes test against it before users install
+# that version under the peer range (ADR 27).
+version: 2
+updates:
+  - package-ecosystem: npm # also covers pnpm workspaces
+    directory: /packages/ngx-whystate
+    schedule:
+      interval: weekly
+    allow:
+      - dependency-name: '@ngrx/signals'
+    ignore:
+      # Each major is adopted on purpose (ADR 13).
+      - dependency-name: '@ngrx/signals'
+        update-types: ['version-update:semver-major']
+    # Unlike `increase`, this rewrites a requirement only when the new release
+    # falls outside it: the exact pin is bumped and stays exact, and the caret
+    # peer range, which every minor already satisfies, is left alone.
+    versioning-strategy: increase-if-necessary
