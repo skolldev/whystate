@@ -29,6 +29,29 @@ Status: first slice in progress. An agent can see connected sessions, stores, th
 
 MCP tools so far: `list_sessions`, `list_stores`, `get_state(store, path?, at?)`, `list_changes(store?, path?, since?, limit?)` (the event log: changes, store creation and destruction, navigations, NgRx events) and `get_change(id)`. All are read-only.
 
+## Demo
+
+`packages/demo` is a small fruit shop that shows every kind of cause: a search `rxMethod` and an async `loadFeatured` (`exact`, then `likely`, or `ambiguous` with both in flight), a cart driven by the NgRx events plugin (each reducer change has its event as its `exact` cause), and a `checkout` method that calls into the catalog and dispatches an event (nested chains such as `checkout > recordSale` and `checkout > [Cart] cleared`).
+
+1. Start the daemon: `pnpm --filter whystate exec node --conditions=source src/cli.ts`. It listens on port 4747.
+2. Start the demo app in dev mode: `pnpm --filter @whystate/demo start`, and open http://localhost:4200/. It connects to the daemon on 4747; to use one on another port, open it with the daemon's address, e.g. `http://localhost:4200/?daemon=ws://127.0.0.1:5000/app`.
+3. Connect an agent: add an MCP server that runs the CLI with `mcp`, from the repo root:
+
+   ```json
+   {
+     "mcpServers": {
+       "whystate": {
+         "command": "node",
+         "args": ["--conditions=source", "packages/whystate/src/cli.ts", "mcp"]
+       }
+     }
+   }
+   ```
+
+   (With Claude Code: `claude mcp add whystate -- node --conditions=source packages/whystate/src/cli.ts mcp`.) It starts the daemon itself if step 1 was skipped. Click around the shop, then ask the agent why `cart.total` went back to 0.
+
+`pnpm --filter @whystate/demo test` runs the Playwright smoke test: it starts its own daemon and dev server on random ports, clicks through the shop and checks what an agent sees. It needs Chromium: `pnpm --filter @whystate/demo exec playwright install chromium`. `pnpm --filter @whystate/demo build` makes a production build and fails if it holds any whystate code.
+
 ## Develop
 
 pnpm workspace, Node 24:
@@ -36,6 +59,7 @@ pnpm workspace, Node 24:
 - `packages/protocol`: `@whystate/protocol`, the versioned messages between app and daemon.
 - `packages/ngx-whystate`: the Angular library (built with the Angular CLI). Holds the seam 1 tests.
 - `packages/whystate`: the CLI, daemon and MCP server.
+- `packages/demo`: the demo app and the Playwright smoke test.
 - `tools/lint`: the ESLint config.
 
 `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`. Tests run the CLI from source (`node --conditions=source`), so they need no build.

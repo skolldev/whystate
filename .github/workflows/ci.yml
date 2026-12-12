@@ -22,5 +22,8 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # The browser for the Playwright smoke test (seam 2), at the version the
+      # demo's exact @playwright/test pin expects.
+      - run: pnpm --filter @whystate/demo exec playwright install --with-deps chromium
       # The same command agents and people run locally: lint, typecheck, test, build.
       - run: pnpm check

@@ -1,0 +1,7 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "outDir": "dist/out-tsc", "rootDir": ".." },
+  // ngx-whystate and @whystate/protocol are consumed from their TypeScript sources, which the Angular
+  // compiler only accepts as part of the program.
+  "include": ["src/**/*.ts", "../ngx-whystate/src/public-api.ts", "../ngx-whystate/src/lib/**/*.ts", "../protocol/src/**/*.ts"]
+}

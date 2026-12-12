@@ -1,0 +1,35 @@
+{
+  "name": "@whystate/demo",
+  "private": true,
+  "version": "0.0.0",
+  "description": "A demo shop that shows every kind of cause, and the Playwright smoke test that drives it",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "start": "ng serve",
+    "build": "ng build && node scripts/check-production-build.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.e2e.json",
+    "test": "playwright test"
+  },
+  "dependencies": {
+    "@angular/common": "~22.3.3",
+    "@angular/compiler": "~22.3.3",
+    "@angular/core": "~22.3.3",
+    "@angular/platform-browser": "~22.3.3",
+    "@angular/router": "~22.3.3",
+    "@ngrx/signals": "22.0.1",
+    "ngx-whystate": "workspace:*",
+    "rxjs": "^7.8.2",
+    "tslib": "^2.8.1"
+  },
+  "devDependencies": {
+    "@angular/build": "~22.3.1",
+    "@angular/cli": "~22.3.1",
+    "@angular/compiler-cli": "~22.3.3",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@playwright/test": "1.66.0",
+    "@types/node": "^24.19.5",
+    "typescript": "~6.0.3",
+    "whystate": "workspace:*"
+  }
+}

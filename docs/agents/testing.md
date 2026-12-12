@@ -24,7 +24,12 @@ Vitest with Angular TestBed, in `packages/ngx-whystate`. Examples: `src/whystate
 
 ## Seam 2: the Playwright smoke test
 
-One test that drives the demo app in a real browser with the daemon running (#11). Not built yet.
+One Playwright test, `packages/demo/e2e/smoke.spec.ts`, drives the demo app in a real browser with the daemon running, and asserts through a real MCP client that the changes are there with their causes and confidence levels. It proves the real WebSocket connection and the dev-mode wiring; everything else is seam 1's job.
+
+- **Its fixtures start everything** (`e2e/fixtures.ts`): `ng serve --port 0` for the demo app in dev mode, a daemon (`whystate --port 0`) and a `whystate mcp` process, each from source, each on a random free port. The test opens the app with `?daemon=<the daemon's WebSocket URL>`, which the demo passes to `provideWhyState({ url })`. Playwright's `webServer` isn't used: it needs a fixed port.
+- **Run it** with `pnpm --filter @whystate/demo test`. It needs Chromium at the version the exact `@playwright/test` pin expects. CI installs it; the sandbox reads the host's from `PLAYWRIGHT_BROWSERS_PATH` (`scripts/setup-wsl-host.sh`), so bump the pin only together with the host's browsers.
+- **Take the page fixture last** in the test's arguments, so the page closes before the daemon stops; otherwise the app warns that it lost the daemon.
+- **The production build check is not a test**: `pnpm --filter @whystate/demo build` runs `scripts/check-production-build.ts` after `ng build`, which fails if the bundle holds whystate code or a `WebSocket`.
 
 ## Environment traps
 
@@ -52,7 +57,7 @@ Real `@Component` classes work in seam 1 tests (spike #14). Provide the store in
 
 ## Dependency build scripts
 
-`pnpm-workspace.yaml` decides which dependencies may run install scripts, so installs behave the same in the sandbox and in CI. `esbuild` is allowed. `@parcel/watcher`, `lmdb` and `msgpackr-extract` are ignored: they're optional native speed-ups for the Angular CLI. A new dependency that needs its script goes in `onlyBuiltDependencies`. Playwright needs no install script; its browsers are a separate download (#11).
+`pnpm-workspace.yaml` decides which dependencies may run install scripts, so installs behave the same in the sandbox and in CI. `esbuild` is allowed. `@parcel/watcher`, `lmdb` and `msgpackr-extract` are ignored: they're optional native speed-ups for the Angular CLI. A new dependency that needs its script goes in `onlyBuiltDependencies`. Playwright needs no install script; its browsers are a separate download (see seam 2).
 
 ## Before committing
 
