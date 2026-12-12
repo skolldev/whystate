@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { patchState, signalStore, withMethods, withState } from '@ngrx/signals';
 import { provideWhyState, withWhyState } from './public-api';
-import { connectAgent, freePort, startDaemon, stopDaemonOnPort, type Agent, type Daemon } from './testing/harness';
+import { appUrl, connectAgent, freePort, startDaemon, stopDaemonOnPort, type Agent, type Daemon } from './testing/harness';
 
 const CartStore = signalStore(
   { providedIn: 'root' },
@@ -87,7 +87,7 @@ describe('whystate mcp without a running daemon', () => {
 
   it('starts the daemon in the background, which outlives the agent session', async () => {
     const firstAgent = await connectAgent(port);
-    TestBed.configureTestingModule({ providers: [provideWhyState({ url: `ws://127.0.0.1:${port}/app` })] });
+    TestBed.configureTestingModule({ providers: [provideWhyState({ url: appUrl(port) })] });
     TestBed.inject(CartStore).addItem('apple', 3);
 
     await expect.poll(() => firstAgent.call('get_state', { store: 'cart', path: 'total' })).toBe(3);

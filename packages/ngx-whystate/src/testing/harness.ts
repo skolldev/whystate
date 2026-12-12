@@ -1,10 +1,11 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
-import { createServer, type AddressInfo } from 'node:net';
+import { connect, createServer, type AddressInfo, type Socket } from 'node:net';
 import { createInterface } from 'node:readline';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { APP_SOCKET_PATH, DAEMON_HOST } from '@whystate/protocol';
 
 /**
  * The `whystate` CLI, run from its TypeScript source. `--conditions=source`
@@ -30,11 +31,62 @@ export async function startDaemon(options: { maxChanges?: number; port?: number 
   const child = spawn(cliCommand.command, [...cliCommand.args, '--port', port, ...maxChanges], {
     stdio: ['ignore', 'pipe', 'inherit'],
   });
-  const listening = await readPort(child);
+  const boundPort = await readPort(child);
   return {
-    port: listening,
-    url: `ws://127.0.0.1:${listening}/app`,
+    port: boundPort,
+    url: appUrl(boundPort),
     stop: () => stopProcess(child),
+  };
+}
+
+/** What an app passes to `provideWhyState({ url })` to reach a daemon on `port`. */
+export function appUrl(port: number): string {
+  return `ws://${DAEMON_HOST}:${port}${APP_SOCKET_PATH}`;
+}
+
+export interface Link {
+  /** What an app passes to `provideWhyState({ url })` to reach the daemon through the link. */
+  url: string;
+  /** Drops every connection through the link and refuses new ones, while the daemon keeps running. */
+  cut(): void;
+  /** Lets connections through again. */
+  restore(): void;
+  close(): Promise<void>;
+}
+
+/** A TCP link between the app and a daemon on `port`, which a test can cut like a flaky network. */
+export async function linkTo(port: number): Promise<Link> {
+  const sockets = new Set<Socket>();
+  let cut = false;
+  const server = createServer((app) => {
+    if (cut) {
+      app.destroy();
+      return;
+    }
+    const daemon = connect(port, DAEMON_HOST);
+    for (const socket of [app, daemon]) {
+      sockets.add(socket);
+      socket.on('close', () => sockets.delete(socket));
+      socket.on('error', () => undefined);
+    }
+    app.pipe(daemon).pipe(app);
+    app.on('close', () => daemon.destroy());
+    daemon.on('close', () => app.destroy());
+  });
+  await new Promise<void>((resolve) => server.listen(0, DAEMON_HOST, resolve));
+  return {
+    url: appUrl((server.address() as AddressInfo).port),
+    cut() {
+      cut = true;
+      for (const socket of sockets) socket.destroy();
+    },
+    restore() {
+      cut = false;
+    },
+    close() {
+      for (const socket of sockets) socket.destroy();
+      return new Promise((resolve) => server.close(() => resolve()));
+    },
   };
 }
 

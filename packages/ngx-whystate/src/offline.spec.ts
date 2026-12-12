@@ -1,14 +1,17 @@
 import { TestBed } from '@angular/core/testing';
 import { patchState, signalStore, withMethods, withState } from '@ngrx/signals';
 import { provideWhyState, withWhyState } from './public-api';
-import { connectAgent, freePort, startDaemon, type Agent, type Daemon } from './testing/harness';
+import { appUrl, connectAgent, freePort, linkTo, startDaemon, type Agent, type Daemon, type Link } from './testing/harness';
 
 const CartStore = signalStore(
   { providedIn: 'root' },
-  withState({ total: 0 }),
+  withState({ total: 0, coupon: null as string | null }),
   withMethods((store) => ({
     add(price: number): void {
       patchState(store, (state) => ({ total: state.total + price }));
+    },
+    applyCoupon(coupon: string): void {
+      patchState(store, { coupon });
     },
   })),
   withWhyState('cart'),
@@ -18,6 +21,7 @@ describe('while the daemon is down', () => {
   let port: number;
   let daemon: Daemon | undefined;
   let agent: Agent | undefined;
+  let link: Link | undefined;
   let warn: ReturnType<typeof vi.spyOn>;
 
   beforeEach(async () => {
@@ -29,12 +33,13 @@ describe('while the daemon is down', () => {
     TestBed.resetTestingModule();
     await agent?.close();
     await daemon?.stop();
-    agent = daemon = undefined;
+    await link?.close();
+    agent = daemon = link = undefined;
     warn.mockRestore();
   });
 
-  function openApp() {
-    TestBed.configureTestingModule({ providers: [provideWhyState({ url: `ws://127.0.0.1:${port}/app` })] });
+  function openApp(options: { url?: string; snapshotEvery?: number } = {}) {
+    TestBed.configureTestingModule({ providers: [provideWhyState({ url: appUrl(port), ...options })] });
     return TestBed.inject(CartStore);
   }
 
@@ -98,6 +103,27 @@ describe('while the daemon is down', () => {
     expect(kept).toBeLessThan(1_500);
     // The state as of the oldest change kept still adds up.
     expect(await agent.call('get_state', { store: 'cart', path: 'total', at: 1 })).toBe(1_500 - kept + 1);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('catches a daemon that stayed up across a dropped connection up with the changes the buffer dropped', async () => {
+    const agent = await startDaemonAndAgent();
+    link = await linkTo(port);
+    // No snapshots, which would otherwise repair the state soon after.
+    const cart = openApp({ url: link.url, snapshotEvery: 100_000 });
+    cart.add(1);
+    await expect.poll(() => agent.call('list_changes')).toMatchObject([{ id: 1 }]);
+
+    link.cut();
+    await expect.poll(() => warn).toHaveBeenCalled();
+    // The coupon is the oldest change, so the full buffer drops it.
+    cart.applyCoupon('SAVE10');
+    for (let change = 0; change < 1_500; change += 1) cart.add(1);
+    link.restore();
+
+    await expect.poll(() => agent.call('get_state', { store: 'cart' })).toEqual({ total: 1_501, coupon: 'SAVE10' });
+    expect(await agent.call('get_state', { store: 'cart', path: 'total', at: 1 })).toBe(1);
+    expect(await agent.call('list_stores')).toMatchObject([{ store: 'cart#1', alive: true }]);
     expect(warn).toHaveBeenCalledTimes(1);
   });
 });

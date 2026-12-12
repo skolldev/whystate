@@ -121,13 +121,15 @@ export class WhyStateConnection {
     const socket = this.#socket;
     if (socket?.readyState === WebSocket.OPEN && this.#buffer.length === 0) {
       socket.send(JSON.stringify(message));
-      if (message.type !== 'navigation') {
-        const store = this.#live.get(message.storeId);
-        if (store) store.sent = store.latest;
-      }
+      if (message.type !== 'navigation') this.#markSent(this.#live.get(message.storeId));
       return;
     }
     this.#enqueue(message);
+  }
+
+  /** Everything reported about `store` has been written to a socket. */
+  #markSent(store: LiveStore | undefined): void {
+    if (store) store.sent = store.latest;
   }
 
   /**
@@ -148,6 +150,8 @@ export class WhyStateConnection {
           this.#buffer[createdAt] = { ...created, state: dropped.state ?? applyPatch(created.state, dropped.patch) };
         }
       }
+      // With no change buffered, the oldest message went: a buffer full of
+      // nothing but store instances created and destroyed loses the oldest.
     }
     this.#buffer.push(message);
   }
@@ -169,7 +173,7 @@ export class WhyStateConnection {
       socket.send(JSON.stringify(hello));
       for (const message of this.#buffer) socket.send(JSON.stringify(message));
       this.#buffer = [];
-      for (const store of this.#live.values()) store.sent = store.latest;
+      for (const store of this.#live.values()) this.#markSent(store);
     });
     // A failed connection fires `error` and then `close`; `close` handles both.
     socket.addEventListener('error', () => undefined);

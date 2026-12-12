@@ -46,14 +46,15 @@ describe('sessions', () => {
 
   /** Starts the same app in a second browser tab, with its own session. */
   function openSecondTab() {
-    const firstTabSession = sessionStorage.getItem('whystate.sessionId');
+    // A new tab starts with empty session storage; the first tab keeps its own.
+    const firstTabStorage = Object.entries(sessionStorage);
     sessionStorage.clear();
     const tab = createEnvironmentInjector(
       [provideWhyState({ url: daemon.url }), CartStore],
       TestBed.inject(EnvironmentInjector),
     );
-    // Back to the first tab's storage, as a real tab would have it.
-    if (firstTabSession !== null) sessionStorage.setItem('whystate.sessionId', firstTabSession);
+    sessionStorage.clear();
+    for (const [key, value] of firstTabStorage) sessionStorage.setItem(key, value);
     return { cart: tab.get(CartStore), close: () => tab.destroy() };
   }
 
