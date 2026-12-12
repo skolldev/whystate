@@ -70,9 +70,10 @@ describe('causes', () => {
     TestBed.inject(CartStore).addItem('apple', 3);
 
     await expect.poll(() => agent.call('list_changes')).toMatchObject([
-      { id: 1, store: 'cart#1', cause: { confidence: 'exact', chain: 'addItem' } },
+      { id: 1, store: 'cart#1', kind: 'created' },
+      { id: 2, store: 'cart#1', kind: 'change', cause: { confidence: 'exact', chain: 'addItem' } },
     ]);
-    expect(await agent.call('get_change', { id: 1 })).toMatchObject({
+    expect(await agent.call('get_change', { id: 2 })).toMatchObject({
       cause: { confidence: 'exact', chain: 'addItem', calls: [{ store: 'cart#1', method: 'addItem', args: ['apple', 3] }] },
     });
   });
@@ -83,11 +84,12 @@ describe('causes', () => {
     cart.replaceAll([{ name: 'pear', price: 4 }]);
 
     await expect.poll(() => agent.call('list_changes')).toMatchObject([
-      { id: 1, cause: { confidence: 'exact', chain: 'addItem' } },
-      { id: 2, cause: { confidence: 'exact', chain: 'replaceAll > clear' } },
-      { id: 3, cause: { confidence: 'exact', chain: 'replaceAll > addItem' } },
+      { id: 1, kind: 'created' },
+      { id: 2, cause: { confidence: 'exact', chain: 'addItem' } },
+      { id: 3, cause: { confidence: 'exact', chain: 'replaceAll > clear' } },
+      { id: 4, cause: { confidence: 'exact', chain: 'replaceAll > addItem' } },
     ]);
-    expect(await agent.call('get_change', { id: 3 })).toMatchObject({
+    expect(await agent.call('get_change', { id: 4 })).toMatchObject({
       cause: {
         calls: [
           { store: 'cart#1', method: 'replaceAll', args: [[{ name: 'pear', price: 4 }]] },
@@ -102,11 +104,13 @@ describe('causes', () => {
     TestBed.inject(OrderStore).checkout();
 
     await expect.poll(() => agent.call('list_changes')).toMatchObject([
-      { id: 1, store: 'cart#1', cause: { chain: 'addItem' } },
-      { id: 2, store: 'order#1', cause: { confidence: 'exact', chain: 'checkout' } },
-      { id: 3, store: 'cart#1', cause: { confidence: 'exact', chain: 'checkout > clear' } },
+      { id: 1, store: 'cart#1', kind: 'created' },
+      { id: 2, store: 'cart#1', cause: { chain: 'addItem' } },
+      { id: 3, store: 'order#1', kind: 'created' },
+      { id: 4, store: 'order#1', cause: { confidence: 'exact', chain: 'checkout' } },
+      { id: 5, store: 'cart#1', cause: { confidence: 'exact', chain: 'checkout > clear' } },
     ]);
-    expect(await agent.call('get_change', { id: 3 })).toMatchObject({
+    expect(await agent.call('get_change', { id: 5 })).toMatchObject({
       cause: {
         calls: [
           { store: 'order#1', method: 'checkout', args: [] },
@@ -120,8 +124,8 @@ describe('causes', () => {
     TestBed.inject(CartStore).addItem('apple', 3);
     TestBed.inject(OrderStore).checkout();
 
-    await expect.poll(() => agent.call('list_changes', { method: 'checkout' })).toMatchObject([{ id: 2 }, { id: 3 }]);
-    expect(await agent.call('list_changes', { method: 'clear' })).toMatchObject([{ id: 3 }]);
+    await expect.poll(() => agent.call('list_changes', { method: 'checkout' })).toMatchObject([{ id: 4 }, { id: 5 }]);
+    expect(await agent.call('list_changes', { method: 'clear' })).toMatchObject([{ id: 5 }]);
     expect(await agent.call('list_changes', { method: 'clear', store: 'order' })).toEqual([]);
   });
 
@@ -132,10 +136,11 @@ describe('causes', () => {
     counter.increment();
 
     await expect.poll(() => agent.call('list_changes')).toMatchObject([
-      { id: 1, store: 'counter#1', cause: { confidence: 'unknown' } },
+      { id: 1, store: 'counter#1', kind: 'created' },
       { id: 2, store: 'counter#1', cause: { confidence: 'unknown' } },
+      { id: 3, store: 'counter#1', cause: { confidence: 'unknown' } },
     ]);
-    expect(await agent.call('get_change', { id: 1 })).toMatchObject({ cause: { confidence: 'unknown' } });
+    expect(await agent.call('get_change', { id: 2 })).toMatchObject({ cause: { confidence: 'unknown' } });
     const uncaused = warn.mock.calls.filter(([message]) => String(message).includes('withWhyState()'));
     expect(uncaused).toEqual([[expect.stringContaining('counter#1 changed outside any of its methods')]]);
   });
@@ -150,7 +155,7 @@ describe('causes', () => {
     cart.addItem('apple', 3);
 
     expect(cart.count()).toBe(1);
-    await expect.poll(() => agent.call('get_change', { id: 1 })).toMatchObject({
+    await expect.poll(() => agent.call('get_change', { id: 2 })).toMatchObject({
       cause: { confidence: 'exact', calls: [{ store: 'cart#1', method: 'addItem' }] },
     });
     expect(warn.mock.calls.filter(([message]) => String(message).includes('cannot be overridden'))).toEqual([]);
