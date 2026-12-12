@@ -59,7 +59,8 @@ export function withWhyState<Input extends SignalStoreFeatureResult>(
       const method = methods[key];
       if (typeof method === 'function') methods[key] = wrapMethod(tracked, String(key), method as (...args: unknown[]) => unknown);
     }
-    const probe = new InstanceProbe();
+    // A probe already here is an outer withWhyState()'s, from a nested feature: pass the instance on to it too.
+    const probe = new InstanceProbe(methods[INSTANCE_PROBE]);
     // Defined, not assigned, or the accessor would take `methods` for the instance.
     Object.defineProperty(methods, INSTANCE_PROBE, { value: probe, enumerable: true });
     const wrapped = { ...store, methods: methods as typeof store.methods };
@@ -69,8 +70,8 @@ export function withWhyState<Input extends SignalStoreFeatureResult>(
         // ADR 27: the wrappers rely on how @ngrx/signals builds the store, which
         // it doesn't document. If a release drops them, every cause is unknown,
         // and ADR 15's advice to move withWhyState() would be wrong.
-        const unwrappable = probe.checked && !hasWrappers(probe.instance, methods);
-        if (unwrappable) {
+        const wrappersDropped = probe.canCheck && !hasWrappers(probe.instance, methods);
+        if (wrappersDropped) {
           connection.warnOnce(
             `unwrappable:${name}`,
             `whystate: can't wrap the methods of ${name} stores on this version of @ngrx/signals, ` +
@@ -98,7 +99,7 @@ export function withWhyState<Input extends SignalStoreFeatureResult>(
           if (patch.length === 0) return;
           changes += 1;
           const cause = currentCause(tracked);
-          if (cause.confidence === 'unknown' && !unwrappable) {
+          if (cause.confidence === 'unknown' && !wrappersDropped) {
             // ADR 15: the usual reason is a method defined after withWhyState().
             connection.warnOnce(
               `uncaused:${name}`,
@@ -144,9 +145,20 @@ const INSTANCE_PROBE = Symbol('whystate instance probe');
 
 /** Learns the store instance that the methods holding it were copied onto. */
 class InstanceProbe {
-  /** False when the probe's accessor couldn't be installed, so there is nothing to check. */
-  readonly checked = installProbeAccessor();
-  instance: object | undefined;
+  /** False when the probe's accessor couldn't be installed on `Object.prototype`, so there is nothing to check. */
+  readonly canCheck = installProbeAccessor();
+  #instance: object | undefined;
+
+  constructor(private readonly outer?: unknown) {}
+
+  get instance(): object | undefined {
+    return this.#instance;
+  }
+
+  set instance(instance: object) {
+    this.#instance = instance;
+    if (this.outer instanceof InstanceProbe) this.outer.instance = instance;
+  }
 }
 
 let probeAccessorInstalled = false;

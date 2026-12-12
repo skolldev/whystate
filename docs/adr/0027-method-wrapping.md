@@ -7,7 +7,7 @@ Status: accepted (2026-12-12)
 - It does not use `withMethods()`. That function warns when a member is overridden ("SignalStore members cannot be overridden").
 - **Two guards:**
   - The causes test "replaces each method with a wrapper under its own name, without NgRx warning about overridden members" checks the mechanism against the pinned dev version.
-  - In dev mode, a check in `onInit` confirms that the instance's methods are the wrappers. If they aren't, `withWhyState()` warns once that it can't wrap methods on this `@ngrx/signals` version. In that case it doesn't give ADR 15's advice to move `withWhyState()` to the end of the store. This covers whatever version the app installed. To be built in #42.
+  - In dev mode, a check in `onInit` confirms that the instance's methods are the wrappers. If they aren't, `withWhyState()` warns once that it can't wrap methods on this `@ngrx/signals` version. In that case it doesn't give ADR 15's advice to move `withWhyState()` to the end of the store. This covers whatever version the app installed. Built in #42: since NgRx never hands a feature the instance, a hidden probe member finds it as `signalStore` copies members onto it.
 - **Version policy:**
   - Users get the peer range `^22.0.0`.
   - The dev dependency is pinned to an exact version.
