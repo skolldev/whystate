@@ -91,12 +91,26 @@ export interface NavigationMessage {
 }
 
 /**
- * Why a change happened (ADR 16).
- * - `exact`: made synchronously inside a wrapped store method. `calls` is the
- *   chain of wrapped methods that led to it, outermost first, across stores.
- * - `unknown`: made outside any wrapped method.
+ * Why a change happened (ADR 16). Each chain is the wrapped method calls that
+ * led to the change, outermost first, across stores.
+ * - `exact`: made synchronously inside a wrapped store method; `calls` is the
+ *   chain that led to it.
+ * - `likely`: made outside any wrapped method while exactly one async method
+ *   of the changed store instance was in flight; `calls` is the chain that
+ *   started that method.
+ * - `ambiguous`: as `likely`, but several were in flight; `candidates` holds
+ *   each one's chain, in the order they started.
+ * - `unknown`: made outside any wrapped method with none in flight.
+ *
+ * An async method is one that returned a promise, in flight until it settles,
+ * or an `rxMethod` call, in flight until the work it started completes, errors
+ * or is cancelled.
  */
-export type Cause = { confidence: 'exact'; calls: MethodCall[] } | { confidence: 'unknown' };
+export type Cause =
+  | { confidence: 'exact'; calls: MethodCall[] }
+  | { confidence: 'likely'; calls: MethodCall[] }
+  | { confidence: 'ambiguous'; candidates: MethodCall[][] }
+  | { confidence: 'unknown' };
 
 /**
  * What an agent is told a cause's confidence means. MCP tool descriptions
@@ -104,7 +118,12 @@ export type Cause = { confidence: 'exact'; calls: MethodCall[] } | { confidence:
  */
 export const CAUSE_GUIDE =
   'A cause has a confidence: `exact` when the change was made synchronously inside a store method, with the chain of method calls that led to it, ' +
-  'outermost first, across stores (`checkout > clearCart`); `unknown` when it was made outside any method.';
+  'outermost first, across stores (`checkout > clearCart`); ' +
+  '`likely` when it was made later, after an `await` or inside an `rxMethod` pipeline, while exactly one async method of that store instance was still running, ' +
+  'with the chain that started that method (a guess: the change came from no method directly); ' +
+  '`ambiguous` when several were running, with each candidate\'s chain and no way to tell which one made the change; ' +
+  '`unknown` when it was made outside any method with none running. ' +
+  'An async method is one that returned a promise, running until it settles, or an `rxMethod` call, running until the work it started completes, errors or is cancelled.';
 
 /** One call of a wrapped store method. */
 export interface MethodCall {

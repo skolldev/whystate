@@ -1,5 +1,5 @@
+import { Observable, type Subscription } from 'rxjs';
 import { serialize, type Cause, type MethodCall } from '@whystate/protocol';
-
 
 /**
  * The wrapped store methods running right now, outermost first. One stack for
@@ -9,19 +9,114 @@ import { serialize, type Cause, type MethodCall } from '@whystate/protocol';
  */
 const stack: MethodCall[] = [];
 
-/** Runs `method` with `args` as a call of `name` on store instance `storeId`, keeping `this`. */
-export function callTracked<T>(storeId: string, name: string, method: (...args: unknown[]) => T, self: unknown, args: unknown[]): T {
+/** One inspected store instance, as the cause stack sees it. */
+export class TrackedInstance {
+  /**
+   * The chains of this instance's async calls still in flight (ADR 16), in the
+   * order they started. A chain ends with the async call itself.
+   */
+  readonly inFlight = new Set<MethodCall[]>();
+
+  constructor(readonly id: string) {}
+}
+
+/**
+ * Runs `method` with `args` as a call of `name` on `instance`, keeping `this`.
+ * A call that returns a promise stays in flight until the promise settles, and
+ * an `rxMethod` call until the work it started completes, errors or is
+ * cancelled.
+ */
+export function callTracked<T>(instance: TrackedInstance, name: string, method: (...args: unknown[]) => T, self: unknown, args: unknown[]): T {
   // Serialized now, so a method that mutates its arguments can't change what is recorded.
-  stack.push({ storeId, method: name, args: args.map((arg) => serialize(arg)) });
+  stack.push({ storeId: instance.id, method: name, args: args.map((arg) => serialize(arg)) });
+  const chain = [...stack];
   try {
-    return method.apply(self, args);
+    if (isRxMethod(method)) {
+      const { result, opened } = subscriptionsDuring(() => method.apply(self, args));
+      untilClosed(opened, track(instance, chain));
+      return result;
+    }
+    const result = method.apply(self, args);
+    // The caller gets a promise that settles after this call leaves the
+    // in-flight set, so code awaiting it doesn't count it as still running.
+    // Returning that promise rather than watching the original keeps an
+    // ignored rejection reported as unhandled.
+    if (isPromise(result)) return result.finally(track(instance, chain)) as T;
+    return result;
   } finally {
     stack.pop();
   }
 }
 
-/** The cause of a change made right now. */
-export function currentCause(): Cause {
-  if (stack.length === 0) return { confidence: 'unknown' };
-  return { confidence: 'exact', calls: [...stack] };
+/** The cause of a change made right now to `instance`. */
+export function currentCause(instance: TrackedInstance): Cause {
+  if (stack.length > 0) return { confidence: 'exact', calls: [...stack] };
+  const candidates = [...instance.inFlight];
+  if (candidates.length === 0) return { confidence: 'unknown' };
+  if (candidates.length === 1) return { confidence: 'likely', calls: candidates[0]! };
+  return { confidence: 'ambiguous', candidates };
+}
+
+/** Puts `chain` in flight on `instance`, and returns the function that ends it. */
+function track(instance: TrackedInstance, chain: MethodCall[]): () => void {
+  instance.inFlight.add(chain);
+  return () => instance.inFlight.delete(chain);
+}
+
+/**
+ * Calls `done` once every subscription in `opened` has closed, or ends the
+ * call at once if they all closed already (the work was synchronous).
+ */
+function untilClosed(opened: Subscription[], done: () => void): void {
+  const open = opened.filter((subscription) => !subscription.closed);
+  let remaining = open.length;
+  if (remaining === 0) {
+    done();
+    return;
+  }
+  for (const subscription of open) {
+    subscription.add(() => {
+      remaining -= 1;
+      if (remaining === 0) done();
+    });
+  }
+}
+
+/**
+ * Runs `run` and returns the RxJS subscriptions opened while it ran. An
+ * `rxMethod` pushes its input into a pipeline that was subscribed when the
+ * store was created, so the work one call starts can only be seen as the
+ * subscriptions the pipeline opens in reaction (such as `switchMap`'s inner
+ * observable). They close when that work completes, errors or is cancelled.
+ *
+ * `Observable.prototype.subscribe` is swapped only for the length of the call.
+ */
+function subscriptionsDuring<T>(run: () => T): { result: T; opened: Subscription[] } {
+  const opened: Subscription[] = [];
+  const prototype = Observable.prototype as { subscribe: (...args: unknown[]) => Subscription };
+  const subscribe = prototype.subscribe;
+  prototype.subscribe = function (this: Observable<unknown>, ...args: unknown[]) {
+    const subscription = subscribe.apply(this, args);
+    opened.push(subscription);
+    return subscription;
+  };
+  try {
+    return { result: run(), opened };
+  } finally {
+    prototype.subscribe = subscribe;
+  }
+}
+
+/** Whether `method` is an `rxMethod`: a function with its own `destroy`, as `rxMethod()` returns. */
+function isRxMethod(method: unknown): boolean {
+  return typeof method === 'function' && typeof (method as { destroy?: unknown }).destroy === 'function';
+}
+
+function isPromise(value: unknown): value is Promise<unknown> {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as { then?: unknown }).then === 'function' &&
+    typeof (value as { finally?: unknown }).finally === 'function'
+  );
 }

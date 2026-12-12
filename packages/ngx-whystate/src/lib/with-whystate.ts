@@ -8,7 +8,7 @@ import {
   type SignalStoreFeatureResult,
 } from '@ngrx/signals';
 import { diff, serialize, storeId, type SerializeOptions } from '@whystate/protocol';
-import { callTracked, currentCause } from './cause-stack';
+import { TrackedInstance, callTracked, currentCause } from './cause-stack';
 import { WhyStateConnection } from './connection';
 
 export interface WithWhyStateOptions {
@@ -30,6 +30,10 @@ export interface WithWhyStateOptions {
  * `this`, or from another store that injected it. A method calling another
  * through the `store` a `withMethods()` factory received calls the original,
  * so the chain shows only the outer method.
+ *
+ * A change made later by a method's async work, after an `await` or inside an
+ * `rxMethod` pipeline, is put down to the method calls of this instance still
+ * in flight: `likely` with one, `ambiguous` with several.
  */
 export function withWhyState<Input extends SignalStoreFeatureResult>(
   name: string,
@@ -43,6 +47,7 @@ export function withWhyState<Input extends SignalStoreFeatureResult>(
 
     const instance = connection.nextInstance(name);
     const id = storeId(name, instance);
+    const tracked = new TrackedInstance(id);
     const component = providingComponent(inject(Injector));
     const serializeState = (state: object) => serialize(state, { exclude: options.exclude });
 
@@ -52,7 +57,7 @@ export function withWhyState<Input extends SignalStoreFeatureResult>(
     const methods: Record<string | symbol, unknown> = { ...store.methods };
     for (const key of Reflect.ownKeys(methods)) {
       const method = methods[key];
-      if (typeof method === 'function') methods[key] = wrapMethod(id, String(key), method as (...args: unknown[]) => unknown);
+      if (typeof method === 'function') methods[key] = wrapMethod(tracked, String(key), method as (...args: unknown[]) => unknown);
     }
     const wrapped = { ...store, methods: methods as typeof store.methods };
 
@@ -78,7 +83,7 @@ export function withWhyState<Input extends SignalStoreFeatureResult>(
           previous = next;
           if (patch.length === 0) return;
           changes += 1;
-          const cause = currentCause();
+          const cause = currentCause(tracked);
           if (cause.confidence === 'unknown') {
             // ADR 15: the usual reason is a method defined after withWhyState().
             connection.warnOnce(
@@ -110,9 +115,9 @@ export function withWhyState<Input extends SignalStoreFeatureResult>(
 }
 
 /** A function that runs `method` as a tracked call, and keeps its own properties (such as an `rxMethod`'s `destroy`). */
-function wrapMethod(storeId: string, name: string, method: (...args: unknown[]) => unknown) {
+function wrapMethod(instance: TrackedInstance, name: string, method: (...args: unknown[]) => unknown) {
   return Object.assign(function (this: unknown, ...args: unknown[]) {
-    return callTracked(storeId, name, method, this, args);
+    return callTracked(instance, name, method, this, args);
   }, method);
 }
 
