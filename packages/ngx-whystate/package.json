@@ -21,9 +21,6 @@
   "peerDependenciesMeta": {
     "@angular/router": {
       "optional": true
-    },
-    "rxjs": {
-      "optional": true
     }
   },
   "dependencies": {

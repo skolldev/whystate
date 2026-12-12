@@ -5,8 +5,8 @@
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 
-/** The peers every whystate app has, so they may be required. */
-const REQUIRED_PEERS = new Set(['@angular/core', '@ngrx/signals']);
+/** The peers every whystate app has, so they may be required. `@angular/core` itself requires `rxjs`. */
+const REQUIRED_PEERS = new Set(['@angular/core', '@ngrx/signals', 'rxjs']);
 
 interface PackageJson {
   name?: string;

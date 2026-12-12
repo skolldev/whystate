@@ -1,8 +1,8 @@
 import { TestBed } from '@angular/core/testing';
-import { Injectable, inject } from '@angular/core';
+import { Injectable, Injector, inject } from '@angular/core';
 import { patchState, signalStore, withMethods, withState } from '@ngrx/signals';
 import { rxMethod } from '@ngrx/signals/rxjs-interop';
-import { config, from, mergeMap, pipe, switchMap, tap } from 'rxjs';
+import { Subject, config, from, mergeMap, pipe, switchMap, tap } from 'rxjs';
 import { withWhyState } from './public-api';
 import { useSeamOne } from './testing/harness';
 
@@ -33,7 +33,7 @@ class Api {
 
 const CatalogStore = signalStore(
   { providedIn: 'root', protectedState: false },
-  withState({ items: [] as string[], featured: [] as string[] }),
+  withState({ query: '', items: [] as string[], featured: [] as string[] }),
   withMethods((store, api = inject(Api)) => ({
     async load(query: string): Promise<number> {
       const items = await api.get(query);
@@ -43,9 +43,20 @@ const CatalogStore = signalStore(
     async loadFeatured(query: string): Promise<void> {
       patchState(store, { featured: await api.get(query) });
     },
+    async find(query: string): Promise<void> {
+      patchState(store, { query });
+      patchState(store, { items: await api.get(query) });
+    },
     // A new search cancels the one before it.
     search: rxMethod<string>(
       pipe(switchMap((query) => from(api.get(query)).pipe(tap((items) => patchState(store, { items }))))),
+    ),
+    // Notes the query synchronously, then searches.
+    searchNow: rxMethod<string>(
+      pipe(
+        tap((query) => patchState(store, { query })),
+        switchMap((query) => from(api.get(query)).pipe(tap((items) => patchState(store, { items })))),
+      ),
     ),
     // Searches run side by side.
     searchAll: rxMethod<string>(
@@ -74,6 +85,18 @@ describe('async causes', () => {
   const seam = useSeamOne();
 
   describe('with promises', () => {
+    it('attributes a change before the first await to the method, as exact', async () => {
+      const found = TestBed.inject(CatalogStore).find('apples');
+      TestBed.inject(Api).reply('apples', ['granny smith']);
+      await found;
+
+      await seam.agent.entries([
+        { kind: 'created' },
+        { kind: 'change', paths: ['query'], cause: { confidence: 'exact', chain: 'find' } },
+        { kind: 'change', paths: ['items'], cause: { confidence: 'likely', chain: 'find' } },
+      ]);
+    });
+
     it('attributes a change after an await to the one method in flight, as likely', async () => {
       const catalog = TestBed.inject(CatalogStore);
       const loaded = catalog.load('apples');
@@ -154,6 +177,30 @@ describe('async causes', () => {
   });
 
   describe('with rxMethod', () => {
+    it('attributes a change in the synchronous part of the pipeline to the call, as exact', async () => {
+      TestBed.inject(CatalogStore).searchNow('apples');
+      TestBed.inject(Api).reply('apples', ['granny smith']);
+      await settle();
+
+      await seam.agent.entries([
+        { kind: 'created' },
+        { kind: 'change', paths: ['query'], cause: { confidence: 'exact', chain: 'searchNow' } },
+        { kind: 'change', paths: ['items'], cause: { confidence: 'likely', chain: 'searchNow' } },
+      ]);
+    });
+
+    it('never counts a call given an observable as in flight, since it lasts as long as its input', async () => {
+      const catalog = TestBed.inject(CatalogStore);
+      const queries = new Subject<string>();
+      catalog.searchAll(queries, { injector: TestBed.inject(Injector) });
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      queries.next('apples');
+      TestBed.inject(Api).reply('apples', ['granny smith']);
+      await settle();
+
+      await seam.agent.entries([{ kind: 'created' }, { kind: 'change', cause: { confidence: 'unknown' } }]);
+    });
+
     it('attributes a change in the pipeline to the one call still working, as likely', async () => {
       const catalog = TestBed.inject(CatalogStore);
       const api = TestBed.inject(Api);

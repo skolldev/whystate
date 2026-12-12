@@ -103,8 +103,8 @@ export interface NavigationMessage {
  * - `unknown`: made outside any wrapped method with none in flight.
  *
  * An async method is one that returned a promise, in flight until it settles,
- * or an `rxMethod` call, in flight until the work it started completes, errors
- * or is cancelled.
+ * or an `rxMethod` call with a plain value, in flight until the work it started
+ * during the call completes, errors or is cancelled.
  */
 export type Cause =
   | { confidence: 'exact'; calls: MethodCall[] }
@@ -123,7 +123,8 @@ export const CAUSE_GUIDE =
   'with the chain that started that method (a guess: the change came from no method directly); ' +
   '`ambiguous` when several were running, with each candidate\'s chain and no way to tell which one made the change; ' +
   '`unknown` when it was made outside any method with none running. ' +
-  'An async method is one that returned a promise, running until it settles, or an `rxMethod` call, running until the work it started completes, errors or is cancelled.';
+  'An async method is one that returned a promise, running until it settles, or an `rxMethod` call with a plain value, running until the work it started then completes, errors or is cancelled. ' +
+  'Work an `rxMethod` starts later (after `debounceTime`, queued by `concatMap`, or from a signal or observable input) belongs to no running call, so its changes are `unknown`.';
 
 /** One call of a wrapped store method. */
 export interface MethodCall {

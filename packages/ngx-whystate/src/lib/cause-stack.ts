@@ -1,4 +1,4 @@
-import { Observable, type Subscription } from 'rxjs';
+import { Observable, isObservable, type Subscription } from 'rxjs';
 import { serialize, type Cause, type MethodCall } from '@whystate/protocol';
 
 /**
@@ -23,8 +23,10 @@ export class TrackedInstance {
 /**
  * Runs `method` with `args` as a call of `name` on `instance`, keeping `this`.
  * A call that returns a promise stays in flight until the promise settles, and
- * an `rxMethod` call until the work it started completes, errors or is
- * cancelled.
+ * an `rxMethod` call with a plain value until the work it started completes,
+ * errors or is cancelled. An `rxMethod` given a signal or an observable is
+ * never in flight: it connects the input rather than starting one piece of
+ * work, and would otherwise stay a candidate for as long as the input lives.
  */
 export function callTracked<T>(instance: TrackedInstance, name: string, method: (...args: unknown[]) => T, self: unknown, args: unknown[]): T {
   // Serialized now, so a method that mutates its arguments can't change what is recorded.
@@ -32,8 +34,9 @@ export function callTracked<T>(instance: TrackedInstance, name: string, method: 
   const chain = [...stack];
   try {
     if (isRxMethod(method)) {
+      if (args.length > 0 && (typeof args[0] === 'function' || isObservable(args[0]))) return method.apply(self, args);
       const { result, opened } = subscriptionsDuring(() => method.apply(self, args));
-      untilClosed(opened, track(instance, chain));
+      untilClosed(opened, putInFlight(instance, chain));
       return result;
     }
     const result = method.apply(self, args);
@@ -41,7 +44,7 @@ export function callTracked<T>(instance: TrackedInstance, name: string, method: 
     // in-flight set, so code awaiting it doesn't count it as still running.
     // Returning that promise rather than watching the original keeps an
     // ignored rejection reported as unhandled.
-    if (isPromise(result)) return result.finally(track(instance, chain)) as T;
+    if (isPromise(result)) return result.finally(putInFlight(instance, chain)) as T;
     return result;
   } finally {
     stack.pop();
@@ -58,7 +61,7 @@ export function currentCause(instance: TrackedInstance): Cause {
 }
 
 /** Puts `chain` in flight on `instance`, and returns the function that ends it. */
-function track(instance: TrackedInstance, chain: MethodCall[]): () => void {
+function putInFlight(instance: TrackedInstance, chain: MethodCall[]): () => void {
   instance.inFlight.add(chain);
   return () => instance.inFlight.delete(chain);
 }
@@ -88,6 +91,9 @@ function untilClosed(opened: Subscription[], done: () => void): void {
  * store was created, so the work one call starts can only be seen as the
  * subscriptions the pipeline opens in reaction (such as `switchMap`'s inner
  * observable). They close when that work completes, errors or is cancelled.
+ * Work the pipeline starts later, such as after `debounceTime` or queued by
+ * `concatMap`, opens nothing during the call, so the call ends at once and
+ * that work's changes come out `unknown`.
  *
  * `Observable.prototype.subscribe` is swapped only for the length of the call.
  */

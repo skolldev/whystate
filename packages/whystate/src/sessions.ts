@@ -456,7 +456,8 @@ function causeSummary(cause: Cause) {
       return { confidence: cause.confidence };
     case 'ambiguous':
       return { confidence: cause.confidence, candidates: cause.candidates.map(chainOf) };
-    default:
+    case 'exact':
+    case 'likely':
       return { confidence: cause.confidence, chain: chainOf(cause.calls) };
   }
 }
@@ -471,7 +472,8 @@ function causeInFull(cause: Cause) {
         confidence: cause.confidence,
         candidates: cause.candidates.map((calls) => ({ chain: chainOf(calls), calls: callsInFull(calls) })),
       };
-    default:
+    case 'exact':
+    case 'likely':
       return { ...causeSummary(cause), calls: callsInFull(cause.calls) };
   }
 }
@@ -491,7 +493,8 @@ function callsOf(cause: Cause): MethodCall[] {
       return [];
     case 'ambiguous':
       return cause.candidates.flat();
-    default:
+    case 'exact':
+    case 'likely':
       return cause.calls;
   }
 }
@@ -574,7 +577,7 @@ function isCause(value: unknown): value is Cause {
     case 'likely':
       return isChain(cause.calls);
     case 'ambiguous':
-      return Array.isArray(cause.candidates) && cause.candidates.length > 1 && cause.candidates.every(isChain);
+      return Array.isArray(cause.candidates) && cause.candidates.every(isChain);
     default:
       return false;
   }
