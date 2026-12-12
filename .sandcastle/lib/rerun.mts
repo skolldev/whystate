@@ -18,7 +18,7 @@ export type MergeResult =
   | { kind: "up-to-date" }
   /** New commits came in and dependencies were reinstalled. */
   | { kind: "merged" }
-  /** The merge was aborted; the branch is as it was. */
+  /** The merge was aborted, or not tried; the branch is as it was. */
   | { kind: "conflict"; files: string[]; message: string };
 
 const gitIn = (sandbox: Sandbox, args: string[], allowFailure = false) =>
@@ -31,6 +31,9 @@ const gitIn = (sandbox: Sandbox, args: string[], allowFailure = false) =>
  */
 export async function updateFromMain(sandbox: Sandbox): Promise<MergeResult> {
   await gitIn(sandbox, ["fetch", "origin", "main"]);
+  // A session that stopped mid-turn can leave uncommitted work, which `merge --abort` could lose.
+  const dirty = (await gitIn(sandbox, ["status", "--porcelain", "--untracked-files=no"])).stdout.trim();
+  if (dirty) return { kind: "conflict", files: [], message: `Not merged: the worktree has uncommitted changes. Commit them first.\n\n${dirty}` };
   const before = (await gitIn(sandbox, ["rev-parse", "HEAD"])).stdout.trim();
   const merge = await gitIn(sandbox, ["merge", "--no-edit", "-m", `Merge origin/main into ${sandbox.branch}`, "origin/main"], true);
   if (merge.code !== 0) {
@@ -97,7 +100,7 @@ function mergePart(merge: MergeResult): string {
       return "Clean: the orchestrator merged the current `origin/main` into the branch and reinstalled dependencies.";
     case "conflict":
       return [
-        "Conflicts. The orchestrator aborted the merge, so the branch is as the earlier attempt left it. Run `git merge origin/main` yourself and resolve them.",
+        "Not clean. The orchestrator didn't complete the merge, so the branch is as the earlier attempt left it. Run `git merge origin/main` yourself, resolve the conflicts, then `pnpm install --frozen-lockfile`.",
         merge.files.length ? merge.files.map((f) => `- \`${f}\``).join("\n") : `No conflicting files were listed. Git said:\n\n${fence(merge.message)}`,
       ].join("\n\n");
   }
@@ -109,7 +112,7 @@ function mergePart(merge: MergeResult): string {
  * `sameClaim`: the session id is known, so this is the same claim restarting.
  */
 export async function prepareRerun(sandbox: Sandbox, n: number, login: string, sameClaim: boolean): Promise<MergeResult> {
-  await gitIn(sandbox, ["fetch", "origin", "main"]);
+  // The caller has just fetched origin/main to count the commits ahead.
   const commits = (await gitIn(sandbox, ["log", "origin/main..HEAD"])).stdout.trim();
   const merge = await updateFromMain(sandbox);
   const doc = [

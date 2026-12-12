@@ -107,6 +107,18 @@ async function pushBranch(branch: string): Promise<void> {
   await git("push", "-u", "origin", branch);
 }
 
+/**
+ * A branch pushed by an earlier run but gone locally (e.g. state.json and the
+ * worktree were cleaned up) is recreated from origin, so the run resumes it
+ * rather than starting a new branch that can't be pushed without force.
+ */
+async function restoreBranchFromOrigin(branch: string): Promise<void> {
+  const local = await sh("git", ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], { cwd: REPO, allowFailure: true });
+  if (local.code === 0) return;
+  const fetched = await sh("git", ["fetch", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`], { cwd: REPO, allowFailure: true });
+  if (fetched.code === 0) await git("branch", branch, `origin/${branch}`);
+}
+
 async function commitsAhead(branch: string): Promise<number> {
   await git("fetch", "origin", "main");
   return Number((await git("rev-list", "--count", `origin/main..${branch}`)).stdout.trim());
@@ -120,6 +132,7 @@ async function runTicket(n: number): Promise<void> {
   mkdirSync(logDir, { recursive: true });
 
   await git("fetch", "origin", "main");
+  await restoreBranchFromOrigin(branch);
   const sandbox = await createSandbox({
     branch,
     baseBranch: "origin/main",
