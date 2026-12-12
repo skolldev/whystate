@@ -19,3 +19,7 @@ Single-context: `GLOSSARY.md` at the root and ADRs in `docs/adr/`. See `docs/age
 ### Autonomous flow
 
 An orchestrator builds `ready-for-agent` tickets in sandboxed sessions and merges them on green CI. See `docs/agents/orchestrator.md`.
+
+### Testing
+
+Testing: see `docs/agents/testing.md` before writing or changing a test.

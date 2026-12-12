@@ -10,3 +10,5 @@ You are running unattended in a sandbox. No person will answer questions, so the
 - For the `code-review` step, the fixed point is `origin/main` and the spec is `.sandcastle/context/issue.md`.
 - End every commit message with the line `Co-Authored-By: Claude <noreply@anthropic.com>`.
 - Don't edit or commit `.sandcastle/context/`.
+- The seams in the parent spec's Testing Decisions are pre-agreed; test only at those.
+- Before your last commit, run `pnpm check`; it is exactly what CI runs.

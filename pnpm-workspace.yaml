@@ -1,3 +1,13 @@
 packages:
   - packages/*
   - tools/*
+
+# Dependency build scripts are decided here, so installs behave the same in
+# the sandbox and in CI. See docs/agents/testing.md.
+onlyBuiltDependencies:
+  - esbuild
+# Optional native speed-ups for the Angular CLI; everything works without them.
+ignoredBuiltDependencies:
+  - '@parcel/watcher'
+  - lmdb
+  - msgpackr-extract

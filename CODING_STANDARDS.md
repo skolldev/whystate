@@ -1,0 +1,9 @@
+# Coding standards
+
+Judgement rules for reviewing whystate code. Anything a linter or CI can check belongs there, not here.
+
+- **The daemon survives any input from an app.** A malformed message, or one the daemon can't apply, is logged and dropped. It never throws out of a message handler.
+- **Anything the app and the daemon must agree on lives in `@whystate/protocol`.** Ports, hosts, paths, message shapes and versions are defined once there and imported by both sides. They are never duplicated and kept in sync by comments.
+- **`ngx-whystate` does nothing outside dev mode.** Every code path that does work at runtime first passes an inline `typeof ngDevMode === 'undefined' || ngDevMode` check, so production builds strip it (ADR 18). Write the check inline rather than behind a helper, so the minifier can see it is constant and strip it reliably.
+- **Anything held in memory per session is bounded** (ADR 6). A log, buffer or map that grows with app activity has a cap. If nothing reads it yet, it doesn't exist yet.
+- **Tests sit only at the seams in the parent spec's Testing Decisions**: seam 1 (store method calls in, MCP answers out) and seam 2 (the Playwright smoke test). Nothing between the store call and the MCP answer is mocked, and no test asserts on internal data structures, patch shapes or the wire format. See `docs/agents/testing.md`.

@@ -11,6 +11,7 @@
     "lint": "eslint .",
     "typecheck": "pnpm -r typecheck && pnpm typecheck:orchestrator",
     "test": "pnpm -r test",
+    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build",
     "orchestrate": "node .sandcastle/main.mts",
     "sandcastle:check": "node .sandcastle/check-sandbox.mts",
     "typecheck:orchestrator": "tsc -p .sandcastle"
