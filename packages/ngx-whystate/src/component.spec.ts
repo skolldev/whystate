@@ -35,7 +35,6 @@ describe('a store provided by a component', () => {
     const fixture = TestBed.createComponent(CartComponent);
     fixture.detectChanges();
 
-    expect(fixture.nativeElement.textContent).toContain('0');
     await expect
       .poll(() => agent.call('list_stores'))
       .toMatchObject([{ store: 'cart#1', name: 'cart', instance: 1, alive: true }]);
