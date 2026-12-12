@@ -17,3 +17,13 @@ Edit the "Label in our tracker" column to match whatever vocabulary you actually
 ## Before applying `ready-for-agent`
 
 Check the ticket's readiness when you apply `ready-for-agent`, not later. Every MCP tool, option or message that an acceptance criterion names must either exist on `main` or be built by a ticket listed under Blocked by. If one doesn't, move that part of the criterion to the ticket that builds it, then apply the label.
+
+Then check for overlap. The orchestrator runs up to three tickets at once and does not check whether they edit the same code, so triage keeps overlapping tickets apart. Compare the ticket with every other open `ready-for-agent` ticket, including claimed (assigned) ones. Do this each time the label is applied, also when a ticket comes back from `needs-info`. Ticket B is blocked by ticket A when:
+
+1. B needs code that A introduces.
+2. B depends on a design A will settle, such as the entry shape, a message type or an MCP tool's description.
+3. Both will change the same file or the same shared test harness.
+
+The hotspots so far: the event log's entry shape, `sessions.ts`, the tool descriptions in `mcp.ts`, `withWhyState` and `WhyStateConnection`, and the seam 1 harness and its spec setup.
+
+For each overlap, add a native `blocked_by` link. The ticket that settles the shared design goes first. If neither does, the lower-numbered ticket goes first. Give the reason in the blocked ticket's "Blocked by" section, for example `#16 (overlap: both rewrite the seam 1 harness)`. That way the executor knows it doesn't need #16's code. When a retro reports a collision that triage missed, tighten this rule.
