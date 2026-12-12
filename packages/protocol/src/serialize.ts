@@ -1,17 +1,145 @@
 import type { JsonValue } from './json-patch.ts';
+import { formatStatePath, parseStatePath } from './state-path.ts';
+
+export interface SerializeOptions {
+  /**
+   * Paths left out, each replaced by `{ $type: 'Excluded' }`. Written as in
+   * `get_state` (`cache`, `items[0].blob`); `*` matches any key or index
+   * (`items[*].blob`). Paths follow the serialized shape, so a `Map`'s values
+   * are at `entries[*][1]`.
+   */
+  exclude?: readonly string[];
+}
 
 /**
- * Turns app state (or method arguments) into JSON for the wire. Never throws:
- * a value that can't be serialized becomes an `Unserializable` marker.
+ * Turns app state (or method arguments) into JSON for the wire, keeping what
+ * JSON can't express (ADR 7):
  *
- * For now this is a plain JSON round trip, so `Date`s become strings and
- * `Map`s become `{}`. The type-tagging serializer (ADR 7) replaces it.
+ * - `Date`, `Map`, `Set`, `BigInt`, symbols and non-finite numbers become
+ *   tagged values such as `{ $type: 'Date', value: '2026-12-12T10:00:00.000Z' }`.
+ * - Class instances keep their class name as `$class`, next to their fields.
+ * - Functions become `{ $type: 'Function', name }`, and a reference back to an
+ *   enclosing value becomes `{ $type: 'Circular', path }`, where `path` is
+ *   where that value sits (`''` for the root).
+ *
+ * Never throws: a value that can't be read becomes an `Unserializable` marker.
  */
-export function serialize(value: unknown): JsonValue {
+export function serialize(value: unknown, options: SerializeOptions = {}): JsonValue {
+  const walk = new Walk((options.exclude ?? []).map(parseStatePath));
   try {
-    const json = JSON.stringify(value);
-    return json === undefined ? null : (JSON.parse(json) as JsonValue);
+    return walk.toJson(value);
   } catch (error) {
-    return { $type: 'Unserializable', reason: error instanceof Error ? error.message : String(error) };
+    return unserializable(error);
   }
+}
+
+class Walk {
+  /** Where the value being serialized sits, as keys and indexes from the root. */
+  readonly #path: (string | number)[] = [];
+  /** The objects enclosing it, root first: a reference to one of them is circular. Values reached twice by different routes aren't. */
+  readonly #ancestors: object[] = [];
+  /** How long `#path` was at each ancestor. */
+  readonly #ancestorPaths: number[] = [];
+  readonly #exclude: string[][];
+
+  constructor(exclude: string[][]) {
+    this.#exclude = exclude;
+  }
+
+  toJson(value: unknown): JsonValue {
+    switch (typeof value) {
+      case 'undefined':
+        return null;
+      case 'boolean':
+      case 'string':
+        return value;
+      case 'number':
+        return Number.isFinite(value) ? value : { $type: 'Number', value: String(value) };
+      case 'bigint':
+        return { $type: 'BigInt', value: value.toString() };
+      case 'symbol':
+        return { $type: 'Symbol', description: value.description ?? null };
+      case 'function':
+        return { $type: 'Function', name: value.name || '(anonymous)' };
+    }
+    if (value === null) return null;
+
+    const object = value as object;
+    const depth = this.#ancestors.indexOf(object);
+    if (depth !== -1) {
+      return { $type: 'Circular', path: formatStatePath(this.#path.slice(0, this.#ancestorPaths[depth])) };
+    }
+
+    this.#ancestors.push(object);
+    this.#ancestorPaths.push(this.#path.length);
+    try {
+      return this.#objectToJson(object);
+    } finally {
+      this.#ancestors.pop();
+      this.#ancestorPaths.pop();
+    }
+  }
+
+  #objectToJson(object: object): JsonValue {
+    if (object instanceof Date) {
+      return { $type: 'Date', value: Number.isNaN(object.getTime()) ? 'Invalid Date' : object.toISOString() };
+    }
+    if (object instanceof Map) {
+      return {
+        $type: 'Map',
+        entries: [...object].map(([key, item], index) => [
+          this.#child(key, 'entries', index, 0),
+          this.#child(item, 'entries', index, 1),
+        ]),
+      };
+    }
+    if (object instanceof Set) return { $type: 'Set', values: [...object].map((item, index) => this.#child(item, 'values', index)) };
+    if (Array.isArray(object)) return object.map((item: unknown, index) => this.#child(item, index));
+
+    const result: { [key: string]: JsonValue } = {};
+    const prototype = Object.getPrototypeOf(object) as object | null;
+    if (prototype !== null && prototype !== Object.prototype) result['$class'] = className(prototype);
+    for (const key of Object.keys(object)) {
+      let item: unknown;
+      try {
+        item = (object as Record<string, unknown>)[key];
+      } catch (error) {
+        result[key] = unserializable(error);
+        continue;
+      }
+      // Like JSON, an `undefined` field is left out.
+      if (item !== undefined) result[key] = this.#child(item, key);
+    }
+    return result;
+  }
+
+  /** Serializes a value found at `keys` below the current one. A failure stays local to it. */
+  #child(value: unknown, ...keys: (string | number)[]): JsonValue {
+    this.#path.push(...keys);
+    try {
+      return this.#isExcluded() ? { $type: 'Excluded' } : this.toJson(value);
+    } catch (error) {
+      return unserializable(error);
+    } finally {
+      this.#path.length -= keys.length;
+    }
+  }
+
+  #isExcluded(): boolean {
+    return this.#exclude.some(
+      (pattern) =>
+        pattern.length === this.#path.length &&
+        pattern.every((segment, index) => segment === '*' || segment === String(this.#path[index])),
+    );
+  }
+}
+
+function unserializable(error: unknown): JsonValue {
+  return { $type: 'Unserializable', reason: error instanceof Error ? error.message : String(error) };
+}
+
+/** The name of the class an instance was made from, or `(anonymous)`. */
+function className(prototype: object): string {
+  const constructor: unknown = (prototype as { constructor?: unknown }).constructor;
+  return typeof constructor === 'function' && constructor.name !== '' ? constructor.name : '(anonymous)';
 }

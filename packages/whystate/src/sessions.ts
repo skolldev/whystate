@@ -1,4 +1,4 @@
-import { applyPatch, type AppMessage, type JsonValue } from '@whystate/protocol';
+import { applyPatch, parseStatePath, type AppMessage, type JsonValue } from '@whystate/protocol';
 
 /** A query an agent made that can't be answered, e.g. an unknown session. Shown to the agent as is. */
 export class QueryError extends Error {}
@@ -103,7 +103,7 @@ export class Sessions {
     const target = this.#store(this.#session(sessionId), store);
     if (path === undefined || path === '') return target.state;
     let value: JsonValue | undefined = target.state;
-    for (const segment of parsePath(path)) {
+    for (const segment of parseStatePath(path)) {
       value =
         Array.isArray(value) ? value[Number(segment)]
         : value !== null && typeof value === 'object' && Object.hasOwn(value, segment) ? value[segment]
@@ -165,12 +165,4 @@ export class Sessions {
     }
     return latest;
   }
-}
-
-/** Splits `items[0].name` or `items.0.name` into `['items', '0', 'name']`. */
-function parsePath(path: string): string[] {
-  return path
-    .replaceAll(/\[(\d+)\]/g, '.$1')
-    .split('.')
-    .filter((segment) => segment !== '');
 }

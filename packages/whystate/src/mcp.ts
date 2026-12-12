@@ -53,7 +53,10 @@ export async function serveMcp(port: number): Promise<void> {
     'get_state',
     {
       description:
-        'Returns the current state of a store instance, or the value at a path within it (`items[0].price` or `items.0.price`).',
+        'Returns the current state of a store instance, or the value at a path within it (`items[0].price` or `items.0.price`). ' +
+        'Values JSON cannot hold are tagged: `{ $type: "Date", value }`, `{ $type: "Map", entries: [[key, value]] }`, `{ $type: "Set", values }`, ' +
+        '`{ $type: "Number", value: "NaN" }`, `{ $type: "BigInt", value }`. Class instances carry `$class`. ' +
+        '`{ $type: "Function", name }`, `{ $type: "Circular", path }` (path of the value it repeats), `{ $type: "Excluded" }` (left out by the store) and `{ $type: "Unserializable", reason }` are markers.',
       inputSchema: {
         store: z.string().describe('A store instance id such as `cart#2`, or a store name such as `cart` when it has one live instance.'),
         path: z.string().optional().describe('A path into the state. Omit it for the whole state.'),
