@@ -59,10 +59,24 @@ export function withWhyState<Input extends SignalStoreFeatureResult>(
       const method = methods[key];
       if (typeof method === 'function') methods[key] = wrapMethod(tracked, String(key), method as (...args: unknown[]) => unknown);
     }
+    const probe = new InstanceProbe();
+    // Defined, not assigned, or the accessor would take `methods` for the instance.
+    Object.defineProperty(methods, INSTANCE_PROBE, { value: probe, enumerable: true });
     const wrapped = { ...store, methods: methods as typeof store.methods };
 
     return withHooks<Input>({
       onInit() {
+        // ADR 27: the wrappers rely on how @ngrx/signals builds the store, which
+        // it doesn't document. If a release drops them, every cause is unknown,
+        // and ADR 15's advice to move withWhyState() would be wrong.
+        const unwrappable = probe.checked && !hasWrappers(probe.instance, methods);
+        if (unwrappable) {
+          connection.warnOnce(
+            `unwrappable:${name}`,
+            `whystate: can't wrap the methods of ${name} stores on this version of @ngrx/signals, ` +
+              `so their changes' causes will be unknown. whystate supports @ngrx/signals ${SUPPORTED_NGRX_SIGNALS}.`,
+          );
+        }
         let previous = serializeState(getState(wrapped));
         let changes = 0;
         connection.storeCreated({
@@ -84,7 +98,7 @@ export function withWhyState<Input extends SignalStoreFeatureResult>(
           if (patch.length === 0) return;
           changes += 1;
           const cause = currentCause(tracked);
-          if (cause.confidence === 'unknown') {
+          if (cause.confidence === 'unknown' && !unwrappable) {
             // ADR 15: the usual reason is a method defined after withWhyState().
             connection.warnOnce(
               `uncaused:${name}`,
@@ -112,6 +126,55 @@ export function withWhyState<Input extends SignalStoreFeatureResult>(
       },
     })(wrapped);
   };
+}
+
+/** The `@ngrx/signals` versions whose way of building a store `withWhyState()` relies on (ADR 13, ADR 27). */
+const SUPPORTED_NGRX_SIGNALS = '^22.0.0';
+
+/**
+ * The key of a hidden member `withWhyState()` adds to the store's methods, so
+ * that it can find the store instance they end up on.
+ *
+ * NgRx gives a feature and its hooks the members so far, never the instance.
+ * But `signalStore` copies each member onto the instance by assignment, so an
+ * accessor for this key on `Object.prototype` sees the instance as `this` when
+ * the probe is copied onto it. The setter keeps nothing on the instance itself.
+ */
+const INSTANCE_PROBE = Symbol('whystate instance probe');
+
+/** Learns the store instance that the methods holding it were copied onto. */
+class InstanceProbe {
+  /** False when the probe's accessor couldn't be installed, so there is nothing to check. */
+  readonly checked = installProbeAccessor();
+  instance: object | undefined;
+}
+
+let probeAccessorInstalled = false;
+
+function installProbeAccessor(): boolean {
+  if (probeAccessorInstalled) return true;
+  try {
+    Object.defineProperty(Object.prototype, INSTANCE_PROBE, {
+      configurable: true,
+      enumerable: false,
+      get: () => undefined,
+      set(this: object, value: unknown) {
+        if (value instanceof InstanceProbe) value.instance = this;
+      },
+    });
+    probeAccessorInstalled = true;
+  } catch {
+    // A frozen Object.prototype, for example: skip the check rather than warn wrongly.
+  }
+  return probeAccessorInstalled;
+}
+
+/** Whether `instance` exists and exposes every wrapper in `methods` under its own name. */
+function hasWrappers(instance: object | undefined, methods: Record<string | symbol, unknown>): boolean {
+  if (!instance) return false;
+  return Reflect.ownKeys(methods).every(
+    (key) => key === INSTANCE_PROBE || (instance as Record<string | symbol, unknown>)[key] === methods[key],
+  );
 }
 
 /** A function that runs `method` as a tracked call, and keeps its own properties (such as an `rxMethod`'s `destroy`). */

@@ -1,6 +1,14 @@
 import { TestBed } from '@angular/core/testing';
 import { inject } from '@angular/core';
-import { patchState, signalStore, withMethods, withState } from '@ngrx/signals';
+import {
+  patchState,
+  signalStore,
+  withMethods,
+  withState,
+  type EmptyFeatureResult,
+  type SignalStoreFeature,
+  type SignalStoreFeatureResult,
+} from '@ngrx/signals';
 import { withWhyState } from './public-api';
 import { ids, useSeamOne } from './testing/harness';
 
@@ -48,6 +56,25 @@ const CounterStore = signalStore(
       patchState(store, (state) => ({ count: state.count + 1 }));
     },
   })),
+);
+
+// What a release of @ngrx/signals that builds the store differently could do:
+// the store instance ends up with the methods it had before withWhyState().
+function dropWrappers<Input extends SignalStoreFeatureResult>(
+  feature: SignalStoreFeature<Input, EmptyFeatureResult>,
+): SignalStoreFeature<Input, EmptyFeatureResult> {
+  return (store) => ({ ...feature(store), methods: store.methods });
+}
+
+const LegacyStore = signalStore(
+  { providedIn: 'root' },
+  withState({ count: 0 }),
+  withMethods((store) => ({
+    increment(): void {
+      patchState(store, (state) => ({ count: state.count + 1 }));
+    },
+  })),
+  dropWrappers(withWhyState('legacy')),
 );
 
 describe('causes', () => {
@@ -155,5 +182,25 @@ describe('causes', () => {
       cause: { confidence: 'exact', calls: [{ store: 'cart#1', method: 'addItem' }] },
     });
     expect(warn.mock.calls.filter(([message]) => String(message).includes('cannot be overridden'))).toEqual([]);
+    expect(warn.mock.calls.filter(([message]) => String(message).includes('@ngrx/signals'))).toEqual([]);
+  });
+
+  it('warns once that it cannot wrap methods on this NgRx version when the store drops the wrappers, instead of blaming placement', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const legacy = TestBed.inject(LegacyStore);
+    legacy.increment();
+    legacy.increment();
+
+    const [, first] = await seam.agent.entries([
+      { store: 'legacy#1', kind: 'created' },
+      { store: 'legacy#1', kind: 'change', cause: { confidence: 'unknown' } },
+      { store: 'legacy#1', kind: 'change', cause: { confidence: 'unknown' } },
+    ]);
+    expect(await seam.agent.call('get_change', { id: first!.id })).toMatchObject({ cause: { confidence: 'unknown' } });
+    const messages = warn.mock.calls.map(([message]) => String(message));
+    expect(messages.filter((message) => message.includes('@ngrx/signals'))).toEqual([
+      expect.stringMatching(/can't wrap the methods of legacy stores on this version of @ngrx\/signals.*unknown.*\^22\.0\.0/),
+    ]);
+    expect(messages.filter((message) => message.includes('move withWhyState()'))).toEqual([]);
   });
 });
