@@ -3,8 +3,9 @@
   "compilerOptions": {
     "customConditions": ["source"],
     "allowImportingTsExtensions": true,
+    "rewriteRelativeImportExtensions": true,
     "noEmit": true,
     "types": ["node", "vitest/globals"]
   },
-  "include": ["src/**/*.ts", "vitest.config.ts"]
+  "include": ["src/**/*.ts", "vitest-base.config.ts"]
 }

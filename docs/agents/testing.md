@@ -4,8 +4,10 @@ Read this before writing or changing a test. The seams themselves are defined in
 
 ## Seam 1: store method calls in, MCP answers out
 
-Vitest with Angular TestBed, in `packages/ngx-whystate`. Example: `src/whystate.spec.ts`. Helpers: `src/testing/harness.ts`.
+Vitest with Angular TestBed, in `packages/ngx-whystate`. Examples: `src/whystate.spec.ts`, and `src/component.spec.ts` for a store a `@Component` provides. Helpers: `src/testing/harness.ts`.
 
+- **Tests run through Angular's `@angular/build:unit-test` builder** (`ng test`, the `test` target in `angular.json`), with Vitest as its runner. The builder AOT-compiles the specs, so `@Component()`, `@Injectable()` and templates work. `pnpm test` calls it; don't run `vitest` directly, it skips the Angular compiler.
+- **The builder owns test discovery and TestBed setup.** It finds `src/**/*.spec.ts` and calls `initTestEnvironment` itself. `vitest-base.config.ts` is its runner config: it only adds the environment, resolve conditions, isolation and timeouts. The builder defaults to `isolate: false`, one module graph for all spec files; the config turns isolation back on, as plain Vitest had it, so module state can't leak between spec files. `src/test-setup.ts` only swaps in `ws`.
 - **A fresh daemon per test.** `beforeEach` calls `startDaemon()`, which runs a real `whystate --port 0` process on a random free port, and `connectAgent(daemon.port)`, which connects a real MCP client to a real `whystate mcp` process. Then `provideWhyState({ url: daemon.url })` goes into `TestBed.configureTestingModule`. `afterEach` resets TestBed and stops the agent and the daemon. Each test starts with an empty log.
 - **The CLI runs from source.** The harness runs `node --conditions=source packages/whystate/src/cli.ts`, so workspace packages resolve to their TypeScript sources and no build is needed.
 - **Use `expect.poll` for anything an agent sees.** Changes reach the daemon asynchronously, so assert with `await expect.poll(() => agent.call('list_stores')).toMatchObject(...)`.
@@ -17,20 +19,24 @@ One test that drives the demo app in a real browser with the daemon running (#11
 
 ## Environment traps
 
-Each of these cost a failed run. Their fixes are in `vitest.config.ts` and `src/test-setup.ts`. Don't undo them.
+Each of these cost a failed run. Their fixes are in `angular.json`, `tsconfig.spec.json`, `vitest-base.config.ts` and `src/test-setup.ts`. Don't undo them.
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| `Invalid or unexpected token` on `@Injectable()` | Vitest's transform doesn't lower Angular decorators without the Angular compiler. | No decorators in library code yet: `WhyStateConnection` is provided with a factory. For components see the open question below. |
+| `Invalid or unexpected token` on `@Component()` or `@Injectable()` | Plain Vitest doesn't lower Angular decorators without the Angular compiler. | Run tests with `ng test` (the unit-test builder), never `vitest` directly. |
+| `Cannot find module '@whystate/protocol'` from the Angular compiler | The builder replaces TypeScript's `customConditions` with the build target's `conditions`, and the `library` builder has none to pass on. | The `test` target's `buildTarget` is `test-build`, an `application` target that exists only to set `conditions: ["source"]`. Never build it directly. |
+| `TS5096: Option 'allowImportingTsExtensions' can only be used when…` | The builder forces `noEmit: false`, and the protocol sources import `./x.ts`. | `tsconfig.spec.json` sets `rewriteRelativeImportExtensions`. |
 | TestBed fails without a `document` | Angular's browser testing platform needs a DOM. | `environment: 'jsdom'`. |
-| `@whystate/protocol` doesn't resolve to its source | In the `node` environment Vite uses SSR resolution and ignores the top-level `resolve.conditions`. | Moot under jsdom; `vitest.config.ts` sets `resolve.conditions` with `source` first. |
+| `@whystate/protocol` doesn't resolve to its source at runtime | In the `node` environment Vite uses SSR resolution and ignores the top-level `resolve.conditions`. | Moot under jsdom; `vitest-base.config.ts` sets `resolve.conditions` with `source` first. The builder keeps packages external, so Vite resolves them at runtime. |
 | `The event argument must be an instance of Event` | Node's and jsdom's WebSockets both come from undici, whose events clash with jsdom's `Event`. | `src/test-setup.ts` replaces `globalThis.WebSocket` with the `ws` client. |
 | Unhandled `error` crashes the test run | `ws` throws on an `error` event that has no listener. | `connection.ts` always listens for `error`; `close` handles the failure. |
-| `expect.poll` times out on reconnect tests | Its default 1 s timeout is shorter than the app's reconnect backoff. | `vitest.config.ts` sets `expect.poll.timeout` to 5 s. |
+| `expect.poll` times out on reconnect tests | Its default 1 s timeout is shorter than the app's reconnect backoff. | `vitest-base.config.ts` sets `expect.poll.timeout` to 5 s. |
 
-## Open question: components and decorators
+## Components and decorators
 
-Tests that need a real `@Component` (story 15, #6) hit the decorator trap above. Spike #14 picks the toolchain: Angular's `@angular/build:unit-test` builder first, `@analogjs/vitest-angular` as the fallback. Until it lands, don't write tests with decorated classes.
+Real `@Component` and `@Injectable` classes work in seam 1 tests (spike #14). Provide the store in the component's `providers`, render it with `TestBed.createComponent`, and assert on what an agent sees, as `src/component.spec.ts` does.
+
+`@analogjs/vitest-angular` was the fallback. It isn't needed: the CLI's builder keeps every fix above and follows ADR 22 (Angular CLI, no Nx).
 
 ## Dependency build scripts
 

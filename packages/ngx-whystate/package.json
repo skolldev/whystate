@@ -10,7 +10,7 @@
   "scripts": {
     "build": "ng build ngx-whystate",
     "typecheck": "tsc --noEmit -p tsconfig.spec.json",
-    "test": "vitest run"
+    "test": "ng test --watch=false"
   },
   "peerDependencies": {
     "@angular/core": "^22.0.0",

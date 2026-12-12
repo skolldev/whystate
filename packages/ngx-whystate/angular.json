@@ -21,6 +21,27 @@
               "@whystate/protocol"
             ]
           }
+        },
+        "test": {
+          "builder": "@angular/build:unit-test",
+          "options": {
+            "buildTarget": "ngx-whystate:test-build",
+            "tsConfig": "tsconfig.spec.json",
+            "runnerConfig": "vitest-base.config.ts",
+            "setupFiles": [
+              "src/test-setup.ts"
+            ],
+            "polyfills": []
+          }
+        },
+        "test-build": {
+          "builder": "@angular/build:application",
+          "options": {
+            "tsConfig": "tsconfig.spec.json",
+            "conditions": [
+              "source"
+            ]
+          }
         }
       }
     }
