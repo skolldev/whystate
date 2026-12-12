@@ -18,6 +18,8 @@ Edit the "Label in our tracker" column to match whatever vocabulary you actually
 
 Check the ticket's readiness when you apply `ready-for-agent`, not later. Every MCP tool, option or message that an acceptance criterion names must either exist on `main` or be built by a ticket listed under Blocked by. If one doesn't, move that part of the criterion to the ticket that builds it, then apply the label.
 
+When the ticket, or an ADR it relies on, prescribes a mechanism that depends on a library's internals, confirm that the mechanism exists in the installed source, and cite in the ticket the function you checked. For NgRx, read `packages/ngx-whystate/node_modules/@ngrx/signals/fesm2022/ngrx-signals.mjs`. If the mechanism isn't there, settle a different one in the ticket before applying the label.
+
 Then check for overlap. The orchestrator runs up to three tickets at once and does not check whether they edit the same code, so triage keeps overlapping tickets apart. Compare the ticket with every other open `ready-for-agent` ticket, including claimed (assigned) ones. Do this each time the label is applied, also when a ticket comes back from `needs-info`. Ticket B is blocked by ticket A when:
 
 1. B needs code that A introduces.
