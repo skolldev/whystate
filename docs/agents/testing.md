@@ -4,12 +4,19 @@ Read this before writing or changing a test. The seams themselves are defined in
 
 ## Seam 1: store method calls in, MCP answers out
 
-Vitest with Angular TestBed, in `packages/ngx-whystate`. Examples: `src/whystate.spec.ts`, and `src/instances.spec.ts` for stores a `@Component` provides. Helpers: `src/testing/harness.ts`.
+Vitest with Angular TestBed, in `packages/ngx-whystate`. Examples: `src/whystate.spec.ts`, and `src/instances.spec.ts` for stores a `@Component` provides. Helpers: `src/testing/harness.ts`; `useSeamOne()` there is how a new spec starts.
 
-- **Tests run through Angular's `@angular/build:unit-test` builder** (`ng test`, the `test` target in `angular.json`), with Vitest as its runner. The builder AOT-compiles the specs, so Angular decorators such as `@Component()`, and component templates, work. `pnpm test` calls it; don't run `vitest` directly, it skips the Angular compiler.
+- **Tests run through Angular's `@angular/build:unit-test` builder** (`ng test`, the `test` target in `angular.json`), with Vitest as its runner. The builder AOT-compiles the specs, so Angular decorators such as `@Component()`, and component templates, work. `pnpm test` calls it. Don't run `vitest` directly: it skips the Angular compiler, so `vitest.config.ts` is a stub that throws to say so.
+- **Run one spec file, or one test,** from the repo root. `--include` takes a spec path relative to the package, and `--filter` a regex matched against the suite and test names:
+
+  ```sh
+  pnpm --filter ngx-whystate exec ng test --watch=false --include src/changes.spec.ts
+  pnpm --filter ngx-whystate exec ng test --watch=false --include src/changes.spec.ts --filter 'keeps only the newest'
+  ```
 - **The builder owns test discovery and TestBed setup.** It finds `src/**/*.spec.ts` and calls `initTestEnvironment` itself. `vitest-base.config.ts` is its runner config: it only adds the environment, resolve conditions, isolation and timeouts. The builder defaults to `isolate: false`, one module graph for all spec files; the config turns isolation back on, as plain Vitest had it, so module state can't leak between spec files. `src/test-setup.ts` only swaps in `ws`.
-- **A fresh daemon per test.** `beforeEach` calls `startDaemon()`, which runs a real `whystate --port 0` process on a random free port, and `connectAgent(daemon.port)`, which connects a real MCP client to a real `whystate mcp` process. Then `provideWhyState({ url: daemon.url })` goes into `TestBed.configureTestingModule`. `afterEach` resets TestBed and stops the agent and the daemon. Each test starts with an empty log.
+- **A fresh daemon per test: start each spec file's `describe` with `const seam = useSeamOne()`** from the harness. Before each test it calls `startDaemon()`, which runs a real `whystate --port 0` process on a random free port, and `connectAgent(daemon.port)`, which connects a real MCP client to a real `whystate mcp` process. Then it puts `provideWhyState({ url: daemon.url })` into `TestBed.configureTestingModule`. After each test it resets TestBed and stops the agent and the daemon, so each test starts with an empty log. Tests reach them as `seam.daemon` and `seam.agent`. Pass `{ provide: false }` to configure TestBed yourself, call `seam.restart({ maxChanges })` for a daemon started with other options, and `seam.reconnectAgent()` to restart the MCP server. A test that needs no daemon at first, like `src/offline.spec.ts`, starts its own with `startDaemon({ port })`.
 - **The CLI runs from source.** The harness runs `node --conditions=source packages/whystate/src/cli.ts`, so workspace packages resolve to their TypeScript sources and no build is needed.
+- **Outages are real too.** `startDaemon({ port })` starts a daemon on a port an app is already trying, for startup order and restarts; `linkTo(port)` puts a TCP link between app and daemon that `cut()` drops while the daemon keeps running. Example: `src/offline.spec.ts`. `src/sessions.spec.ts` opens a second tab with its own session.
 - **Use `expect.poll` for anything an agent sees.** Changes reach the daemon asynchronously, so assert with `await expect.poll(() => agent.call('list_stores')).toMatchObject(...)`.
 - **Assert on what an agent sees**: MCP tool results, never internals.
 
@@ -20,6 +27,8 @@ One test that drives the demo app in a real browser with the daemon running (#11
 ## Environment traps
 
 Each of these cost a failed run. Their fixes are in `angular.json`, `tsconfig.spec.json`, `vitest-base.config.ts` and `src/test-setup.ts`. Don't undo them.
+
+The builder's behaviour behind them lives in `@angular/build`, under `src/builders/unit-test/`: `builder.js` and `options.js` for the target's options, and `runners/vitest/` for the Vitest runner (`build-options.js`, `configuration.js`, `executor.js`, `plugins.js`).
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |

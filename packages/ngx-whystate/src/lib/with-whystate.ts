@@ -1,6 +1,14 @@
 import { Injector, inject } from '@angular/core';
-import { getState, watchState, withHooks } from '@ngrx/signals';
+import {
+  getState,
+  watchState,
+  withHooks,
+  type EmptyFeatureResult,
+  type SignalStoreFeature,
+  type SignalStoreFeatureResult,
+} from '@ngrx/signals';
 import { diff, serialize, storeId, type SerializeOptions } from '@whystate/protocol';
+import { callTracked, currentCause } from './cause-stack';
 import { WhyStateConnection } from './connection';
 
 export interface WithWhyStateOptions {
@@ -13,25 +21,46 @@ export interface WithWhyStateOptions {
 }
 
 /**
- * Records every state change of the store under `name` (e.g. `'cart'`). Put
- * it last in the store. Needs `provideWhyState()` in the app; does nothing
- * outside dev mode.
+ * Records every state change of the store under `name` (e.g. `'cart'`), with
+ * the store method that caused it. Put it last in the store: it can only see
+ * methods defined before it. Needs `provideWhyState()` in the app; does
+ * nothing outside dev mode.
+ *
+ * Only calls through the store instance are seen: from outside, through
+ * `this`, or from another store that injected it. A method calling another
+ * through the `store` a `withMethods()` factory received calls the original,
+ * so the chain shows only the outer method.
  */
-export function withWhyState(name: string, options: WithWhyStateOptions = {}) {
-  return withHooks((store) => {
-    if (!(typeof ngDevMode === 'undefined' || ngDevMode)) return {};
+export function withWhyState<Input extends SignalStoreFeatureResult>(
+  name: string,
+  options: WithWhyStateOptions = {},
+): SignalStoreFeature<Input, EmptyFeatureResult> {
+  // Runs once per store instance, in its injection context.
+  return (store) => {
+    if (!(typeof ngDevMode === 'undefined' || ngDevMode)) return store;
     const connection = inject(WhyStateConnection, { optional: true });
-    if (!connection) return {};
+    if (!connection) return store;
 
     const instance = connection.nextInstance(name);
     const id = storeId(name, instance);
     const component = providingComponent(inject(Injector));
     const serializeState = (state: object) => serialize(state, { exclude: options.exclude });
-    return {
+
+    // Every method defined so far is replaced by a wrapper under the same name,
+    // which the store instance then exposes instead. Built here rather than with
+    // withMethods(), which warns that members cannot be overridden.
+    const methods: Record<string | symbol, unknown> = { ...store.methods };
+    for (const key of Reflect.ownKeys(methods)) {
+      const method = methods[key];
+      if (typeof method === 'function') methods[key] = wrapMethod(id, String(key), method as (...args: unknown[]) => unknown);
+    }
+    const wrapped = { ...store, methods: methods as typeof store.methods };
+
+    return withHooks<Input>({
       onInit() {
-        let previous = serializeState(getState(store));
+        let previous = serializeState(getState(wrapped));
         let changes = 0;
-        connection.send({
+        connection.storeCreated({
           type: 'store-created',
           storeId: id,
           name,
@@ -41,29 +70,50 @@ export function withWhyState(name: string, options: WithWhyStateOptions = {}) {
           time: Date.now(),
         });
         // watchState runs synchronously inside every patchState, so each call is
-        // its own change and the stack below still shows who made it.
-        watchState(store, (state) => {
+        // its own change, and the cause stack and the call stack below still
+        // show who made it.
+        watchState(wrapped, (state) => {
           const next = serializeState(state);
           const patch = diff(previous, next);
           previous = next;
           if (patch.length === 0) return;
           changes += 1;
-          connection.send({
-            type: 'change',
-            storeId: id,
-            patch,
-            ...(changes % connection.snapshotEvery === 0 ? { state: next } : {}),
-            stack: captureStack(),
-            ...(connection.route === undefined ? {} : { route: connection.route }),
-            time: Date.now(),
-          });
+          const cause = currentCause();
+          if (cause.confidence === 'unknown') {
+            // ADR 15: the usual reason is a method defined after withWhyState().
+            connection.warnOnce(
+              `uncaused:${name}`,
+              `whystate: ${id} changed outside any of its methods, so the change's cause is unknown. ` +
+                `If the store defines methods after withWhyState(), move withWhyState() to the end of the store.`,
+            );
+          }
+          connection.changed(
+            {
+              type: 'change',
+              storeId: id,
+              patch,
+              ...(changes % connection.snapshotEvery === 0 ? { state: next } : {}),
+              stack: captureStack(),
+              ...(connection.route === undefined ? {} : { route: connection.route }),
+              cause,
+              time: Date.now(),
+            },
+            next,
+          );
         });
       },
       onDestroy() {
-        connection.send({ type: 'store-destroyed', storeId: id, time: Date.now() });
+        connection.storeDestroyed({ type: 'store-destroyed', storeId: id, time: Date.now() });
       },
-    };
-  });
+    })(wrapped);
+  };
+}
+
+/** A function that runs `method` as a tracked call, and keeps its own properties (such as an `rxMethod`'s `destroy`). */
+function wrapMethod(storeId: string, name: string, method: (...args: unknown[]) => unknown) {
+  return Object.assign(function (this: unknown, ...args: unknown[]) {
+    return callTracked(storeId, name, method, this, args);
+  }, method);
 }
 
 /** The current call stack, without the `Error` header line. */

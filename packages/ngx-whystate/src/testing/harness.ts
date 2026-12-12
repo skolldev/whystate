@@ -1,10 +1,13 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
-import { createServer, type AddressInfo } from 'node:net';
+import { connect, createServer, type AddressInfo, type Socket } from 'node:net';
 import { createInterface } from 'node:readline';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { TestBed } from '@angular/core/testing';
+import { APP_SOCKET_PATH, DAEMON_HOST } from '@whystate/protocol';
+import { provideWhyState } from '../public-api';
 
 /**
  * The `whystate` CLI, run from its TypeScript source. `--conditions=source`
@@ -20,17 +23,78 @@ export interface Daemon {
   stop(): Promise<void>;
 }
 
-/** Starts a real daemon process (`whystate --port 0`) on a random free port. */
-export async function startDaemon(options: { maxChanges?: number } = {}): Promise<Daemon> {
+export interface DaemonOptions {
+  maxChanges?: number;
+  /** The port to listen on, e.g. one an app is already trying to reach. Default: a random free port. */
+  port?: number;
+}
+
+/**
+ * Starts a real daemon process (`whystate --port 0`) on a random free port, or
+ * on `port`, e.g. one an app is already trying to reach.
+ */
+export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> {
   const maxChanges = options.maxChanges === undefined ? [] : ['--max-changes', String(options.maxChanges)];
-  const child = spawn(cliCommand.command, [...cliCommand.args, '--port', '0', ...maxChanges], {
+  const port = String(options.port ?? 0);
+  const child = spawn(cliCommand.command, [...cliCommand.args, '--port', port, ...maxChanges], {
     stdio: ['ignore', 'pipe', 'inherit'],
   });
-  const port = await readPort(child);
+  const boundPort = await readPort(child);
   return {
-    port,
-    url: `ws://127.0.0.1:${port}/app`,
+    port: boundPort,
+    url: appUrl(boundPort),
     stop: () => stopProcess(child),
+  };
+}
+
+/** What an app passes to `provideWhyState({ url })` to reach a daemon on `port`. */
+export function appUrl(port: number): string {
+  return `ws://${DAEMON_HOST}:${port}${APP_SOCKET_PATH}`;
+}
+
+export interface Link {
+  /** What an app passes to `provideWhyState({ url })` to reach the daemon through the link. */
+  url: string;
+  /** Drops every connection through the link and refuses new ones, while the daemon keeps running. */
+  cut(): void;
+  /** Lets connections through again. */
+  restore(): void;
+  close(): Promise<void>;
+}
+
+/** A TCP link between the app and a daemon on `port`, which a test can cut like a flaky network. */
+export async function linkTo(port: number): Promise<Link> {
+  const sockets = new Set<Socket>();
+  let cut = false;
+  const server = createServer((app) => {
+    if (cut) {
+      app.destroy();
+      return;
+    }
+    const daemon = connect(port, DAEMON_HOST);
+    for (const socket of [app, daemon]) {
+      sockets.add(socket);
+      socket.on('close', () => sockets.delete(socket));
+      socket.on('error', () => undefined);
+    }
+    app.pipe(daemon).pipe(app);
+    app.on('close', () => daemon.destroy());
+    daemon.on('close', () => app.destroy());
+  });
+  await new Promise<void>((resolve) => server.listen(0, DAEMON_HOST, resolve));
+  return {
+    url: appUrl((server.address() as AddressInfo).port),
+    cut() {
+      cut = true;
+      for (const socket of sockets) socket.destroy();
+    },
+    restore() {
+      cut = false;
+    },
+    close() {
+      for (const socket of sockets) socket.destroy();
+      return new Promise((resolve) => server.close(() => resolve()));
+    },
   };
 }
 
@@ -78,6 +142,71 @@ export async function connectAgent(port: number): Promise<Agent> {
       return found.description ?? '';
     },
     close: () => client.close(),
+  };
+}
+
+export interface SeamOne {
+  /** This test's daemon. Read it inside a test or hook, never at `describe` time. */
+  readonly daemon: Daemon;
+  /** This test's agent, connected to {@link daemon}. */
+  readonly agent: Agent;
+  /** Replaces this test's daemon and agent with ones started with `options`. Call it before configuring TestBed. */
+  restart(options: DaemonOptions): Promise<void>;
+  /** Replaces this test's agent with a new one on the same daemon, as when the MCP server restarts. */
+  reconnectAgent(): Promise<void>;
+}
+
+/**
+ * The seam 1 setup for a spec file: call it at the top of a `describe`. Before
+ * each test it starts a fresh daemon and connects an agent to it, so each test
+ * starts with an empty log, and unless `provide` is false it configures TestBed
+ * with `provideWhyState({ url: daemon.url })`. After each test it resets TestBed
+ * and stops both.
+ */
+export function useSeamOne(options: { provide?: boolean } = {}): SeamOne {
+  let current: { daemon: Daemon; agent: Agent } | undefined;
+  const start = async (daemonOptions?: DaemonOptions) => {
+    const daemon = await startDaemon(daemonOptions);
+    current = { daemon, agent: await connectAgent(daemon.port) };
+  };
+  const stop = async () => {
+    await current?.agent.close();
+    await current?.daemon.stop();
+    current = undefined;
+  };
+  const started = () => {
+    if (!current) throw new Error('useSeamOne: the daemon and agent exist only inside a test');
+    return current;
+  };
+
+  beforeEach(async () => {
+    await start();
+    if (options.provide !== false) {
+      TestBed.configureTestingModule({ providers: [provideWhyState({ url: started().daemon.url })] });
+    }
+  });
+
+  afterEach(async () => {
+    TestBed.resetTestingModule();
+    await stop();
+  });
+
+  return {
+    get daemon() {
+      return started().daemon;
+    },
+    get agent() {
+      return started().agent;
+    },
+    async restart(daemonOptions) {
+      await stop();
+      await start(daemonOptions);
+    },
+    async reconnectAgent() {
+      const { daemon, agent } = started();
+      await agent.close();
+      current = { daemon, agent: await connectAgent(daemon.port) };
+    },
   };
 }
 
