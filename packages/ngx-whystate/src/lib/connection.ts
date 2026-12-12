@@ -50,7 +50,6 @@ export class WhyStateConnection {
   #retryDelay = 500;
   #retryTimer: ReturnType<typeof setTimeout> | undefined;
   #route: string | undefined;
-  #warned = false;
   readonly #warnedKeys = new Set<string>();
   #destroyed = false;
 
@@ -123,9 +122,8 @@ export class WhyStateConnection {
   }
 
   #warnUnreachable(): void {
-    if (this.#warned) return;
-    this.#warned = true;
-    console.warn(
+    this.warnOnce(
+      'unreachable',
       `whystate: can't reach the daemon at ${this.#url}. Start it with \`npx whystate\`. Changes are buffered until it connects.`,
     );
   }
