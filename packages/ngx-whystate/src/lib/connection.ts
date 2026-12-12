@@ -8,6 +8,7 @@ import {
   applyPatch,
   type AppMessage,
   type ChangeMessage,
+  type EventDispatch,
   type HelloMessage,
   type JsonValue,
   type StoreCreatedMessage,
@@ -100,6 +101,11 @@ export class WhyStateConnection {
     this.#send({ type: 'navigation', url, time: Date.now() });
   }
 
+  /** An NgRx event was dispatched: records it, ahead of the changes its reducers make. */
+  dispatched(event: EventDispatch): void {
+    this.#send({ type: 'event', ...event, time: Date.now() });
+  }
+
   storeCreated(message: StoreCreatedMessage): void {
     this.#live.set(message.storeId, { created: message, sent: undefined, latest: message.state });
     this.#send(message);
@@ -121,7 +127,7 @@ export class WhyStateConnection {
     const socket = this.#socket;
     if (socket?.readyState === WebSocket.OPEN && this.#buffer.length === 0) {
       socket.send(JSON.stringify(message));
-      if (message.type !== 'navigation') this.#markSent(this.#live.get(message.storeId));
+      if ('storeId' in message) this.#markSent(this.#live.get(message.storeId));
       return;
     }
     this.#enqueue(message);

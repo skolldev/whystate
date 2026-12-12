@@ -9,6 +9,8 @@ import {
   type ChangeMessage,
   type JsonPatch,
   type JsonValue,
+  type Call,
+  type EventDispatch,
   type MethodCall,
 } from '@whystate/protocol';
 
@@ -53,10 +55,10 @@ interface StoreInstance {
 
 /**
  * One entry of the event log. Changes, the creation and destruction of store
- * instances, and navigations share one sequence of ids, so `at` and `since`
- * take any of them.
+ * instances, navigations and NgRx events share one sequence of ids, so `at`
+ * and `since` take any of them.
  */
-type LogEntry = Change | Lifecycle | Navigation;
+type LogEntry = Change | Lifecycle | Navigation | EventEntry;
 
 /** One recorded change: a `patchState` on a store instance. */
 interface Change {
@@ -87,6 +89,16 @@ interface Navigation {
   id: number;
   time: number;
   route: string;
+}
+
+/** An NgRx event was dispatched. */
+interface EventEntry {
+  kind: 'event';
+  id: number;
+  time: number;
+  /** The event's type, such as `[Cart] itemAdded`. */
+  event: string;
+  payload: JsonValue | undefined;
 }
 
 /** How many entries a session's log keeps by default (ADR 6). */
@@ -175,6 +187,16 @@ export class Sessions {
       case 'navigation':
         if (typeof message.url !== 'string') throw new Error('A navigation must carry a URL');
         this.#append(session, { kind: 'navigation', id: session.lastEntryId + 1, time: timeOf(message.time, now), route: message.url });
+        break;
+      case 'event':
+        if (typeof message.event !== 'string') throw new Error('An event must carry its type');
+        this.#append(session, {
+          kind: 'event',
+          id: session.lastEntryId + 1,
+          time: timeOf(message.time, now),
+          event: message.event,
+          payload: message.payload,
+        });
         break;
     }
   }
@@ -280,9 +302,10 @@ export class Sessions {
 
   /**
    * The entries in a session's log, oldest first, filtered: changes, the
-   * creation and destruction of store instances, and navigations. With
-   * `since`, the first `limit` entries after it; without, the newest `limit`.
-   * A store filter leaves out navigations; a path filter keeps only changes.
+   * creation and destruction of store instances, navigations and NgRx events.
+   * With `since`, the first `limit` entries after it; without, the newest
+   * `limit`. A store filter leaves out navigations and events; a path or
+   * method filter keeps only changes.
    */
   listEntries(sessionId: string | undefined, filter: EntryFilter) {
     const session = this.#session(sessionId);
@@ -292,10 +315,10 @@ export class Sessions {
     const matches = session.log.filter(
       (entry) =>
         (filter.store === undefined ||
-          (entry.kind !== 'navigation' && (entry.store.id === filter.store || entry.store.name === filter.store))) &&
+          ('store' in entry && (entry.store.id === filter.store || entry.store.name === filter.store))) &&
         // Only changes have paths and causes; a path or method filter leaves out every other kind.
         (filter.method === undefined ||
-          (entry.kind === 'change' && callsOf(entry.cause).some((call) => call.method === filter.method))) &&
+          (entry.kind === 'change' && callsOf(entry.cause).some((call) => 'method' in call && call.method === filter.method))) &&
         (path === undefined ||
           (entry.kind === 'change' && entry.patch.some((operation) => overlaps(parsePointer(operation.path), path)))) &&
         (since === undefined || (typeof since === 'number' ? entry.id > since : entry.time >= sinceTime!)),
@@ -311,12 +334,14 @@ export class Sessions {
 
   /**
    * One log entry in full. For a change: what it changed (with the values
-   * before and after), its cause, its route and its stack trace.
+   * before and after), its cause, its route and its stack trace. For an NgRx
+   * event: its type and payload.
    */
   getEntry(sessionId: string | undefined, id: number) {
     const session = this.#session(sessionId);
     this.#checkRetained(session, id);
     const entry = session.log[id - firstRetainedId(session)]!;
+    if (entry.kind === 'event') return entry.payload === undefined ? summarize(entry) : { ...summarize(entry), payload: entry.payload };
     if (entry.kind !== 'change') return summarize(entry);
     const before = stateAt(session, entry.store, id - 1);
     return {
@@ -440,6 +465,7 @@ const DEFAULT_LIST_LIMIT = 50;
 function summarize(entry: LogEntry) {
   const time = new Date(entry.time).toISOString();
   if (entry.kind === 'navigation') return { id: entry.id, kind: entry.kind, time, route: entry.route };
+  if (entry.kind === 'event') return { id: entry.id, kind: entry.kind, time, event: entry.event };
   const summary = { id: entry.id, kind: entry.kind, store: entry.store.id, time };
   // A change's route is null without the router or before its first navigation.
   if (entry.kind === 'change') return { ...summary, route: entry.route ?? null, cause: causeSummary(entry.cause) };
@@ -448,7 +474,8 @@ function summarize(entry: LogEntry) {
 
 /**
  * A cause as `list_changes` shows it: its confidence and the chain of method
- * names (`checkout > clearCart`), or for an ambiguous cause each candidate's.
+ * names and event types (`checkout > [Order] placed`), or for an ambiguous
+ * cause each candidate's.
  */
 function causeSummary(cause: Cause) {
   switch (cause.confidence) {
@@ -478,16 +505,17 @@ function causeInFull(cause: Cause) {
   }
 }
 
-function chainOf(calls: MethodCall[]): string {
-  return calls.map((call) => call.method).join(' > ');
+function chainOf(calls: Call[]): string {
+  return calls.map((call) => ('method' in call ? call.method : call.event)).join(' > ');
 }
 
-function callsInFull(calls: MethodCall[]) {
-  return calls.map(({ storeId, method, args }) => ({ store: storeId, method, args }));
+/** Each call as `get_change` shows it: a method call's store, method and arguments, or an event's type and payload. */
+function callsInFull(calls: Call[]) {
+  return calls.map((call) => ('method' in call ? { store: call.storeId, method: call.method, args: call.args } : call));
 }
 
-/** The method calls in a cause's chain, or in any of its candidates' chains; none for an unknown cause. */
-function callsOf(cause: Cause): MethodCall[] {
+/** The calls in a cause's chain, or in any of its candidates' chains; none for an unknown cause. */
+function callsOf(cause: Cause): Call[] {
   switch (cause.confidence) {
     case 'unknown':
       return [];
@@ -583,19 +611,29 @@ function isCause(value: unknown): value is Cause {
   }
 }
 
-/** Whether `value` is a non-empty chain of method calls. */
-function isChain(value: unknown): value is MethodCall[] {
+/** Whether `value` is a non-empty chain of method calls and event dispatches. */
+function isChain(value: unknown): value is Call[] {
+  return Array.isArray(value) && value.length > 0 && value.every((call: unknown) => isMethodCall(call) || isEventDispatch(call));
+}
+
+function isMethodCall(value: unknown): value is MethodCall {
+  const call = value as { storeId?: unknown; method?: unknown; args?: unknown } | null;
   return (
-    Array.isArray(value) &&
-    value.length > 0 &&
-    value.every(
-      (call: unknown) =>
-        typeof call === 'object' &&
-        call !== null &&
-        typeof (call as { storeId?: unknown }).storeId === 'string' &&
-        typeof (call as { method?: unknown }).method === 'string' &&
-        Array.isArray((call as { args?: unknown }).args),
-    )
+    typeof call === 'object' &&
+    call !== null &&
+    typeof call.storeId === 'string' &&
+    typeof call.method === 'string' &&
+    Array.isArray(call.args)
+  );
+}
+
+/** Whether `value` is an event dispatch, with nothing but its type and payload, so `get_change` can show it as is. */
+function isEventDispatch(value: unknown): value is EventDispatch {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as { event?: unknown }).event === 'string' &&
+    Object.keys(value).every((key) => key === 'event' || key === 'payload')
   );
 }
 

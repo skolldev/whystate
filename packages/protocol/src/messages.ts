@@ -4,7 +4,7 @@ import type { JsonPatch, JsonValue } from './json-patch.ts';
  * Bumped on every breaking change to the messages below. The app sends it in
  * its `hello`; the daemon refuses apps that speak a different version.
  */
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 
 /** The daemon only listens on loopback. */
 export const DAEMON_HOST = '127.0.0.1';
@@ -91,10 +91,23 @@ export interface NavigationMessage {
 }
 
 /**
- * Why a change happened (ADR 16). Each chain is the wrapped method calls that
- * led to the change, outermost first, across stores.
- * - `exact`: made synchronously inside a wrapped store method; `calls` is the
- *   chain that led to it.
+ * An NgRx events-plugin event was dispatched to the app's global dispatcher.
+ * Sent before its reducers run, so it comes before the changes they make.
+ */
+export interface EventMessage {
+  type: 'event';
+  /** The event's type, such as `[Cart] itemAdded`. */
+  event: string;
+  /** The event's payload, serialized like state. Absent for an event without one. */
+  payload?: JsonValue;
+  time: number;
+}
+
+/**
+ * Why a change happened (ADR 16). Each chain is the wrapped method calls and
+ * dispatched events that led to the change, outermost first, across stores.
+ * - `exact`: made synchronously inside a wrapped store method, or by a
+ *   reducer while its event was dispatched; `calls` is the chain that led to it.
  * - `likely`: made outside any wrapped method while exactly one async method
  *   of the changed store instance was in flight; `calls` is the chain that
  *   started that method.
@@ -107,9 +120,9 @@ export interface NavigationMessage {
  * during the call completes, errors or is cancelled.
  */
 export type Cause =
-  | { confidence: 'exact'; calls: MethodCall[] }
-  | { confidence: 'likely'; calls: MethodCall[] }
-  | { confidence: 'ambiguous'; candidates: MethodCall[][] }
+  | { confidence: 'exact'; calls: Call[] }
+  | { confidence: 'likely'; calls: Call[] }
+  | { confidence: 'ambiguous'; candidates: Call[][] }
   | { confidence: 'unknown' };
 
 /**
@@ -117,14 +130,18 @@ export type Cause =
  * import it, so keep it in step with `Cause` above.
  */
 export const CAUSE_GUIDE =
-  'A cause has a confidence: `exact` when the change was made synchronously inside a store method, with the chain of method calls that led to it, ' +
-  'outermost first, across stores (`checkout > clearCart`); ' +
+  'A cause has a confidence: `exact` when the change was made synchronously inside a store method, or by a `withReducer` handler of an NgRx event, ' +
+  'with the chain of method calls and dispatched events that led to it, outermost first, across stores ' +
+  '(`checkout > clearCart`, or `checkout > [Order] placed` for a reducer of the event `[Order] placed` that `checkout` dispatched); ' +
   '`likely` when it was made later, after an `await` or inside an `rxMethod` pipeline, while exactly one async method of that store instance was still running, ' +
   'with the chain that started that method (a guess: the change came from no method directly); ' +
   '`ambiguous` when several were running, with each candidate\'s chain and no way to tell which one made the change; ' +
   '`unknown` when it was made outside any method with none running. ' +
   'An async method is one that returned a promise, running until it settles, or an `rxMethod` call with a plain value, running until the work it started then completes, errors or is cancelled. ' +
   'Work an `rxMethod` starts later (after `debounceTime`, queued by `concatMap`, or from a signal or observable input) belongs to no running call, so its changes are `unknown`.';
+
+/** One link of a cause's chain: a call of a wrapped store method, or an NgRx event being dispatched. */
+export type Call = MethodCall | EventDispatch;
 
 /** One call of a wrapped store method. */
 export interface MethodCall {
@@ -135,10 +152,24 @@ export interface MethodCall {
   args: JsonValue[];
 }
 
+/** One dispatch of an NgRx event, in a cause's chain. */
+export interface EventDispatch {
+  /** The event's type, such as `[Order] placed`. */
+  event: string;
+  /** The event's payload, serialized like state. Absent for an event without one. */
+  payload?: JsonValue;
+}
+
 /** How many changes of a store instance go by between full snapshots, unless the app overrides it. */
 export const DEFAULT_SNAPSHOT_EVERY = 50;
 
-export type AppMessage = HelloMessage | StoreCreatedMessage | StoreDestroyedMessage | ChangeMessage | NavigationMessage;
+export type AppMessage =
+  | HelloMessage
+  | StoreCreatedMessage
+  | StoreDestroyedMessage
+  | ChangeMessage
+  | NavigationMessage
+  | EventMessage;
 
 /** Builds the id of a store instance: `cart#2`. */
 export function storeId(name: string, instance: number): string {

@@ -23,11 +23,11 @@ Status: first slice in progress. An agent can see connected sessions, stores, th
    };
    ```
 
-   Both do nothing outside dev mode. If the app uses the router (`provideRouter()`), navigations are recorded too, and each change carries the route it happened on.
+   Both do nothing outside dev mode. If the app uses the router (`provideRouter()`), navigations are recorded too, and each change carries the route it happened on. If it uses the NgRx events plugin, every event dispatched to the global dispatcher is recorded too, and a change made by a `withReducer` handler has its event as its cause.
 2. Add `npx whystate mcp` to your agent's MCP config. It starts the daemon in the background if none is running.
    Or run `npx whystate` to start just the daemon. Both take `--port` (default 4747).
 
-MCP tools so far: `list_sessions`, `list_stores`, `get_state(store, path?, at?)`, `list_changes(store?, path?, since?, limit?)` (the event log: changes, store creation and destruction, navigations) and `get_change(id)`. All are read-only.
+MCP tools so far: `list_sessions`, `list_stores`, `get_state(store, path?, at?)`, `list_changes(store?, path?, since?, limit?)` (the event log: changes, store creation and destruction, navigations, NgRx events) and `get_change(id)`. All are read-only.
 
 ## Develop
 

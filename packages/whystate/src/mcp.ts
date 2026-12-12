@@ -88,8 +88,10 @@ export async function serveMcp(port: number): Promise<void> {
         'Lists the event log of a session, oldest first. Each entry has an id, a `kind` and a time. ' +
         'Kind `change` is one state change (each patchState is one), with the paths it changed, its cause and the `route` (URL) the app was on, null before the first navigation or without the router; kinds `created` and `destroyed` record a store instance starting and ending, and `created` names the providing component if any. ' +
         'In apps that use the router, kind `navigation` records the app moving to a `route` (URL after redirects); it has no store, and a store, path or method filter leaves it out. ' +
+        'In apps that use the NgRx events plugin, kind `event` records an event dispatched to the app\'s global dispatcher, with its type in `event` (such as `[Cart] itemAdded`); ' +
+        'it comes before the changes its `withReducer` handlers made, which have it in their chain. It has no store, and a store, path or method filter leaves it out. ' +
         CAUSE_GUIDE +
-        ' An `exact` or `likely` cause names its chain in `chain`; an `ambiguous` one lists each candidate\'s chain in `candidates`. ' +
+        ' An `exact` or `likely` cause names its chain in `chain`, method names and event types joined by ` > `; an `ambiguous` one lists each candidate\'s chain in `candidates`. ' +
         'Without `since` it returns the newest `limit` matches; with `since`, the first `limit` matches after it. Use get_change for the details of one, including the arguments of each call.',
       inputSchema: {
         store: z.string().optional().describe('Only entries of this store: an instance id such as `cart#2`, or a name such as `cart` for all its instances.'),
@@ -97,7 +99,7 @@ export async function serveMcp(port: number): Promise<void> {
           .string()
           .optional()
           .describe(
-            'Only changes caused by a call of this store method, such as `checkout`, anywhere in their chain: directly or through the methods it called. ' +
+            'Only changes caused by a call of this store method, such as `checkout`, anywhere in their chain: directly, or through the methods it called and the events it dispatched. ' +
               'An `ambiguous` change matches if the method is in any of its candidates\' chains.',
           ),
         path: z
@@ -121,8 +123,9 @@ export async function serveMcp(port: number): Promise<void> {
     {
       description:
         'Returns one log entry in full. For a change: its diff (each changed path with its value before and after), its cause, the route it happened on and the stack trace captured when it happened. For a `created` or `destroyed` entry: its store instance, time and providing component. For a `navigation`: its time and route. ' +
+        'For an `event`: its time, its type in `event` and its `payload`, tagged like state, left out for an event without one. ' +
         CAUSE_GUIDE +
-        " An `exact` or `likely` cause has its `chain` and lists its `calls`, outermost first: each method call's store instance, method name and arguments, tagged like state. " +
+        " An `exact` or `likely` cause has its `chain` and lists its `calls`, outermost first: each method call's `store` instance, `method` name and `args`, and each dispatched event's type in `event` and its `payload`, all tagged like state. " +
         'An `ambiguous` cause lists its `candidates` in the order they started, each with its `chain` and `calls`. ' +
         TAGGED_VALUES_GUIDE,
       inputSchema: {

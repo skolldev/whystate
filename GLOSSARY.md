@@ -6,10 +6,11 @@ Project name: **whystate**. The Angular library is `ngx-whystate`; the CLI is `w
 - **Store instance**: one live instance of a store. Root-provided stores have one; component-provided stores can have many.
 - **WhyState feature**: the store feature (`withWhyState()`) that captures state changes from a store instance.
 - **Change**: one recorded state update: the state patch, timestamp, store instance, and its cause (if known).
-- **Cause**: what triggered a change: the chain of store method calls that led to it (across stores), their arguments, the call stack, and a confidence.
-- **Confidence**: how sure a cause is (ADR 16). `exact`: made synchronously inside a store method. `likely`: made outside any method while exactly one async method of that store instance was in flight. `ambiguous`: several were in flight, all listed as **candidates**. `unknown`: none.
+- **Cause**: what triggered a change: the chain of store method calls and dispatched **events** that led to it (across stores, e.g. `checkout > [Order] placed`), their arguments and payloads, the call stack, and a confidence.
+- **Confidence**: how sure a cause is (ADR 16). `exact`: made synchronously inside a store method, or by a `withReducer` handler while its event was dispatched. `likely`: made outside any method while exactly one async method of that store instance was in flight. `ambiguous`: several were in flight, all listed as **candidates**. `unknown`: none.
 - **In flight**: an async method call still running: one that returned a promise, until it settles, or an `rxMethod` call with a plain value, until the work it started completes, errors or is cancelled. Tracked per store instance.
-- **Entry**: one item in the event log, with an id: a change, a store instance being created or destroyed, or a navigation. _Avoid_: change, for an entry that isn't a state update.
+- **Event**: an NgRx events-plugin event dispatched to the app's global dispatcher, recorded as an entry with its type (`[Cart] itemAdded`) and payload. Not to be confused with the event log, which holds every kind of entry.
+- **Entry**: one item in the event log, with an id: a change, a store instance being created or destroyed, a navigation, or an event. _Avoid_: change, for an entry that isn't a state update.
 - **Event log**: the ordered list of entries plus periodic full snapshots, held by the daemon. Its entries share one sequence of ids.
 - **Navigation**: an event log entry recording that the app's router moved to a new URL. Each change carries the **route** (URL) of the latest navigation before it.
 - **Daemon**: the local Node process (`npx <tool>`) that receives events from apps over WebSocket and serves the MCP server and the sidecar.

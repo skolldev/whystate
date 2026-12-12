@@ -1,13 +1,15 @@
 import { Observable, isObservable, type Subscription } from 'rxjs';
-import { serialize, type Cause, type MethodCall } from '@whystate/protocol';
+import { serialize, type Call, type Cause, type EventDispatch } from '@whystate/protocol';
 
 /**
- * The wrapped store methods running right now, outermost first. One stack for
- * all inspected stores, so a method that calls into another store shows up as
- * a chain (`checkout > clearCart`). JavaScript runs one call at a time, so a
- * change made while it is non-empty was made by the innermost call.
+ * The wrapped store methods running right now, and the NgRx events being
+ * dispatched, outermost first. One stack for all inspected stores, so a method
+ * that calls into another store, or dispatches an event another store reduces,
+ * shows up as a chain (`checkout > clearCart`, `checkout > [Order] placed`).
+ * JavaScript runs one call at a time, so a change made while it is non-empty
+ * was made by the innermost call.
  */
-const stack: MethodCall[] = [];
+const stack: Call[] = [];
 
 /** One inspected store instance, as the cause stack sees it. */
 export class TrackedInstance {
@@ -15,7 +17,7 @@ export class TrackedInstance {
    * The chains of this instance's async calls still in flight (ADR 16), in the
    * order they started. A chain ends with the async call itself.
    */
-  readonly inFlight = new Set<MethodCall[]>();
+  readonly inFlight = new Set<Call[]>();
 
   constructor(readonly id: string) {}
 }
@@ -51,6 +53,24 @@ export function callTracked<T>(instance: TrackedInstance, name: string, method: 
   }
 }
 
+/**
+ * Runs `dispatch` as the dispatch of `event`, so that the changes its reducers
+ * make synchronously have it in their chain.
+ */
+export function dispatchTracked<T>(event: EventDispatch, dispatch: () => T): T {
+  stack.push(event);
+  try {
+    return dispatch();
+  } finally {
+    stack.pop();
+  }
+}
+
+/** An event as a cause's chain and the event log show it: its type, and its payload serialized like state. */
+export function eventDispatch(event: { type: string; payload?: unknown }): EventDispatch {
+  return event.payload === undefined ? { event: event.type } : { event: event.type, payload: serialize(event.payload) };
+}
+
 /** The cause of a change made right now to `instance`. */
 export function currentCause(instance: TrackedInstance): Cause {
   if (stack.length > 0) return { confidence: 'exact', calls: [...stack] };
@@ -61,7 +81,7 @@ export function currentCause(instance: TrackedInstance): Cause {
 }
 
 /** Puts `chain` in flight on `instance`, and returns the function that ends it. */
-function putInFlight(instance: TrackedInstance, chain: MethodCall[]): () => void {
+function putInFlight(instance: TrackedInstance, chain: Call[]): () => void {
   instance.inFlight.add(chain);
   return () => instance.inFlight.delete(chain);
 }
