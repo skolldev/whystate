@@ -53,18 +53,61 @@ export async function serveMcp(port: number): Promise<void> {
     'get_state',
     {
       description:
-        'Returns the current state of a store instance, or the value at a path within it (`items[0].price` or `items.0.price`). ' +
+        'Returns the state of a store instance, or the value at a path within it (`items[0].price` or `items.0.price`): the current state, or with `at` the state as of a change in the log. ' +
         'Values JSON cannot hold are tagged: `{ $type: "Date", value }`, `{ $type: "Map", entries: [[key, value]] }`, `{ $type: "Set", values }`, ' +
         '`{ $type: "Number", value: "NaN" }`, `{ $type: "BigInt", value }`. Class instances carry `$class`. ' +
         '`{ $type: "Function", name }`, `{ $type: "Circular", path }` (path of the value it repeats), `{ $type: "Excluded" }` (left out by the store) and `{ $type: "Unserializable", reason }` are markers.',
       inputSchema: {
         store: z.string().describe('A store instance id such as `cart#2`, or a store name such as `cart` when it has one live instance.'),
         path: z.string().optional().describe('A path into the state. Omit it for the whole state.'),
+        at: z
+          .number()
+          .int()
+          .positive()
+          .optional()
+          .describe('A change id from list_changes. Returns the state right after that change. Omit it for the current state.'),
         session,
       },
       annotations: { readOnlyHint: true },
     },
     (args) => forward('get_state', args),
+  );
+
+  server.registerTool(
+    'list_changes',
+    {
+      description:
+        'Lists the recorded state changes of a session, oldest first, each with its id, store, time, the paths it changed and its cause. Each patchState is one change. Without `since` it returns the newest `limit` matches; with `since`, the first `limit` matches after it. Use get_change for the details of one.',
+      inputSchema: {
+        store: z.string().optional().describe('Only changes of this store: an instance id such as `cart#2`, or a name such as `cart` for all its instances.'),
+        path: z
+          .string()
+          .optional()
+          .describe('Only changes that touched this path (`items[0].price`), including ones that replaced a parent of it (such as the whole `items` array) or changed something inside it.'),
+        since: z
+          .union([z.number().int().positive(), z.string()])
+          .optional()
+          .describe('Only changes after this change id, or at or after this ISO time.'),
+        limit: z.number().int().positive().max(1000).optional().describe('At most this many changes. Defaults to 50.'),
+        session,
+      },
+      annotations: { readOnlyHint: true },
+    },
+    (args) => forward('list_changes', args),
+  );
+
+  server.registerTool(
+    'get_change',
+    {
+      description:
+        'Returns one change in full: its diff (each changed path with its value before and after), its cause and the stack trace captured when it happened.',
+      inputSchema: {
+        id: z.number().int().positive().describe('A change id from list_changes.'),
+        session,
+      },
+      annotations: { readOnlyHint: true },
+    },
+    (args) => forward('get_change', args),
   );
 
   await server.connect(new StdioServerTransport());

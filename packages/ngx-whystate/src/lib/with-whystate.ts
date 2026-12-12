@@ -29,12 +29,24 @@ export function withWhyState(name: string, options: WithWhyStateOptions = {}) {
     return {
       onInit() {
         let previous = serializeState(getState(store));
+        let changes = 0;
         connection.send({ type: 'store-created', storeId: id, name, instance, state: previous, time: Date.now() });
+        // watchState runs synchronously inside every patchState, so each call is
+        // its own change and the stack below still shows who made it.
         watchState(store, (state) => {
           const next = serializeState(state);
           const patch = diff(previous, next);
           previous = next;
-          if (patch.length > 0) connection.send({ type: 'change', storeId: id, patch, time: Date.now() });
+          if (patch.length === 0) return;
+          changes += 1;
+          connection.send({
+            type: 'change',
+            storeId: id,
+            patch,
+            ...(changes % connection.snapshotEvery === 0 ? { state: next } : {}),
+            stack: captureStack(),
+            time: Date.now(),
+          });
         });
       },
       onDestroy() {
@@ -42,4 +54,10 @@ export function withWhyState(name: string, options: WithWhyStateOptions = {}) {
       },
     };
   });
+}
+
+/** The current call stack, without the `Error` header line. */
+function captureStack(): string {
+  const stack = new Error().stack ?? '';
+  return stack.startsWith('Error\n') ? stack.slice('Error\n'.length) : stack;
 }

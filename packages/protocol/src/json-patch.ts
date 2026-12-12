@@ -73,7 +73,8 @@ function resolve(document: JsonValue, segments: string[]): JsonValue[] | { [key:
   return current;
 }
 
-function parsePointer(pointer: string): string[] {
+/** Splits a JSON pointer such as `/items/0/name` into `['items', '0', 'name']`. */
+export function parsePointer(pointer: string): string[] {
   if (pointer === '') return [];
   return pointer
     .slice(1)

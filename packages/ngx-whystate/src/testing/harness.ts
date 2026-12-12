@@ -21,8 +21,9 @@ export interface Daemon {
 }
 
 /** Starts a real daemon process (`whystate --port 0`) on a random free port. */
-export async function startDaemon(): Promise<Daemon> {
-  const child = spawn(cliCommand.command, [...cliCommand.args, '--port', '0'], {
+export async function startDaemon(options: { maxChanges?: number } = {}): Promise<Daemon> {
+  const maxChanges = options.maxChanges === undefined ? [] : ['--max-changes', String(options.maxChanges)];
+  const child = spawn(cliCommand.command, [...cliCommand.args, '--port', '0', ...maxChanges], {
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   const port = await readPort(child);

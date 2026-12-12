@@ -4,7 +4,7 @@ import type { JsonPatch, JsonValue } from './json-patch.ts';
  * Bumped on every breaking change to the messages below. The app sends it in
  * its `hello`; the daemon refuses apps that speak a different version.
  */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 /** The daemon only listens on loopback. */
 export const DAEMON_HOST = '127.0.0.1';
@@ -44,13 +44,26 @@ export interface StoreDestroyedMessage {
   time: number;
 }
 
-/** One state update of a store instance, as a JSON patch against the previous state. */
+/**
+ * One state update of a store instance (one `patchState`), as a JSON patch
+ * against the previous state. Every Nth change of an instance
+ * (configurable in the app) also carries the full state after the change, so
+ * the daemon can rebuild the state at any change without replaying from the
+ * start.
+ */
 export interface ChangeMessage {
   type: 'change';
   storeId: string;
   patch: JsonPatch;
+  /** The full state after this change. Present on periodic snapshots only. */
+  state?: JsonValue;
+  /** `new Error().stack` taken when the change happened. */
+  stack: string;
   time: number;
 }
+
+/** How many changes of a store instance go by between full snapshots, unless the app overrides it. */
+export const DEFAULT_SNAPSHOT_EVERY = 50;
 
 export type AppMessage = HelloMessage | StoreCreatedMessage | StoreDestroyedMessage | ChangeMessage;
 

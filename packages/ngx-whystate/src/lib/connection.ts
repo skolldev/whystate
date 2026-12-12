@@ -3,6 +3,7 @@ import {
   APP_SOCKET_PATH,
   DAEMON_HOST,
   DEFAULT_PORT,
+  DEFAULT_SNAPSHOT_EVERY,
   PROTOCOL_VERSION,
   type AppMessage,
   type HelloMessage,
@@ -11,6 +12,11 @@ import {
 export interface WhyStateOptions {
   /** The daemon's WebSocket address. Defaults to `ws://127.0.0.1:4747/app`, where `npx whystate` listens. */
   url?: string;
+  /**
+   * How many changes of a store instance go by between full state snapshots.
+   * The changes in between are sent as JSON patches. Defaults to 50.
+   */
+  snapshotEvery?: number;
 }
 
 /** Where `npx whystate` listens by default. */
@@ -33,7 +39,10 @@ export type StoreMessage = Exclude<AppMessage, HelloMessage>;
  * Created in an injection context by `provideWhyState()`.
  */
 export class WhyStateConnection {
-  readonly #url = inject(WHYSTATE_OPTIONS).url ?? DEFAULT_URL;
+  readonly #options = inject(WHYSTATE_OPTIONS);
+  readonly #url = this.#options.url ?? DEFAULT_URL;
+  /** See `WhyStateOptions.snapshotEvery`. */
+  readonly snapshotEvery = Math.max(1, Math.floor(this.#options.snapshotEvery ?? DEFAULT_SNAPSHOT_EVERY));
   readonly #sessionId = tabSessionId();
   readonly #instances = new Map<string, number>();
   readonly #buffer: StoreMessage[] = [];

@@ -2,38 +2,45 @@
 import { parseArgs } from 'node:util';
 import { DAEMON_HOST, DEFAULT_PORT } from '@whystate/protocol';
 import { startDaemon } from './daemon.ts';
+import { DEFAULT_MAX_CHANGES } from './sessions.ts';
 import { serveMcp } from './mcp.ts';
 
 const usage = `Usage:
-  whystate [--port <port>]       Start the daemon (default port ${DEFAULT_PORT})
+  whystate [--port <port>] [--max-changes <n>]
+                                 Start the daemon (default port ${DEFAULT_PORT}), keeping the
+                                 last n changes per session (default ${DEFAULT_MAX_CHANGES})
   whystate mcp [--port <port>]   Serve MCP over stdio, starting the daemon if it isn't running`;
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     port: { type: 'string', short: 'p' },
+    'max-changes': { type: 'string' },
     help: { type: 'boolean', short: 'h' },
   },
 });
 
 const port = values.port === undefined ? DEFAULT_PORT : Number(values.port);
 const command = positionals[0];
+const maxChanges = values['max-changes'] === undefined ? DEFAULT_MAX_CHANGES : Number(values['max-changes']);
 
 if (values.help) {
   console.log(usage);
 } else if (!Number.isInteger(port) || port < 0 || port > 65535) {
   fail(`Invalid port: ${values.port}`);
+} else if (!Number.isInteger(maxChanges) || maxChanges < 1) {
+  fail(`Invalid --max-changes: ${values['max-changes']}`);
 } else if (command === undefined) {
-  await runDaemon(port);
+  await runDaemon(port, maxChanges);
 } else if (command === 'mcp') {
   await serveMcp(port);
 } else {
   fail(`Unknown command: ${command}`);
 }
 
-async function runDaemon(port: number): Promise<void> {
+async function runDaemon(port: number, maxChanges: number): Promise<void> {
   try {
-    const daemon = await startDaemon(port);
+    const daemon = await startDaemon(port, maxChanges);
     console.log(`whystate daemon listening on http://${DAEMON_HOST}:${daemon.port}`);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'EADDRINUSE') {

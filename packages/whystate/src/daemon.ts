@@ -10,9 +10,12 @@ export interface RunningDaemon {
   close(): Promise<void>;
 }
 
-/** Starts the daemon on `port` (0 picks a free one). Rejects if the port is taken. */
-export async function startDaemon(port: number): Promise<RunningDaemon> {
-  const sessions = new Sessions();
+/**
+ * Starts the daemon on `port` (0 picks a free one), keeping the last
+ * `maxChanges` changes per session. Rejects if the port is taken.
+ */
+export async function startDaemon(port: number, maxChanges?: number): Promise<RunningDaemon> {
+  const sessions = new Sessions(maxChanges);
   const sockets = new WebSocketServer({ noServer: true });
   const server = createServer((request, response) => {
     handleHttp(sessions, request, response).catch((error: unknown) => {
@@ -114,7 +117,16 @@ function answer(sessions: Sessions, tool: string, args: Record<string, unknown>)
     case 'list_stores':
       return sessions.listStores(session);
     case 'get_state':
-      return sessions.getState(session, requiredString(args, 'store'), optionalString(args, 'path'));
+      return sessions.getState(session, requiredString(args, 'store'), optionalString(args, 'path'), optionalInteger(args, 'at'));
+    case 'list_changes':
+      return sessions.listChanges(session, {
+        store: optionalString(args, 'store'),
+        path: optionalString(args, 'path'),
+        since: optionalSince(args),
+        limit: optionalInteger(args, 'limit'),
+      });
+    case 'get_change':
+      return sessions.getChange(session, requiredInteger(args, 'id'));
     default:
       throw new QueryError(`Unknown tool ${tool}`);
   }
@@ -131,6 +143,24 @@ function optionalString(args: Record<string, unknown>, key: string): string | un
   if (value === undefined || value === null) return undefined;
   if (typeof value !== 'string') throw new QueryError(`${key} must be a string`);
   return value;
+}
+
+function requiredInteger(args: Record<string, unknown>, key: string): number {
+  const value = optionalInteger(args, key);
+  if (value === undefined) throw new QueryError(`${key} is required`);
+  return value;
+}
+
+function optionalInteger(args: Record<string, unknown>, key: string): number | undefined {
+  const value = args[key];
+  if (value === undefined || value === null) return undefined;
+  if (!Number.isInteger(value) || (value as number) < 1) throw new QueryError(`${key} must be a positive integer`);
+  return value as number;
+}
+
+/** A change id or an ISO time. */
+function optionalSince(args: Record<string, unknown>): number | string | undefined {
+  return typeof args['since'] === 'string' ? args['since'] : optionalInteger(args, 'since');
 }
 
 function send(response: ServerResponse, status: number, body: unknown): void {
