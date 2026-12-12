@@ -8,7 +8,7 @@ import { serveMcp } from './mcp.ts';
 const usage = `Usage:
   whystate [--port <port>] [--max-changes <n>]
                                  Start the daemon (default port ${DEFAULT_PORT}), keeping the
-                                 last n changes per session (default ${DEFAULT_MAX_CHANGES})
+                                 last n log entries per session (default ${DEFAULT_MAX_CHANGES})
   whystate mcp [--port <port>]   Serve MCP over stdio, starting the daemon if it isn't running`;
 
 const { values, positionals } = parseArgs({

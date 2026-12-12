@@ -4,7 +4,7 @@ Read this before writing or changing a test. The seams themselves are defined in
 
 ## Seam 1: store method calls in, MCP answers out
 
-Vitest with Angular TestBed, in `packages/ngx-whystate`. Examples: `src/whystate.spec.ts`, and `src/component.spec.ts` for a store a `@Component` provides. Helpers: `src/testing/harness.ts`.
+Vitest with Angular TestBed, in `packages/ngx-whystate`. Examples: `src/whystate.spec.ts`, and `src/instances.spec.ts` for stores a `@Component` provides. Helpers: `src/testing/harness.ts`.
 
 - **Tests run through Angular's `@angular/build:unit-test` builder** (`ng test`, the `test` target in `angular.json`), with Vitest as its runner. The builder AOT-compiles the specs, so Angular decorators such as `@Component()`, and component templates, work. `pnpm test` calls it; don't run `vitest` directly, it skips the Angular compiler.
 - **The builder owns test discovery and TestBed setup.** It finds `src/**/*.spec.ts` and calls `initTestEnvironment` itself. `vitest-base.config.ts` is its runner config: it only adds the environment, resolve conditions, isolation and timeouts. The builder defaults to `isolate: false`, one module graph for all spec files; the config turns isolation back on, as plain Vitest had it, so module state can't leak between spec files. `src/test-setup.ts` only swaps in `ws`.
@@ -34,7 +34,7 @@ Each of these cost a failed run. Their fixes are in `angular.json`, `tsconfig.sp
 
 ## Components and decorators
 
-Real `@Component` classes work in seam 1 tests (spike #14). Provide the store in the component's `providers`, render it with `TestBed.createComponent`, and assert on what an agent sees, as `src/component.spec.ts` does.
+Real `@Component` classes work in seam 1 tests (spike #14). Provide the store in the component's `providers`, render it with `TestBed.createComponent`, and assert on what an agent sees, as `src/instances.spec.ts` does.
 
 `@analogjs/vitest-angular` was the fallback. It isn't needed: the CLI's builder keeps every fix above and follows ADR 22 (Angular CLI, no Nx).
 

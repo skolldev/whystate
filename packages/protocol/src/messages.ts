@@ -33,6 +33,8 @@ export interface StoreCreatedMessage {
   storeId: string;
   name: string;
   instance: number;
+  /** The class name of the component that provides the store, for stores scoped to a component. */
+  component?: string;
   state: JsonValue;
   time: number;
 }

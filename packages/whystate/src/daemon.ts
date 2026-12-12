@@ -12,7 +12,7 @@ export interface RunningDaemon {
 
 /**
  * Starts the daemon on `port` (0 picks a free one), keeping the last
- * `maxChanges` changes per session. Rejects if the port is taken.
+ * `maxChanges` log entries per session. Rejects if the port is taken.
  */
 export async function startDaemon(port: number, maxChanges?: number): Promise<RunningDaemon> {
   const sessions = new Sessions(maxChanges);

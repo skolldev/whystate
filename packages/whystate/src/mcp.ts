@@ -42,7 +42,8 @@ export async function serveMcp(port: number): Promise<void> {
     'list_stores',
     {
       description:
-        'Lists the store instances of a session, with ids like `cart#2` and whether each is alive or destroyed. Pass an id or a name as `store` to other tools.',
+        'Lists the store instances of a session, with ids like `cart#2`, the component that provides each one (null for stores provided outside a component) and whether each is alive or destroyed. ' +
+        'Pass an id or a name as `store` to other tools. Destroyed instances stay listed while their destruction is still in the log.',
       inputSchema: { session },
       annotations: { readOnlyHint: true },
     },
@@ -58,14 +59,18 @@ export async function serveMcp(port: number): Promise<void> {
         '`{ $type: "Number", value: "NaN" }`, `{ $type: "BigInt", value }`. Class instances carry `$class`. ' +
         '`{ $type: "Function", name }`, `{ $type: "Circular", path }` (path of the value it repeats), `{ $type: "Excluded" }` (left out by the store) and `{ $type: "Unserializable", reason }` are markers.',
       inputSchema: {
-        store: z.string().describe('A store instance id such as `cart#2`, or a store name such as `cart` when it has one live instance.'),
+        store: z
+          .string()
+          .describe(
+            'A store instance id such as `cart#2`, or a store name such as `cart`. A name picks its one live instance (at `at`, if given); if there are several, or none and several destroyed ones, the error lists the ids to choose from.',
+          ),
         path: z.string().optional().describe('A path into the state. Omit it for the whole state.'),
         at: z
           .number()
           .int()
           .positive()
           .optional()
-          .describe('A change id from list_changes. Returns the state right after that change. Omit it for the current state.'),
+          .describe('An entry id from list_changes. Returns the state right after that entry. Omit it for the current state.'),
         session,
       },
       annotations: { readOnlyHint: true },
@@ -77,18 +82,20 @@ export async function serveMcp(port: number): Promise<void> {
     'list_changes',
     {
       description:
-        'Lists the recorded state changes of a session, oldest first, each with its id, store, time, the paths it changed and its cause. Each patchState is one change. Without `since` it returns the newest `limit` matches; with `since`, the first `limit` matches after it. Use get_change for the details of one.',
+        'Lists the event log of a session, oldest first. Each entry has an id, a `kind`, a store instance and a time. ' +
+        'Kind `change` is one state change (each patchState is one), with the paths it changed and its cause; kinds `created` and `destroyed` record a store instance starting and ending, and `created` names the providing component if any. ' +
+        'Without `since` it returns the newest `limit` matches; with `since`, the first `limit` matches after it. Use get_change for the details of one.',
       inputSchema: {
         store: z.string().optional().describe('Only changes of this store: an instance id such as `cart#2`, or a name such as `cart` for all its instances.'),
         path: z
           .string()
           .optional()
-          .describe('Only changes that touched this path (`items[0].price`), including ones that replaced a parent of it (such as the whole `items` array) or changed something inside it.'),
+          .describe('Only changes that touched this path (`items[0].price`), including ones that replaced a parent of it (such as the whole `items` array) or changed something inside it. Leaves out `created` and `destroyed` entries.'),
         since: z
           .union([z.number().int().positive(), z.string()])
           .optional()
-          .describe('Only changes after this change id, or at or after this ISO time.'),
-        limit: z.number().int().positive().max(1000).optional().describe('At most this many changes. Defaults to 50.'),
+          .describe('Only entries after this entry id, or at or after this ISO time.'),
+        limit: z.number().int().positive().max(1000).optional().describe('At most this many entries. Defaults to 50.'),
         session,
       },
       annotations: { readOnlyHint: true },
@@ -100,9 +107,9 @@ export async function serveMcp(port: number): Promise<void> {
     'get_change',
     {
       description:
-        'Returns one change in full: its diff (each changed path with its value before and after), its cause and the stack trace captured when it happened.',
+        'Returns one log entry in full. For a change: its diff (each changed path with its value before and after), its cause and the stack trace captured when it happened. For a `created` or `destroyed` entry: its store instance, time and providing component.',
       inputSchema: {
-        id: z.number().int().positive().describe('A change id from list_changes.'),
+        id: z.number().int().positive().describe('An entry id from list_changes.'),
         session,
       },
       annotations: { readOnlyHint: true },

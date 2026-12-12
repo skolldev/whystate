@@ -44,9 +44,10 @@ describe('change history', () => {
     cart.applyCoupon('SAVE10');
 
     await expect.poll(() => agent.call('list_changes')).toMatchObject([
-      { id: 1, store: 'cart#1', paths: ['items'], cause: { confidence: 'unknown' } },
-      { id: 2, store: 'cart#1', paths: ['total'], cause: { confidence: 'unknown' } },
-      { id: 3, store: 'cart#1', paths: ['coupon'], cause: { confidence: 'unknown' } },
+      { id: 1, store: 'cart#1', kind: 'created' },
+      { id: 2, store: 'cart#1', kind: 'change', paths: ['items'], cause: { confidence: 'unknown' } },
+      { id: 3, store: 'cart#1', kind: 'change', paths: ['total'], cause: { confidence: 'unknown' } },
+      { id: 4, store: 'cart#1', kind: 'change', paths: ['coupon'], cause: { confidence: 'unknown' } },
     ]);
   });
 
@@ -56,9 +57,9 @@ describe('change history', () => {
     cart.applyCoupon('SAVE10');
     cart.addItem('pear', 4);
 
-    await expect.poll(() => agent.call('list_changes', { path: 'total' })).toMatchObject([{ id: 2 }, { id: 5 }]);
-    expect(await agent.call('list_changes', { path: 'items[0].price' })).toMatchObject([{ id: 1 }, { id: 4 }]);
-    expect(await agent.call('list_changes', { path: 'coupon', store: 'cart' })).toMatchObject([{ id: 3 }]);
+    await expect.poll(() => agent.call('list_changes', { path: 'total' })).toMatchObject([{ id: 3 }, { id: 6 }]);
+    expect(await agent.call('list_changes', { path: 'items[0].price' })).toMatchObject([{ id: 2 }, { id: 5 }]);
+    expect(await agent.call('list_changes', { path: 'coupon', store: 'cart' })).toMatchObject([{ id: 4 }]);
     expect(await agent.call('list_changes', { store: 'basket' })).toEqual([]);
   });
 
@@ -67,7 +68,7 @@ describe('change history', () => {
     cart.addItem('apple', 3);
     cart.addItem('pear', 4);
 
-    await expect.poll(() => agent.call('list_changes', { limit: 2 })).toMatchObject([{ id: 3 }, { id: 4 }]);
+    await expect.poll(() => agent.call('list_changes', { limit: 2 })).toMatchObject([{ id: 4 }, { id: 5 }]);
     expect(await agent.call('list_changes', { since: 1, limit: 2 })).toMatchObject([{ id: 2 }, { id: 3 }]);
   });
 
@@ -76,8 +77,8 @@ describe('change history', () => {
     cart.addItem('apple', 3);
     cart.addItem('pear', 4);
 
-    await expect.poll(() => agent.call('get_change', { id: 4 })).toMatchObject({
-      id: 4,
+    await expect.poll(() => agent.call('get_change', { id: 5 })).toMatchObject({
+      id: 5,
       store: 'cart#1',
       cause: { confidence: 'unknown' },
       diff: [{ op: 'replace', path: 'total', before: 3, after: 7 }],
@@ -94,13 +95,15 @@ describe('change history', () => {
     cart.addItem('pear', 4);
 
     await expect.poll(() => agent.call('get_state', { store: 'cart', path: 'total' })).toBe(7);
-    expect(await agent.call('get_state', { store: 'cart', at: 1 })).toEqual({
+    // #1 is the store's creation.
+    expect(await agent.call('get_state', { store: 'cart', at: 1 })).toEqual({ items: [], total: 0, coupon: null });
+    expect(await agent.call('get_state', { store: 'cart', at: 2 })).toEqual({
       items: [{ name: 'apple', price: 3 }],
       total: 0,
       coupon: null,
     });
-    expect(await agent.call('get_state', { store: 'cart#1', at: 3, path: 'coupon' })).toBe('SAVE10');
-    expect(await agent.call('get_state', { store: 'cart', at: 4 })).toEqual({
+    expect(await agent.call('get_state', { store: 'cart#1', at: 4, path: 'coupon' })).toBe('SAVE10');
+    expect(await agent.call('get_state', { store: 'cart', at: 5 })).toEqual({
       items: [
         { name: 'apple', price: 3 },
         { name: 'pear', price: 4 },
@@ -120,12 +123,13 @@ describe('change history', () => {
     cart.applyCoupon('SAVE10');
     cart.addItem('pear', 4);
 
-    await expect.poll(() => agent.call('list_changes')).toMatchObject([{ id: 3 }, { id: 4 }, { id: 5 }]);
-    expect(await agent.call('get_state', { store: 'cart', at: 3 })).toEqual({
+    // #1 is the store's creation, which the cap drops too.
+    await expect.poll(() => agent.call('list_changes')).toMatchObject([{ id: 4 }, { id: 5 }, { id: 6 }]);
+    expect(await agent.call('get_state', { store: 'cart', at: 4 })).toEqual({
       items: [{ name: 'apple', price: 3 }],
       total: 3,
       coupon: 'SAVE10',
     });
-    expect(await agent.callError('get_state', { store: 'cart', at: 2 })).toContain('no longer in the log');
+    expect(await agent.callError('get_state', { store: 'cart', at: 3 })).toContain('no longer in the log');
   });
 });

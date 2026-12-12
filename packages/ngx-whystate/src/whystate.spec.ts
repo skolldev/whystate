@@ -37,12 +37,12 @@ describe('one store, visible to an agent', () => {
     await expect.poll(() => agent.call('list_sessions')).toMatchObject([{ connected: true, mostRecentlyActive: true }]);
   });
 
-  it('lists the store instance', async () => {
+  it('lists the store instance, with no component for a store provided in root', async () => {
     TestBed.inject(CartStore);
 
     await expect
       .poll(() => agent.call('list_stores'))
-      .toMatchObject([{ store: 'cart#1', name: 'cart', instance: 1, alive: true }]);
+      .toMatchObject([{ store: 'cart#1', name: 'cart', instance: 1, component: null, alive: true }]);
   });
 
   it('returns the current state of a store after its methods run', async () => {

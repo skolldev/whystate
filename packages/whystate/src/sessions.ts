@@ -23,31 +23,40 @@ interface Session {
   stores: Map<string, StoreInstance>;
   /** Every instance the log may still need, including ones a reload replaced. */
   instances: StoreInstance[];
-  /** The event log: the newest `maxChanges` changes, oldest first, with consecutive ids. */
-  log: Change[];
-  /** The id of the newest change ever recorded; 0 before the first. */
-  lastChangeId: number;
+  /** The event log: the newest `maxChanges` entries, oldest first, with consecutive ids. */
+  log: LogEntry[];
+  /** The id of the newest entry ever recorded; 0 before the first. */
+  lastEntryId: number;
 }
 
 interface StoreInstance {
   id: string;
   name: string;
   instance: number;
+  /** The component that provides the store, for stores scoped to a component. */
+  component: string | undefined;
   createdAt: number;
   destroyedAt: number | undefined;
-  /** The newest change id when the instance was destroyed. */
-  destroyedAfter: number | undefined;
+  /** The id of the log entry that records its destruction. */
+  destroyedEntry: number | undefined;
   state: JsonValue;
-  /** The newest change id when the instance was created: it exists from the next change on. */
-  createdAfter: number;
-  /** The newest change id when a reload replaced the instance; undefined while it is current. */
+  /** The id of the log entry that records its creation: it exists from there on. */
+  createdEntry: number;
+  /** The newest entry id when a reload replaced the instance; undefined while it is current. */
   replacedAfter: number | undefined;
   /** Its state just before its oldest change still in the log. Advances as the cap drops changes. */
   base: JsonValue;
 }
 
+/**
+ * One entry of the event log. Changes, and the creation and destruction of
+ * store instances, share one sequence of ids, so `at` and `since` take any of them.
+ */
+type LogEntry = Change | Lifecycle;
+
 /** One recorded change: a `patchState` on a store instance. */
 interface Change {
+  kind: 'change';
   id: number;
   store: StoreInstance;
   time: number;
@@ -57,7 +66,15 @@ interface Change {
   stack: string;
 }
 
-/** How many changes a session's log keeps by default (ADR 6). */
+/** A store instance was created or destroyed. */
+interface Lifecycle {
+  kind: 'created' | 'destroyed';
+  id: number;
+  store: StoreInstance;
+  time: number;
+}
+
+/** How many entries a session's log keeps by default (ADR 6). */
 export const DEFAULT_MAX_CHANGES = 10_000;
 
 /**
@@ -95,30 +112,34 @@ export class Sessions {
         // A reloaded tab reuses instance ids; the new instance replaces the old
         // one, which the log keeps for `at` queries until its changes are dropped.
         const replaced = session.stores.get(message.storeId);
-        if (replaced) replaced.replacedAfter = session.lastChangeId;
+        if (replaced) replaced.replacedAfter = session.lastEntryId;
+        const time = timeOf(message.time, now);
         const store: StoreInstance = {
           id: message.storeId,
           name: message.name,
           instance: message.instance,
-          createdAt: message.time,
+          component: typeof message.component === 'string' ? message.component : undefined,
+          createdAt: time,
           destroyedAt: undefined,
-          destroyedAfter: undefined,
+          destroyedEntry: undefined,
           state: message.state,
-          createdAfter: session.lastChangeId,
+          createdEntry: session.lastEntryId + 1,
           replacedAfter: undefined,
           base: message.state,
         };
         session.stores.set(message.storeId, store);
         session.instances.push(store);
-        this.#prune(session);
+        this.#append(session, { kind: 'created', id: store.createdEntry, store, time });
         break;
       }
       case 'store-destroyed': {
         const store = session.stores.get(message.storeId);
-        if (store) {
-          store.destroyedAt = message.time;
-          store.destroyedAfter = session.lastChangeId;
-        }
+        if (!store) throw new Error(`Destruction of unknown store ${message.storeId}`);
+        if (store.destroyedAt !== undefined) break;
+        const time = timeOf(message.time, now);
+        store.destroyedAt = time;
+        store.destroyedEntry = session.lastEntryId + 1;
+        this.#append(session, { kind: 'destroyed', id: store.destroyedEntry, store, time });
         break;
       }
       case 'change':
@@ -133,28 +154,43 @@ export class Sessions {
     if (!isPatch(message.patch)) throw new Error('A change must carry a JSON patch');
     // A snapshot also repairs the state if a patch was lost on the way.
     store.state = message.state ?? applyPatch(store.state, message.patch);
-    session.lastChangeId += 1;
-    session.log.push({
-      id: session.lastChangeId,
+    this.#append(session, {
+      kind: 'change',
+      id: session.lastEntryId + 1,
       store,
-      time: Number.isFinite(message.time) ? message.time : now,
+      time: timeOf(message.time, now),
       patch: message.patch,
       state: message.state,
       stack: typeof message.stack === 'string' ? message.stack : '',
     });
+  }
+
+  /** Adds an entry to the log, dropping the oldest ones beyond the cap. */
+  #append(session: Session, entry: LogEntry): void {
+    session.lastEntryId = entry.id;
+    session.log.push(entry);
     while (session.log.length > this.#maxChanges) {
       const dropped = session.log.shift()!;
-      dropped.store.base = dropped.state ?? applyPatch(dropped.store.base, dropped.patch);
+      if (dropped.kind === 'change') {
+        dropped.store.base = dropped.state ?? applyPatch(dropped.store.base, dropped.patch);
+      }
     }
     this.#prune(session);
   }
 
-  /** Forgets replaced instances that ended before the oldest change in the log. */
+  /**
+   * Forgets instances that a reload replaced, or that were destroyed, before
+   * the oldest entry in the log, so components that come and go don't grow
+   * the session without bound (ADR 6).
+   */
   #prune(session: Session): void {
     const oldest = firstRetainedId(session);
-    session.instances = session.instances.filter(
-      (store) => store.replacedAfter === undefined || store.replacedAfter >= oldest,
-    );
+    const gone = (store: StoreInstance) =>
+      (store.replacedAfter !== undefined && store.replacedAfter < oldest) ||
+      (store.destroyedEntry !== undefined && store.destroyedEntry < oldest);
+    if (!session.instances.some(gone)) return;
+    session.instances = session.instances.filter((store) => !gone(store));
+    for (const [id, store] of session.stores) if (gone(store)) session.stores.delete(id);
   }
 
   listSessions() {
@@ -177,6 +213,7 @@ export class Sessions {
       store: store.id,
       name: store.name,
       instance: store.instance,
+      component: store.component ?? null,
       alive: store.destroyedAt === undefined,
       createdAt: new Date(store.createdAt).toISOString(),
       destroyedAt: store.destroyedAt === undefined ? null : new Date(store.destroyedAt).toISOString(),
@@ -185,7 +222,7 @@ export class Sessions {
 
   /**
    * The state of a store instance, or the value at `path` in it: the current
-   * state, or the state as of change `at` (after it was applied).
+   * state, or the state as of log entry `at` (after it).
    */
   getState(sessionId: string | undefined, store: string, path: string | undefined, at: number | undefined): JsonValue {
     const session = this.#session(sessionId);
@@ -198,18 +235,19 @@ export class Sessions {
     }
     this.#checkRetained(session, at);
     const existing = session.instances.filter(
-      (instance) => instance.createdAfter < at && (instance.replacedAfter === undefined || at <= instance.replacedAfter),
+      (instance) => instance.createdEntry <= at && (instance.replacedAfter === undefined || at <= instance.replacedAfter),
     );
     const target = this.#store(session, store, existing, {
-      isAlive: (instance) => instance.destroyedAfter === undefined || at <= instance.destroyedAfter,
-      errorSuffix: ` at change #${at}`,
+      isAlive: (instance) => instance.destroyedEntry === undefined || at < instance.destroyedEntry,
+      errorSuffix: ` at #${at}`,
     });
     return valueAt(stateAt(session, target, at), path, target.id);
   }
 
   /**
-   * The changes in a session's log, oldest first, filtered. With `since`, the
-   * first `limit` changes after it; without, the newest `limit`.
+   * The entries in a session's log, oldest first, filtered: changes, and the
+   * creation and destruction of store instances. With `since`, the first
+   * `limit` entries after it; without, the newest `limit`.
    */
   listChanges(sessionId: string | undefined, filter: ChangeFilter) {
     const session = this.#session(sessionId);
@@ -217,24 +255,31 @@ export class Sessions {
     const since = filter.since;
     const sinceTime = typeof since === 'string' ? parseTime(since) : undefined;
     const matches = session.log.filter(
-      (change) =>
-        (filter.store === undefined || change.store.id === filter.store || change.store.name === filter.store) &&
-        (path === undefined || change.patch.some((operation) => overlaps(parsePointer(operation.path), path))) &&
-        (since === undefined || (typeof since === 'number' ? change.id > since : change.time >= sinceTime!)),
+      (entry) =>
+        (filter.store === undefined || entry.store.id === filter.store || entry.store.name === filter.store) &&
+        // Only changes touch paths; a path filter leaves out creations and destructions.
+        (path === undefined ||
+          (entry.kind === 'change' && entry.patch.some((operation) => overlaps(parsePointer(operation.path), path)))) &&
+        (since === undefined || (typeof since === 'number' ? entry.id > since : entry.time >= sinceTime!)),
     );
     const limit = filter.limit ?? DEFAULT_LIST_LIMIT;
     const page = since === undefined ? matches.slice(-limit) : matches.slice(0, limit);
-    return page.map((change) => ({
-      ...summarize(change),
-      paths: change.patch.map((operation) => formatPath(parsePointer(operation.path))),
-    }));
+    return page.map((entry) =>
+      entry.kind === 'change' ?
+        { ...summarize(entry), paths: entry.patch.map((operation) => formatPath(parsePointer(operation.path))) }
+      : summarize(entry),
+    );
   }
 
-  /** One change in full: what it changed (with the values before and after), its cause and its stack trace. */
+  /**
+   * One log entry in full. For a change: what it changed (with the values
+   * before and after), its cause and its stack trace.
+   */
   getChange(sessionId: string | undefined, id: number) {
     const session = this.#session(sessionId);
     this.#checkRetained(session, id);
     const change = session.log[id - firstRetainedId(session)]!;
+    if (change.kind !== 'change') return summarize(change);
     const before = stateAt(session, change.store, id - 1);
     return {
       ...summarize(change),
@@ -251,24 +296,25 @@ export class Sessions {
     };
   }
 
-  /** Throws unless change `id` was recorded and is still in the log. */
+  /** Throws unless log entry `id` was recorded and is still in the log. */
   #checkRetained(session: Session, id: number): void {
-    if (!Number.isInteger(id) || id < 1 || id > session.lastChangeId) {
+    if (!Number.isInteger(id) || id < 1 || id > session.lastEntryId) {
       throw new QueryError(
-        `No change #${id} in session ${session.id}. ${session.lastChangeId === 0 ? 'It has no changes yet.' : `The newest is #${session.lastChangeId}.`}`,
+        `No change #${id} in session ${session.id}. ${session.lastEntryId === 0 ? 'Its log is empty.' : `The newest is #${session.lastEntryId}.`}`,
       );
     }
     const oldest = firstRetainedId(session);
     if (id < oldest) {
       throw new QueryError(
-        `Change #${id} is no longer in the log, which keeps the last ${this.#maxChanges} changes. The oldest is #${oldest}.`,
+        `#${id} is no longer in the log, which keeps the last ${this.#maxChanges} entries. The oldest is #${oldest}.`,
       );
     }
   }
 
   /**
    * A store instance by id (`cart#2`) or by name (`cart`), among `candidates`.
-   * A name picks the one live instance, or the newest instance if none is alive.
+   * A name picks the one live instance, or the only instance if none is alive;
+   * otherwise the error lists the instances to choose from.
    * `errorSuffix` says when, in the error for an unknown store.
    */
   #store(
@@ -284,10 +330,16 @@ export class Sessions {
       throw new QueryError(`No store ${ref} in session ${session.id}${errorSuffix}. list_stores shows the known ones.`);
     }
     const alive = named.filter(isAlive);
+    if (alive.length === 1) return alive[0]!;
     if (alive.length > 1) {
-      throw new QueryError(`${ref} has ${alive.length} live instances: ${alive.map((store) => store.id).join(', ')}. Pass one of these ids.`);
+      throw new QueryError(
+        `${ref} has ${alive.length} live instances${errorSuffix}: ${alive.map((store) => store.id).join(', ')}. Pass one of these ids as store.`,
+      );
     }
-    return alive[0] ?? named.reduce((newest, store) => (store.createdAt >= newest.createdAt ? store : newest));
+    if (named.length === 1) return named[0]!;
+    throw new QueryError(
+      `${ref} has no live instance${errorSuffix}, and ${named.length} destroyed ones: ${named.map((store) => store.id).join(', ')}. Pass one of these ids as store.`,
+    );
   }
 
   /** The session with the given id, or the most recently active one. */
@@ -316,7 +368,7 @@ export class Sessions {
       stores: new Map(),
       instances: [],
       log: [],
-      lastChangeId: 0,
+      lastEntryId: 0,
     };
     this.#sessions.set(id, session);
     return session;
@@ -346,19 +398,19 @@ const DEFAULT_LIST_LIMIT = 50;
 /** Causes come with method wrapping; until then every change's cause is unknown. */
 const UNKNOWN_CAUSE = { confidence: 'unknown' } as const;
 
-/** What `list_changes` and `get_change` both say about a change. */
-function summarize(change: Change) {
-  return {
-    id: change.id,
-    store: change.store.id,
-    time: new Date(change.time).toISOString(),
-    cause: UNKNOWN_CAUSE,
-  };
+/** What `list_changes` and `get_change` both say about a log entry. */
+function summarize(entry: LogEntry) {
+  const summary = { id: entry.id, kind: entry.kind, store: entry.store.id, time: new Date(entry.time).toISOString() };
+  if (entry.kind === 'change') return { ...summary, cause: UNKNOWN_CAUSE };
+  if (entry.kind === 'created' && entry.store.component !== undefined) {
+    return { ...summary, component: entry.store.component };
+  }
+  return summary;
 }
 
 /** The id of the oldest change in the log, or of the next one if the log is empty. */
 function firstRetainedId(session: Session): number {
-  return session.log[0]?.id ?? session.lastChangeId + 1;
+  return session.log[0]?.id ?? session.lastEntryId + 1;
 }
 
 /**
@@ -370,11 +422,18 @@ function firstRetainedId(session: Session): number {
 function stateAt(session: Session, store: StoreInstance, at: number): JsonValue {
   const end = at - firstRetainedId(session);
   let start = end;
-  while (start >= 0 && !(session.log[start]!.store === store && session.log[start]!.state !== undefined)) start -= 1;
-  let state = start >= 0 ? session.log[start]!.state! : store.base;
+  let snapshot: JsonValue | undefined;
+  for (; start >= 0; start -= 1) {
+    const entry = session.log[start]!;
+    if (entry.store === store && entry.kind === 'change' && entry.state !== undefined) {
+      snapshot = entry.state;
+      break;
+    }
+  }
+  let state = snapshot ?? store.base;
   for (let index = start + 1; index <= end; index += 1) {
-    const change = session.log[index]!;
-    if (change.store === store) state = applyPatch(state, change.patch);
+    const entry = session.log[index]!;
+    if (entry.store === store && entry.kind === 'change') state = applyPatch(state, entry.patch);
   }
   return state;
 }
@@ -421,6 +480,11 @@ function overlaps(a: string[], b: string[]): boolean {
   const length = Math.min(a.length, b.length);
   for (let index = 0; index < length; index += 1) if (a[index] !== b[index]) return false;
   return true;
+}
+
+/** The app's time for a message, or the daemon's if the app sent none. */
+function timeOf(time: unknown, now: number): number {
+  return typeof time === 'number' && Number.isFinite(time) ? time : now;
 }
 
 function parseTime(time: string): number {
