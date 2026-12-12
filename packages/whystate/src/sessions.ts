@@ -94,7 +94,7 @@ export const DEFAULT_MAX_ENTRIES = 10_000;
 
 /**
  * Everything the daemon knows, per session (browser tab): its store instances,
- * their current state and the event log of their changes, kept in memory across
+ * their current state and their event log, kept in memory across
  * app reloads, plus the queries the MCP tools answer from it.
  */
 export class Sessions {

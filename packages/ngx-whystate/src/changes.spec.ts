@@ -98,6 +98,7 @@ describe('change history', () => {
       diff: [{ op: 'replace', path: 'total', before: 3, after: 7 }],
       stack: expect.stringContaining('changes.spec.ts'),
     });
+    // The newest entry is the pear's total, so the id after it isn't in the log yet.
     const unknown = pearTotal!.id + 1;
     expect(await seam.agent.callError('get_change', { id: unknown })).toContain(`No entry #${unknown}`);
   });
