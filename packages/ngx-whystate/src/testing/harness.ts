@@ -103,8 +103,11 @@ export interface Agent {
   call(tool: string, args?: Record<string, unknown>): Promise<unknown>;
   /** Calls an MCP tool that is expected to fail and returns its error text. */
   callError(tool: string, args?: Record<string, unknown>): Promise<string>;
-  /** The description of an MCP tool, as an agent sees it when it lists the tools. */
-  describe(tool: string): Promise<string>;
+  /**
+   * The description of an MCP tool, or with `input` of one of its inputs, as
+   * an agent sees it when it lists the tools.
+   */
+  describe(tool: string, input?: string): Promise<string>;
   close(): Promise<void>;
 }
 
@@ -135,11 +138,14 @@ export async function connectAgent(port: number): Promise<Agent> {
       if (!isError) throw new Error(`${tool} succeeded unexpectedly: ${text}`);
       return text;
     },
-    async describe(tool) {
+    async describe(tool, input) {
       const { tools } = await client.listTools();
       const found = tools.find((candidate) => candidate.name === tool);
       if (!found) throw new Error(`no tool named ${tool}`);
-      return found.description ?? '';
+      if (input === undefined) return found.description ?? '';
+      const properties = found.inputSchema.properties ?? {};
+      if (!Object.hasOwn(properties, input)) throw new Error(`${tool} has no input named ${input}`);
+      return (properties[input] as { description?: string }).description ?? '';
     },
     close: () => client.close(),
   };

@@ -39,6 +39,7 @@ The builder's behaviour behind them lives in `@angular/build`, under `src/builde
 | `@whystate/protocol` doesn't resolve to its source at runtime | In the `node` environment Vite uses SSR resolution and ignores the top-level `resolve.conditions`. | Moot under jsdom; `vitest-base.config.ts` sets `resolve.conditions` with `source` first. The builder keeps packages external, so Vite resolves them at runtime. |
 | `The event argument must be an instance of Event` | Node's and jsdom's WebSockets both come from undici, whose events clash with jsdom's `Event`. | `src/test-setup.ts` replaces `globalThis.WebSocket` with the `ws` client. |
 | Unhandled `error` crashes the test run | `ws` throws on an `error` event that has no listener. | `connection.ts` always listens for `error`; `close` handles the failure. |
+| `No app has connected yet` after restarting the daemon in a test | The agent is still connected to the old daemon's port. | Use `seam.restart(options)`, which replaces the daemon and reconnects the agent together. |
 | `expect.poll` times out on reconnect tests | Its default 1 s timeout is shorter than the app's reconnect backoff. | `vitest-base.config.ts` sets `expect.poll.timeout` to 5 s. |
 
 ## Components and decorators

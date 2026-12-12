@@ -69,7 +69,11 @@ export async function serveMcp(port: number): Promise<void> {
           .int()
           .positive()
           .optional()
-          .describe('An entry id from list_changes. Returns the state right after that entry. Omit it for the current state.'),
+          .describe(
+            'An entry id from list_changes. Returns the state right after that entry. It can be any entry in the session, not only one of this store. ' +
+              'It is an error if the store instance did not exist yet at that entry, or if the entry has been dropped from the log because the log keeps only the newest entries. ' +
+              'Omit it for the current state.',
+          ),
         session,
       },
       annotations: { readOnlyHint: true },

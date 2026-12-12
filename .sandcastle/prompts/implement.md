@@ -12,4 +12,5 @@ You are running unattended in a sandbox. No person will answer questions, so the
 - End every commit message with the line `Co-Authored-By: Claude <noreply@anthropic.com>`.
 - Don't edit or commit `.sandcastle/context/`.
 - The seams in the parent spec's Testing Decisions are pre-agreed; test only at those.
-- Before your last commit, run `pnpm check`; it is exactly what CI runs.
+- When the ticket leaves an MCP tool's behaviour open, decide, write the decision into that tool's description (or its input's), and list it under your assumptions.
+- Before your last commit, rebase onto `origin/main` and resolve any conflicts, then run `pnpm check`; it is exactly what CI runs.

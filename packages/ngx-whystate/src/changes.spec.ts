@@ -117,4 +117,12 @@ describe('change history', () => {
     });
     expect(await seam.agent.callError('get_state', { store: 'cart', at: 3 })).toContain('no longer in the log');
   });
+
+  it("tells an agent what get_state's `at` may point to", async () => {
+    const description = await seam.agent.describe('get_state', 'at');
+
+    expect(description).toContain('any entry in the session');
+    expect(description).toContain('did not exist yet');
+    expect(description).toContain('dropped from the log');
+  });
 });

@@ -20,6 +20,10 @@ Single-context: `GLOSSARY.md` at the root and ADRs in `docs/adr/`. See `docs/age
 
 An orchestrator builds `ready-for-agent` tickets in sandboxed sessions and merges them on green CI. See `docs/agents/orchestrator.md`.
 
+### MCP tool contracts
+
+The contract of each MCP tool is its description, and its inputs' descriptions, in the whystate MCP server (`packages/whystate/src/mcp.ts`): that text is what agents read. Read them before adding or changing a tool.
+
 ### Testing
 
 Testing: see `docs/agents/testing.md` before writing or changing a test.

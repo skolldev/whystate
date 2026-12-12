@@ -14,5 +14,7 @@ These skills are copied word for word from `mattpocock-skills@1.3.1` (MIT, see `
 
 ## Rules
 
-- Don't edit these files. Put changes for unattended runs in the orchestrator's prompts under `.sandcastle/`.
+- Don't edit these files, except for the local additions listed here. Keep them when updating.
+  - `code-review`: the Spec brief's items (d), edge-case inputs (retro #18), and (e), tool behaviour stated in tool descriptions (retro #19).
+- Otherwise, put changes for unattended runs in the orchestrator's prompts under `.sandcastle/`.
 - To update, copy the same folders from the new plugin version over these ones and update the version and date above.
