@@ -33,9 +33,9 @@ describe('change history', () => {
 
     await expect.poll(() => seam.agent.call('list_changes')).toMatchObject([
       { id: 1, store: 'cart#1', kind: 'created' },
-      { id: 2, store: 'cart#1', kind: 'change', paths: ['items'], cause: { confidence: 'unknown' } },
-      { id: 3, store: 'cart#1', kind: 'change', paths: ['total'], cause: { confidence: 'unknown' } },
-      { id: 4, store: 'cart#1', kind: 'change', paths: ['coupon'], cause: { confidence: 'unknown' } },
+      { id: 2, store: 'cart#1', kind: 'change', paths: ['items'], cause: { confidence: 'exact', chain: 'addItem' } },
+      { id: 3, store: 'cart#1', kind: 'change', paths: ['total'], cause: { confidence: 'exact', chain: 'addItem' } },
+      { id: 4, store: 'cart#1', kind: 'change', paths: ['coupon'], cause: { confidence: 'exact', chain: 'applyCoupon' } },
     ]);
   });
 
@@ -60,7 +60,7 @@ describe('change history', () => {
     expect(await seam.agent.call('list_changes', { since: 1, limit: 2 })).toMatchObject([{ id: 2 }, { id: 3 }]);
   });
 
-  it('returns one change with its diff, its stack trace and an unknown cause', async () => {
+  it('returns one change with its diff, its stack trace and its cause', async () => {
     const cart = setUp();
     cart.addItem('apple', 3);
     cart.addItem('pear', 4);
@@ -68,7 +68,7 @@ describe('change history', () => {
     await expect.poll(() => seam.agent.call('get_change', { id: 5 })).toMatchObject({
       id: 5,
       store: 'cart#1',
-      cause: { confidence: 'unknown' },
+      cause: { confidence: 'exact', calls: [{ method: 'addItem', args: ['pear', 4] }] },
       diff: [{ op: 'replace', path: 'total', before: 3, after: 7 }],
       stack: expect.stringContaining('changes.spec.ts'),
     });
