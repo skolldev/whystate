@@ -24,9 +24,9 @@ const problems: string[] = [];
 
 for (const dir of readdirSync(packagesDir)) {
   const packageDir = join(packagesDir, dir);
-  const file = join(packageDir, 'package.json');
-  if (!existsSync(file)) continue;
-  const pkg = JSON.parse(readFileSync(file, 'utf8')) as PackageJson;
+  const manifest = join(packageDir, 'package.json');
+  if (!existsSync(manifest)) continue;
+  const pkg = JSON.parse(readFileSync(manifest, 'utf8')) as PackageJson;
   if (pkg.private === true) continue;
 
   const optionalPeers: string[] = [];
@@ -35,7 +35,7 @@ for (const dir of readdirSync(packagesDir)) {
       optionalPeers.push(peer);
     } else if (!REQUIRED_PEERS.has(peer)) {
       problems.push(
-        `${file}: peer dependency ${peer} must be marked optional under peerDependenciesMeta. ` +
+        `${manifest}: peer dependency ${peer} must be marked optional under peerDependenciesMeta. ` +
           `Only the packages every Angular app has (${[...REQUIRED_PEERS].join(', ')}) may be required peers; ` +
           `requiring anything else needs an ADR first.`,
       );
@@ -48,9 +48,9 @@ for (const dir of readdirSync(packagesDir)) {
       const peer = optionalPeers.find((p) => specifier === p || specifier.startsWith(`${p}/`));
       if (peer === undefined) continue;
       problems.push(
-        `${source}: imports '${specifier}' statically, but ${file} marks peer dependency ${peer} optional. ` +
+        `${source}: imports '${specifier}' statically, but ${manifest} marks peer dependency ${peer} optional. ` +
           `An optional peer must not be imported statically: an app without it would fail to build. ` +
-          `Use \`import type\`, or make it a required peer.`,
+          `Only \`import type\` is allowed.`,
       );
     }
   }
@@ -61,15 +61,16 @@ if (problems.length > 0) {
   process.exit(1);
 }
 
-/** The non-spec TypeScript and JavaScript files under `dir`, recursively. */
+/** The non-spec, non-declaration TypeScript and JavaScript files under `dir`, recursively. */
 function sourceFiles(dir: string): string[] {
   if (!existsSync(dir)) return [];
-  return readdirSync(dir, { recursive: true, encoding: 'utf8' })
-    .filter((path) => /\.[cm]?[jt]s$/.test(path) && !/\.spec\.[cm]?[jt]s$/.test(path) && !path.endsWith('.d.ts'))
-    .map((path) => join(dir, path));
+  return readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => join(entry.parentPath, entry.name))
+    .filter((path) => /\.[cm]?[jt]sx?$/.test(path) && !/\.spec\.[cm]?[jt]sx?$/.test(path) && !/\.d\.[cm]?ts$/.test(path));
 }
 
-/** The module specifiers `file` imports or re-exports at runtime: `import type` and `export type` are skipped. */
+/** The module specifiers `file`'s top-level statements import or re-export at runtime: `import type` and `export type` are skipped. */
 function staticImports(file: string): string[] {
   const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, false);
   const specifiers: string[] = [];
