@@ -7,7 +7,7 @@ Status: accepted (2026-12-12)
 - It does not use `withMethods()`. That function warns when a member is overridden ("SignalStore members cannot be overridden").
 - **Two guards:**
   - The causes test "replaces each method with a wrapper under its own name, without NgRx warning about overridden members" checks the mechanism against the pinned dev version.
-  - In dev mode, a check in `onInit` confirms that the instance's methods are the wrappers. If they aren't, `withWhyState()` warns once that it can't wrap methods on this `@ngrx/signals` version. In that case it doesn't give ADR 15's advice to move `withWhyState()` to the end of the store. This covers whatever version the app installed. Built in #42: since NgRx never hands a feature the instance, a hidden probe member finds it as `signalStore` copies members onto it.
+  - In dev mode, a check in `onInit` confirms that the instance's methods are the wrappers. If they aren't, `withWhyState()` warns once that it can't wrap methods on this `@ngrx/signals` version. In that case it doesn't give ADR 15's advice to move `withWhyState()` to the end of the store. This covers whatever version the app installed. Built in #42: since NgRx never hands a feature the instance, a hidden probe member finds it as `signalStore` copies members onto it. The probe is, in dev mode, an accessor on `Object.prototype` under a private symbol. It relies on `signalStore` copying members onto the instance by assignment. If that changes, or the accessor can't be installed, the probe never learns the instance and the check goes silent rather than warning wrongly.
 - **Version policy:**
   - Users get the peer range `^22.0.0`.
   - The dev dependency is pinned to an exact version.
@@ -15,7 +15,7 @@ Status: accepted (2026-12-12)
   - Majors follow ADR 13.
 
 ## Why
-- **The dependency is not documented.** `SignalStoreFeature` is public, but the store it receives (`stateSignals`, `props`, `methods`, `hooks`) is not exported by name. NgRx could change that shape in a minor release.
+- **The dependency is not documented.** `SignalStoreFeature` is public, but the store it receives (`stateSignals`, `props`, `methods`, `hooks`) is not exported by name. NgRx could change that shape in a minor release. The internals it depends on are in `packages/ngx-whystate/node_modules/@ngrx/signals/fesm2022/ngrx-signals.mjs`, in the `signalStore` constructor and `withHooks`. That package-local path stays the same across NgRx versions.
 - **The caret range is still acceptable.** If wrapping breaks, causes come out `unknown` and a warning says why, so no wrong data is recorded. A tilde or exact range would cause peer-dependency failures on every NgRx minor, which is a high cost for a dev tool.
 
 ## Considered options

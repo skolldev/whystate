@@ -71,18 +71,23 @@ function recordStore<Input extends SignalStoreFeatureResult>(
     const method = methods[key];
     if (typeof method === 'function') methods[key] = wrapMethod(tracked, String(key), method as (...args: unknown[]) => unknown);
   }
-  // A probe already here is an outer withWhyState()'s, from a nested feature: pass the instance on to it too.
-  const probe = new InstanceProbe(methods[INSTANCE_PROBE]);
-  // Defined, not assigned, or the accessor would take `methods` for the instance.
-  Object.defineProperty(methods, INSTANCE_PROBE, { value: probe, enumerable: true });
-  const wrapped = { ...store, methods: methods as typeof store.methods };
+  // The probe sits in the props rather than with the wrappers, so it still
+  // finds the instance if a release drops the wrappers. A probe already there
+  // is an earlier withWhyState()'s, from a nested feature: pass the instance
+  // on to it too.
+  const props: Record<string | symbol, unknown> = { ...(store.props as object) };
+  const probe = new InstanceProbe(props[INSTANCE_PROBE]);
+  // Defined, not assigned, or the accessor would take `props` for the instance.
+  Object.defineProperty(props, INSTANCE_PROBE, { value: probe, enumerable: true });
+  const wrapped = { ...store, props: props as typeof store.props, methods: methods as typeof store.methods };
 
   return withHooks<Input>({
     onInit() {
       // ADR 27: the wrappers rely on how @ngrx/signals builds the store, which
       // it doesn't document. If a release drops them, every cause is unknown,
-      // and ADR 15's advice to move withWhyState() would be wrong.
-      const wrappersDropped = probe.canCheck && !hasWrappers(probe.instance, methods);
+      // and ADR 15's advice to move withWhyState() would be wrong. A probe
+      // that never found the instance can't check, so it stays silent.
+      const wrappersDropped = probe.instance !== undefined && !hasWrappers(probe.instance, methods);
       if (wrappersDropped) {
         connection.warnOnce(
           `unwrappable:${name}`,
@@ -144,7 +149,7 @@ function recordStore<Input extends SignalStoreFeatureResult>(
 const SUPPORTED_NGRX_SIGNALS = '^22.0.0';
 
 /**
- * The key of a hidden member `withWhyState()` adds to the store's methods, so
+ * The key of a hidden member `withWhyState()` adds to the store's props, so
  * that it can find the store instance they end up on.
  *
  * NgRx gives a feature and its hooks the members so far, never the instance.
@@ -154,28 +159,33 @@ const SUPPORTED_NGRX_SIGNALS = '^22.0.0';
  */
 const INSTANCE_PROBE = Symbol('whystate instance probe');
 
-/** Learns the store instance that the methods holding it were copied onto. */
+/** Learns the store instance that the props holding it were copied onto. */
 class InstanceProbe {
-  /** False when the probe's accessor couldn't be installed on `Object.prototype`, so there is nothing to check. */
-  readonly canCheck = installProbeAccessor();
   #instance: object | undefined;
 
-  constructor(private readonly outer?: unknown) {}
+  constructor(private readonly earlier?: unknown) {
+    installProbeAccessor();
+  }
 
+  /**
+   * The store instance, or undefined if the probe never saw it: when the
+   * accessor couldn't be installed on `Object.prototype`, or `signalStore`
+   * put the members on the instance without assigning them.
+   */
   get instance(): object | undefined {
     return this.#instance;
   }
 
   set instance(instance: object) {
     this.#instance = instance;
-    if (this.outer instanceof InstanceProbe) this.outer.instance = instance;
+    if (this.earlier instanceof InstanceProbe) this.earlier.instance = instance;
   }
 }
 
 let probeAccessorInstalled = false;
 
-function installProbeAccessor(): boolean {
-  if (probeAccessorInstalled) return true;
+function installProbeAccessor(): void {
+  if (probeAccessorInstalled) return;
   try {
     Object.defineProperty(Object.prototype, INSTANCE_PROBE, {
       configurable: true,
@@ -187,17 +197,13 @@ function installProbeAccessor(): boolean {
     });
     probeAccessorInstalled = true;
   } catch {
-    // A frozen Object.prototype, for example: skip the check rather than warn wrongly.
+    // A frozen Object.prototype, for example: the probe never sees the instance, so the check stays silent.
   }
-  return probeAccessorInstalled;
 }
 
-/** Whether `instance` exists and exposes every wrapper in `methods` under its own name. */
-function hasWrappers(instance: object | undefined, methods: Record<string | symbol, unknown>): boolean {
-  if (!instance) return false;
-  return Reflect.ownKeys(methods).every(
-    (key) => key === INSTANCE_PROBE || (instance as Record<string | symbol, unknown>)[key] === methods[key],
-  );
+/** Whether `instance` exposes every wrapper in `methods` under its own name. */
+function hasWrappers(instance: object, methods: Record<string | symbol, unknown>): boolean {
+  return Reflect.ownKeys(methods).every((key) => (instance as Record<string | symbol, unknown>)[key] === methods[key]);
 }
 
 /** A function that runs `method` as a tracked call, and keeps its own properties (such as an `rxMethod`'s `destroy`). */
