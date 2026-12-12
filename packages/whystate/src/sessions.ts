@@ -35,6 +35,8 @@ interface StoreInstance {
   instance: number;
   createdAt: number;
   destroyedAt: number | undefined;
+  /** The newest change id when the instance was destroyed. */
+  destroyedAfter: number | undefined;
   state: JsonValue;
   /** The newest change id when the instance was created: it exists from the next change on. */
   createdAfter: number;
@@ -100,6 +102,7 @@ export class Sessions {
           instance: message.instance,
           createdAt: message.time,
           destroyedAt: undefined,
+          destroyedAfter: undefined,
           state: message.state,
           createdAfter: session.lastChangeId,
           replacedAfter: undefined,
@@ -112,25 +115,29 @@ export class Sessions {
       }
       case 'store-destroyed': {
         const store = session.stores.get(message.storeId);
-        if (store) store.destroyedAt = message.time;
+        if (store) {
+          store.destroyedAt = message.time;
+          store.destroyedAfter = session.lastChangeId;
+        }
         break;
       }
       case 'change':
-        this.#recordChange(session, message);
+        this.#recordChange(session, message, now);
         break;
     }
   }
 
-  #recordChange(session: Session, message: ChangeMessage): void {
+  #recordChange(session: Session, message: ChangeMessage, now: number): void {
     const store = session.stores.get(message.storeId);
     if (!store) throw new Error(`Change for unknown store ${message.storeId}`);
+    if (!isPatch(message.patch)) throw new Error('A change must carry a JSON patch');
     // A snapshot also repairs the state if a patch was lost on the way.
     store.state = message.state ?? applyPatch(store.state, message.patch);
     session.lastChangeId += 1;
     session.log.push({
       id: session.lastChangeId,
       store,
-      time: message.time,
+      time: Number.isFinite(message.time) ? message.time : now,
       patch: message.patch,
       state: message.state,
       stack: typeof message.stack === 'string' ? message.stack : '',
@@ -183,14 +190,20 @@ export class Sessions {
   getState(sessionId: string | undefined, store: string, path: string | undefined, at: number | undefined): JsonValue {
     const session = this.#session(sessionId);
     if (at === undefined) {
-      const target = this.#store(session, store, [...session.stores.values()], '');
+      const target = this.#store(session, store, [...session.stores.values()], {
+        isAlive: (instance) => instance.destroyedAt === undefined,
+        errorSuffix: '',
+      });
       return valueAt(target.state, path, target.id);
     }
     this.#checkRetained(session, at);
     const existing = session.instances.filter(
       (instance) => instance.createdAfter < at && (instance.replacedAfter === undefined || at <= instance.replacedAfter),
     );
-    const target = this.#store(session, store, existing, ` at change #${at}`);
+    const target = this.#store(session, store, existing, {
+      isAlive: (instance) => instance.destroyedAfter === undefined || at <= instance.destroyedAfter,
+      errorSuffix: ` at change #${at}`,
+    });
     return valueAt(stateAt(session, target, at), path, target.id);
   }
 
@@ -212,11 +225,8 @@ export class Sessions {
     const limit = filter.limit ?? DEFAULT_LIST_LIMIT;
     const page = since === undefined ? matches.slice(-limit) : matches.slice(0, limit);
     return page.map((change) => ({
-      id: change.id,
-      store: change.store.id,
-      time: new Date(change.time).toISOString(),
+      ...summarize(change),
       paths: change.patch.map((operation) => formatPath(parsePointer(operation.path))),
-      cause: UNKNOWN_CAUSE,
     }));
   }
 
@@ -227,10 +237,7 @@ export class Sessions {
     const change = session.log[id - firstRetainedId(session)]!;
     const before = stateAt(session, change.store, id - 1);
     return {
-      id: change.id,
-      store: change.store.id,
-      time: new Date(change.time).toISOString(),
-      cause: UNKNOWN_CAUSE,
+      ...summarize(change),
       diff: change.patch.map((operation) => {
         const segments = parsePointer(operation.path);
         return {
@@ -262,15 +269,21 @@ export class Sessions {
   /**
    * A store instance by id (`cart#2`) or by name (`cart`), among `candidates`.
    * A name picks the one live instance, or the newest instance if none is alive.
+   * `errorSuffix` says when, in the error for an unknown store.
    */
-  #store(session: Session, ref: string, candidates: StoreInstance[], when: string): StoreInstance {
+  #store(
+    session: Session,
+    ref: string,
+    candidates: StoreInstance[],
+    { isAlive, errorSuffix }: { isAlive: (store: StoreInstance) => boolean; errorSuffix: string },
+  ): StoreInstance {
     const byId = candidates.find((store) => store.id === ref);
     if (byId) return byId;
     const named = candidates.filter((store) => store.name === ref);
     if (named.length === 0) {
-      throw new QueryError(`No store ${ref} in session ${session.id}${when}. list_stores shows the known ones.`);
+      throw new QueryError(`No store ${ref} in session ${session.id}${errorSuffix}. list_stores shows the known ones.`);
     }
-    const alive = named.filter((store) => store.destroyedAt === undefined);
+    const alive = named.filter(isAlive);
     if (alive.length > 1) {
       throw new QueryError(`${ref} has ${alive.length} live instances: ${alive.map((store) => store.id).join(', ')}. Pass one of these ids.`);
     }
@@ -333,6 +346,16 @@ const DEFAULT_LIST_LIMIT = 50;
 /** Causes come with method wrapping; until then every change's cause is unknown. */
 const UNKNOWN_CAUSE = { confidence: 'unknown' } as const;
 
+/** What `list_changes` and `get_change` both say about a change. */
+function summarize(change: Change) {
+  return {
+    id: change.id,
+    store: change.store.id,
+    time: new Date(change.time).toISOString(),
+    cause: UNKNOWN_CAUSE,
+  };
+}
+
 /** The id of the oldest change in the log, or of the next one if the log is empty. */
 function firstRetainedId(session: Session): number {
   return session.log[0]?.id ?? session.lastChangeId + 1;
@@ -373,6 +396,24 @@ function lookup(state: JsonValue, segments: string[]): JsonValue | undefined {
     if (value === undefined) return undefined;
   }
   return value;
+}
+
+/**
+ * Whether `value` looks like a JSON patch. Checked on arrival so that a
+ * malformed change is dropped then, rather than breaking later queries.
+ * (Changes without a snapshot are also checked by applying them.)
+ */
+function isPatch(value: unknown): value is JsonPatch {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (operation: unknown) =>
+        typeof operation === 'object' &&
+        operation !== null &&
+        ['add', 'replace', 'remove'].includes((operation as { op?: unknown }).op as string) &&
+        typeof (operation as { path?: unknown }).path === 'string',
+    )
+  );
 }
 
 /** Whether one path is the other or contains it. */
