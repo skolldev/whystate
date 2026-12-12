@@ -30,6 +30,7 @@ Run `scripts/setup-wsl-host.sh` inside WSL. It does all of the following and end
 Run `pnpm orchestrate`, with `--cap <n>` to change the 3-executor limit and `--only 2,5` to restrict it to some tickets. The orchestrator checks every 60 s. It stops when no ticket is workable and none is in flight, and prints what merged, what was handed to a person and which retro issues were filed.
 
 **Workable ticket:** open, labelled `ready-for-agent`, with no open native `blocked_by`, no assignee and no sub-issues. The orchestrator claims one by assigning it. At most 3 executors run at once.
+The orchestrator does not check whether two tickets edit the same code. Triage adds a `blocked_by` link between overlapping tickets instead (see "Before applying `ready-for-agent`" in `triage-labels.md`).
 
 **Per ticket**, on branch `agent/issue-<n>`, in one Claude Code session:
 
