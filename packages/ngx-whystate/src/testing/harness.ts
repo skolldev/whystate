@@ -35,9 +35,9 @@ export interface DaemonOptions {
  * on `port`, e.g. one an app is already trying to reach.
  */
 export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> {
-  const maxEntries = options.maxEntries === undefined ? [] : ['--max-entries', String(options.maxEntries)];
+  const maxEntriesArgs = options.maxEntries === undefined ? [] : ['--max-entries', String(options.maxEntries)];
   const port = String(options.port ?? 0);
-  const child = spawn(cliCommand.command, [...cliCommand.args, '--port', port, ...maxEntries], {
+  const child = spawn(cliCommand.command, [...cliCommand.args, '--port', port, ...maxEntriesArgs], {
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   const boundPort = await readPort(child);
