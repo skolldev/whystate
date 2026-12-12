@@ -77,7 +77,7 @@ A finished ticket's worktree stays in `.sandcastle/worktrees/` until no ticket i
 - A local branch of that name is checked out as it is.
 - With no local branch, git creates one tracking `origin/<branch>`, but only if the host has already fetched that ref. Sandcastle doesn't fetch it.
 - If the branch exists nowhere, Sandcastle creates it from `baseBranch` (`HEAD` if unset).
-- A worktree it reuses (one already in `.sandcastle/worktrees/` on that branch) is fast-forwarded from `origin/<branch>`, unless it has uncommitted changes or has diverged; then it is used as it is.
+- A worktree it reuses (one already in `.sandcastle/worktrees/` on that branch) is fast-forwarded from `origin/<branch>`. It is used as it is if it has uncommitted changes, its HEAD isn't on the branch, the fetch fails or the branch has diverged.
 
 So a branch that exists only on `origin`, because an earlier run pushed it and its worktree and local branch were since removed, would start fresh from `origin/main` and couldn't be pushed without force. `restoreBranchFromOrigin` in `main.mts` fetches it and creates the local branch first, which is why it stays. Check this again when upgrading Sandcastle.
 

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -12,6 +12,7 @@ import { sh } from "./shell.mts";
 
 const BRANCH = "agent/issue-1";
 let root: string;
+const savedEnv = { GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL, GIT_CONFIG_NOSYSTEM: process.env.GIT_CONFIG_NOSYSTEM };
 
 before(() => {
   root = mkdtempSync(join(tmpdir(), "whystate-rerun-"));
@@ -22,7 +23,13 @@ before(() => {
   process.env.GIT_CONFIG_NOSYSTEM = "1";
 });
 
-after(() => rmSync(root, { recursive: true, force: true }));
+after(() => {
+  for (const [key, value] of Object.entries(savedEnv)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  rmSync(root, { recursive: true, force: true });
+});
 
 const git = async (cwd: string, ...args: string[]) => (await sh("git", args, { cwd })).stdout.trim();
 
@@ -75,28 +82,32 @@ async function pushToMain(upstream: string, file: string, content: string): Prom
 
 const head = (w: BranchWorktree) => git(w.worktreePath, "rev-parse", "HEAD");
 
+/** Whether a merge is still in progress (works in linked worktrees too, unlike checking .git/MERGE_HEAD). */
+const merging = async (w: BranchWorktree) =>
+  (await sh("git", ["rev-parse", "--quiet", "--verify", "MERGE_HEAD"], { cwd: w.worktreePath, allowFailure: true })).code === 0;
+
 describe("updateFromMain and containsMain", () => {
   test("a clean merge brings in main's commits, keeps the branch's, and reinstalls dependencies", async () => {
     const { upstream, worktree, execs } = await repos();
     await pushToMain(upstream, "main.txt", "new on main\n");
-    const before = await head(worktree);
+    const headBefore = await head(worktree);
 
     assert.deepEqual(await updateFromMain(worktree), { kind: "merged" });
 
     assert.equal(await containsMain(worktree), true);
-    assert.equal(await git(worktree.worktreePath, "merge-base", "--is-ancestor", before, "HEAD"), "");
+    assert.equal(await git(worktree.worktreePath, "merge-base", "--is-ancestor", headBefore, "HEAD"), "");
     assert.equal(readFileSync(join(worktree.worktreePath, "main.txt"), "utf8"), "new on main\n");
     assert.deepEqual(execs, ["pnpm install --frozen-lockfile --prefer-offline"]);
   });
 
   test("a branch that already contains main is left alone", async () => {
     const { worktree, execs } = await repos();
-    const before = await head(worktree);
+    const headBefore = await head(worktree);
 
     assert.deepEqual(await updateFromMain(worktree), { kind: "up-to-date" });
 
     assert.equal(await containsMain(worktree), true);
-    assert.equal(await head(worktree), before);
+    assert.equal(await head(worktree), headBefore);
     assert.deepEqual(execs, []);
   });
 
@@ -104,14 +115,14 @@ describe("updateFromMain and containsMain", () => {
     const { upstream, worktree, execs } = await repos();
     await commit(worktree.worktreePath, "shared.txt", "from the branch\n");
     await pushToMain(upstream, "shared.txt", "from main\n");
-    const before = await head(worktree);
+    const headBefore = await head(worktree);
 
     const result = await updateFromMain(worktree);
 
     assert.equal(result.kind, "conflict");
     assert.deepEqual(result.kind === "conflict" && result.files, ["shared.txt"]);
-    assert.equal(await head(worktree), before);
-    assert.equal(existsSync(join(worktree.worktreePath, ".git", "MERGE_HEAD")), false, "the merge is still in progress");
+    assert.equal(await head(worktree), headBefore);
+    assert.equal(await merging(worktree), false, "the merge is still in progress");
     assert.equal(await git(worktree.worktreePath, "status", "--porcelain"), "");
     assert.equal(await containsMain(worktree), false);
     assert.deepEqual(execs, []);
@@ -123,7 +134,7 @@ describe("updateFromMain and containsMain", () => {
     await commit(worktree.worktreePath, "shared.txt", "from the branch\n");
     await pushToMain(upstream, "shared.txt", "from main\n");
     writeFileSync(join(worktree.worktreePath, "branch.txt"), "uncommitted\n");
-    const before = await head(worktree);
+    const headBefore = await head(worktree);
 
     const result = await updateFromMain(worktree);
 
@@ -131,8 +142,8 @@ describe("updateFromMain and containsMain", () => {
     assert.deepEqual(result.kind === "conflict" && result.files, []);
     assert.match(result.kind === "conflict" ? result.message : "", /uncommitted changes/);
     assert.equal(readFileSync(join(worktree.worktreePath, "branch.txt"), "utf8"), "uncommitted\n");
-    assert.equal(await head(worktree), before);
-    assert.equal(existsSync(join(worktree.worktreePath, ".git", "MERGE_HEAD")), false);
+    assert.equal(await head(worktree), headBefore);
+    assert.equal(await merging(worktree), false, "a merge is in progress");
     assert.equal(await containsMain(worktree), false);
     assert.deepEqual(execs, []);
   });

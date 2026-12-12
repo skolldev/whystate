@@ -24,40 +24,40 @@ export type MergeResult =
 /** What the git helpers use of a sandbox, so tests can pass a plain worktree. */
 export type BranchWorktree = Pick<Sandbox, "branch" | "worktreePath" | "exec">;
 
-const gitIn = (sandbox: BranchWorktree, args: string[], allowFailure = false) =>
-  sh("git", args, { cwd: sandbox.worktreePath, allowFailure });
+const gitIn = (worktree: BranchWorktree, args: string[], allowFailure = false) =>
+  sh("git", args, { cwd: worktree.worktreePath, allowFailure });
 
 /**
  * Fetch and merge origin/main into the sandbox's branch, on the host. A clean
  * merge that brings in commits gets fresh dependencies; a failed one is aborted.
  * Never rebases.
  */
-export async function updateFromMain(sandbox: BranchWorktree): Promise<MergeResult> {
-  await gitIn(sandbox, ["fetch", "origin", "main"]);
+export async function updateFromMain(worktree: BranchWorktree): Promise<MergeResult> {
+  await gitIn(worktree, ["fetch", "origin", "main"]);
   // A session that stopped mid-turn can leave uncommitted work, which `merge --abort` could lose.
-  const dirty = (await gitIn(sandbox, ["status", "--porcelain", "--untracked-files=no"])).stdout.trim();
+  const dirty = (await gitIn(worktree, ["status", "--porcelain", "--untracked-files=no"])).stdout.trim();
   if (dirty) return { kind: "conflict", files: [], message: `Not merged: the worktree has uncommitted changes. Commit them first.\n\n${dirty}` };
-  const before = (await gitIn(sandbox, ["rev-parse", "HEAD"])).stdout.trim();
-  const merge = await gitIn(sandbox, ["merge", "--no-edit", "-m", `Merge origin/main into ${sandbox.branch}`, "origin/main"], true);
+  const before = (await gitIn(worktree, ["rev-parse", "HEAD"])).stdout.trim();
+  const merge = await gitIn(worktree, ["merge", "--no-edit", "-m", `Merge origin/main into ${worktree.branch}`, "origin/main"], true);
   if (merge.code !== 0) {
-    const unmerged = (await gitIn(sandbox, ["diff", "--name-only", "--diff-filter=U"], true)).stdout;
-    await gitIn(sandbox, ["merge", "--abort"], true);
+    const unmerged = (await gitIn(worktree, ["diff", "--name-only", "--diff-filter=U"], true)).stdout;
+    await gitIn(worktree, ["merge", "--abort"], true);
     return {
       kind: "conflict",
       files: unmerged.split("\n").filter(Boolean),
       message: (merge.stdout + merge.stderr).trim(),
     };
   }
-  const after = (await gitIn(sandbox, ["rev-parse", "HEAD"])).stdout.trim();
+  const after = (await gitIn(worktree, ["rev-parse", "HEAD"])).stdout.trim();
   if (after === before) return { kind: "up-to-date" };
-  const install = await sandbox.exec("pnpm install --frozen-lockfile --prefer-offline");
+  const install = await worktree.exec("pnpm install --frozen-lockfile --prefer-offline");
   if (install.exitCode !== 0) throw new Error(`pnpm install after merging origin/main failed: ${install.stderr || install.stdout}`);
   return { kind: "merged" };
 }
 
 /** Whether HEAD contains the current origin/main. */
-export async function containsMain(sandbox: BranchWorktree): Promise<boolean> {
-  return (await gitIn(sandbox, ["merge-base", "--is-ancestor", "origin/main", "HEAD"], true)).code === 0;
+export async function containsMain(worktree: BranchWorktree): Promise<boolean> {
+  return (await gitIn(worktree, ["merge-base", "--is-ancestor", "origin/main", "HEAD"], true)).code === 0;
 }
 
 async function whyRunning(n: number, login: string, sameClaim: boolean): Promise<string> {
