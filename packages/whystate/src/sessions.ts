@@ -123,9 +123,12 @@ export class Sessions {
     session.lastActiveAt = now;
     switch (message.type) {
       case 'store-created': {
+        const replaced = session.stores.get(message.storeId);
+        // The app announces its live instances again after a reconnect. Only a
+        // daemon that restarted since, and so doesn't have them, needs that.
+        if (message.resumed === true && replaced !== undefined && replaced.destroyedAt === undefined) break;
         // A reloaded tab reuses instance ids; the new instance replaces the old
         // one, which the log keeps for `at` queries until its changes are dropped.
-        const replaced = session.stores.get(message.storeId);
         if (replaced) replaced.replacedAfter = session.lastEntryId;
         const time = timeOf(message.time, now);
         const store: StoreInstance = {

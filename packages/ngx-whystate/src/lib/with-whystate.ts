@@ -60,7 +60,7 @@ export function withWhyState<Input extends SignalStoreFeatureResult>(
       onInit() {
         let previous = serializeState(getState(wrapped));
         let changes = 0;
-        connection.send({
+        connection.storeCreated({
           type: 'store-created',
           storeId: id,
           name,
@@ -87,20 +87,23 @@ export function withWhyState<Input extends SignalStoreFeatureResult>(
                 `If the store defines methods after withWhyState(), move withWhyState() to the end of the store.`,
             );
           }
-          connection.send({
-            type: 'change',
-            storeId: id,
-            patch,
-            ...(changes % connection.snapshotEvery === 0 ? { state: next } : {}),
-            stack: captureStack(),
-            ...(connection.route === undefined ? {} : { route: connection.route }),
-            cause,
-            time: Date.now(),
-          });
+          connection.changed(
+            {
+              type: 'change',
+              storeId: id,
+              patch,
+              ...(changes % connection.snapshotEvery === 0 ? { state: next } : {}),
+              stack: captureStack(),
+              ...(connection.route === undefined ? {} : { route: connection.route }),
+              cause,
+              time: Date.now(),
+            },
+            next,
+          );
         });
       },
       onDestroy() {
-        connection.send({ type: 'store-destroyed', storeId: id, time: Date.now() });
+        connection.storeDestroyed({ type: 'store-destroyed', storeId: id, time: Date.now() });
       },
     })(wrapped);
   };

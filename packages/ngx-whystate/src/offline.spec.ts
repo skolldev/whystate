@@ -1,0 +1,103 @@
+import { TestBed } from '@angular/core/testing';
+import { patchState, signalStore, withMethods, withState } from '@ngrx/signals';
+import { provideWhyState, withWhyState } from './public-api';
+import { connectAgent, freePort, startDaemon, type Agent, type Daemon } from './testing/harness';
+
+const CartStore = signalStore(
+  { providedIn: 'root' },
+  withState({ total: 0 }),
+  withMethods((store) => ({
+    add(price: number): void {
+      patchState(store, (state) => ({ total: state.total + price }));
+    },
+  })),
+  withWhyState('cart'),
+);
+
+describe('while the daemon is down', () => {
+  let port: number;
+  let daemon: Daemon | undefined;
+  let agent: Agent | undefined;
+  let warn: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(async () => {
+    port = await freePort();
+    warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  });
+
+  afterEach(async () => {
+    TestBed.resetTestingModule();
+    await agent?.close();
+    await daemon?.stop();
+    agent = daemon = undefined;
+    warn.mockRestore();
+  });
+
+  function openApp() {
+    TestBed.configureTestingModule({ providers: [provideWhyState({ url: `ws://127.0.0.1:${port}/app` })] });
+    return TestBed.inject(CartStore);
+  }
+
+  async function startDaemonAndAgent(): Promise<Agent> {
+    daemon = await startDaemon({ port });
+    agent = await connectAgent(port);
+    return agent;
+  }
+
+  /** Lets the app fail to connect a few times. */
+  function retryAFewTimes(): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, 1_600));
+  }
+
+  it('sends the changes made before the daemon started once it does, and warns once', async () => {
+    const cart = openApp();
+    cart.add(1);
+    cart.add(2);
+    await retryAFewTimes();
+
+    const agent = await startDaemonAndAgent();
+
+    await expect.poll(() => agent.call('list_changes')).toMatchObject([{ id: 1 }, { id: 2 }]);
+    expect(await agent.call('get_state', { store: 'cart', path: 'total' })).toBe(3);
+    expect(await agent.call('get_state', { store: 'cart', path: 'total', at: 1 })).toBe(1);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("can't reach the daemon"));
+  });
+
+  it('sends the changes made while the daemon restarted to the new daemon', async () => {
+    let agent = await startDaemonAndAgent();
+    const cart = openApp();
+    cart.add(1);
+    await expect.poll(() => agent.call('list_changes')).toMatchObject([{ id: 1 }]);
+
+    await agent.close();
+    await daemon!.stop();
+    await expect.poll(() => warn).toHaveBeenCalled();
+    cart.add(2);
+    cart.add(3);
+    await retryAFewTimes();
+    agent = await startDaemonAndAgent();
+
+    // The new daemon's history starts at the restart.
+    await expect.poll(() => agent.call('list_changes')).toMatchObject([{ id: 1 }, { id: 2 }]);
+    expect(await agent.call('get_state', { store: 'cart', path: 'total' })).toBe(6);
+    expect(await agent.call('get_state', { store: 'cart', path: 'total', at: 1 })).toBe(3);
+    expect(await agent.call('list_stores')).toMatchObject([{ store: 'cart#1', alive: true }]);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps only the newest changes when more pile up than the buffer holds', async () => {
+    const cart = openApp();
+    for (let change = 0; change < 1_500; change += 1) cart.add(1);
+
+    const agent = await startDaemonAndAgent();
+
+    await expect.poll(() => agent.call('get_state', { store: 'cart', path: 'total' })).toBe(1_500);
+    const kept = ((await agent.call('list_changes', { limit: 1_000 })) as unknown[]).length;
+    expect(kept).toBeGreaterThan(0);
+    expect(kept).toBeLessThan(1_500);
+    // The state as of the oldest change kept still adds up.
+    expect(await agent.call('get_state', { store: 'cart', path: 'total', at: 1 })).toBe(1_500 - kept + 1);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+});

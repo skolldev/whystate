@@ -5,8 +5,13 @@ import {
   DEFAULT_PORT,
   DEFAULT_SNAPSHOT_EVERY,
   PROTOCOL_VERSION,
+  applyPatch,
   type AppMessage,
+  type ChangeMessage,
   type HelloMessage,
+  type JsonValue,
+  type StoreCreatedMessage,
+  type StoreDestroyedMessage,
 } from '@whystate/protocol';
 
 export interface WhyStateOptions {
@@ -25,16 +30,30 @@ export const DEFAULT_URL = `ws://${DAEMON_HOST}:${DEFAULT_PORT}${APP_SOCKET_PATH
 export const WHYSTATE_OPTIONS = new InjectionToken<WhyStateOptions>('WHYSTATE_OPTIONS');
 
 const SESSION_KEY = 'whystate.sessionId';
+/** How many messages wait for the daemon at most while disconnected (ADR 10). */
 const MAX_BUFFERED = 1000;
 const MAX_RETRY_DELAY = 10_000;
 
 /** Messages a store sends; the connection adds the session's `hello` itself. */
-export type StoreMessage = Exclude<AppMessage, HelloMessage>;
+type StoreMessage = Exclude<AppMessage, HelloMessage>;
+
+/** A store instance that is alive in the app. */
+interface LiveStore {
+  created: StoreCreatedMessage;
+  /** Its state as of the last message written to a socket; undefined until its `store-created` is. */
+  sent: JsonValue | undefined;
+  /** Its state as of the newest message, written or buffered. */
+  latest: JsonValue;
+}
 
 /**
  * The app's link to the daemon: one WebSocket per app, bound to this tab's
  * session. Buffers messages while disconnected and reconnects with backoff, so
  * the app and the daemon can start in either order (ADR 10).
+ *
+ * After a dropped connection it announces every live store instance again
+ * (`resumed`), so a daemon that restarted meanwhile can apply the changes made
+ * while it was down.
  *
  * Created in an injection context by `provideWhyState()`.
  */
@@ -45,7 +64,8 @@ export class WhyStateConnection {
   readonly snapshotEvery = Math.max(1, Math.floor(this.#options.snapshotEvery ?? DEFAULT_SNAPSHOT_EVERY));
   readonly #sessionId = tabSessionId();
   readonly #instances = new Map<string, number>();
-  readonly #buffer: StoreMessage[] = [];
+  readonly #live = new Map<string, LiveStore>();
+  #buffer: StoreMessage[] = [];
   #socket: WebSocket | undefined;
   #retryDelay = 500;
   #retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -77,22 +97,67 @@ export class WhyStateConnection {
   /** The router moved to `url`: records the navigation, and the route of every change from now on. */
   navigated(url: string): void {
     this.#route = url;
-    this.send({ type: 'navigation', url, time: Date.now() });
+    this.#send({ type: 'navigation', url, time: Date.now() });
   }
 
-  send(message: StoreMessage): void {
-    if (this.#socket?.readyState === WebSocket.OPEN) {
-      this.#socket.send(JSON.stringify(message));
+  storeCreated(message: StoreCreatedMessage): void {
+    this.#live.set(message.storeId, { created: message, sent: undefined, latest: message.state });
+    this.#send(message);
+  }
+
+  /** `state` is the store's full state after the change. */
+  changed(message: ChangeMessage, state: JsonValue): void {
+    const store = this.#live.get(message.storeId);
+    if (store) store.latest = state;
+    this.#send(message);
+  }
+
+  storeDestroyed(message: StoreDestroyedMessage): void {
+    this.#live.delete(message.storeId);
+    this.#send(message);
+  }
+
+  #send(message: StoreMessage): void {
+    const socket = this.#socket;
+    if (socket?.readyState === WebSocket.OPEN && this.#buffer.length === 0) {
+      socket.send(JSON.stringify(message));
+      if (message.type !== 'navigation') {
+        const store = this.#live.get(message.storeId);
+        if (store) store.sent = store.latest;
+      }
       return;
     }
-    if (this.#buffer.length >= MAX_BUFFERED) this.#buffer.shift();
+    this.#enqueue(message);
+  }
+
+  /**
+   * Buffers a message. When the buffer is full, drops its oldest change and
+   * folds it into the buffered announcement of that store, so the changes kept
+   * still apply on top of the right state.
+   */
+  #enqueue(message: StoreMessage): void {
+    if (this.#buffer.length >= MAX_BUFFERED) {
+      const index = this.#buffer.findIndex((buffered) => buffered.type === 'change');
+      const [dropped] = this.#buffer.splice(Math.max(index, 0), 1);
+      if (dropped?.type === 'change') {
+        const createdAt = this.#buffer.findIndex(
+          (buffered) => buffered.type === 'store-created' && buffered.storeId === dropped.storeId,
+        );
+        const created = this.#buffer[createdAt] as StoreCreatedMessage | undefined;
+        if (created && createdAt < index) {
+          this.#buffer[createdAt] = { ...created, state: dropped.state ?? applyPatch(created.state, dropped.patch) };
+        }
+      }
+    }
     this.#buffer.push(message);
   }
 
   #connect(): void {
     const socket = new WebSocket(this.#url);
+    let opened = false;
     this.#socket = socket;
     socket.addEventListener('open', () => {
+      opened = true;
       this.#retryDelay = 500;
       const hello: HelloMessage = {
         type: 'hello',
@@ -102,16 +167,34 @@ export class WhyStateConnection {
         time: Date.now(),
       };
       socket.send(JSON.stringify(hello));
-      for (const message of this.#buffer.splice(0)) socket.send(JSON.stringify(message));
+      for (const message of this.#buffer) socket.send(JSON.stringify(message));
+      this.#buffer = [];
+      for (const store of this.#live.values()) store.sent = store.latest;
     });
     // A failed connection fires `error` and then `close`; `close` handles both.
     socket.addEventListener('error', () => undefined);
     socket.addEventListener('close', () => {
       if (this.#destroyed) return;
+      if (opened) this.#resume();
       this.#warnUnreachable();
       this.#retryTimer = setTimeout(() => this.#connect(), this.#retryDelay);
       this.#retryDelay = Math.min(this.#retryDelay * 2, MAX_RETRY_DELAY);
     });
+  }
+
+  /**
+   * Puts an announcement of every store instance the daemon heard of in front
+   * of the buffer, with the state the daemon last heard, so that the buffered
+   * changes still apply if the daemon restarts.
+   */
+  #resume(): void {
+    const announcements: StoreMessage[] = [];
+    for (const { created, sent } of this.#live.values()) {
+      if (sent !== undefined) announcements.push({ ...created, state: sent, resumed: true });
+    }
+    const buffered = this.#buffer;
+    this.#buffer = [];
+    for (const message of [...announcements, ...buffered]) this.#enqueue(message);
   }
 
   /** Logs `message` as a console warning, once per app for each `key`. */

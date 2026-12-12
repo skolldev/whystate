@@ -20,16 +20,20 @@ export interface Daemon {
   stop(): Promise<void>;
 }
 
-/** Starts a real daemon process (`whystate --port 0`) on a random free port. */
-export async function startDaemon(options: { maxChanges?: number } = {}): Promise<Daemon> {
+/**
+ * Starts a real daemon process (`whystate --port 0`) on a random free port, or
+ * on `port`, e.g. one an app is already trying to reach.
+ */
+export async function startDaemon(options: { maxChanges?: number; port?: number } = {}): Promise<Daemon> {
   const maxChanges = options.maxChanges === undefined ? [] : ['--max-changes', String(options.maxChanges)];
-  const child = spawn(cliCommand.command, [...cliCommand.args, '--port', '0', ...maxChanges], {
+  const port = String(options.port ?? 0);
+  const child = spawn(cliCommand.command, [...cliCommand.args, '--port', port, ...maxChanges], {
     stdio: ['ignore', 'pipe', 'inherit'],
   });
-  const port = await readPort(child);
+  const listening = await readPort(child);
   return {
-    port,
-    url: `ws://127.0.0.1:${port}/app`,
+    port: listening,
+    url: `ws://127.0.0.1:${listening}/app`,
     stop: () => stopProcess(child),
   };
 }
