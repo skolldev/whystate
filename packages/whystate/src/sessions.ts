@@ -609,7 +609,7 @@ function isCause(value: unknown): value is Cause {
     case 'likely':
       return isChain(cause.calls);
     case 'ambiguous':
-      return Array.isArray(cause.candidates) && cause.candidates.every(isChain);
+      return Array.isArray(cause.candidates) && cause.candidates.length >= 2 && cause.candidates.every(isChain);
     default:
       return false;
   }
