@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { patchState, signalStore, withMethods, withState } from '@ngrx/signals';
 import { provideWhyState, withWhyState } from './public-api';
-import { connectAgent, freePort, startDaemon, stopDaemonOnPort, type Agent, type Daemon } from './testing/harness';
+import { connectAgent, freePort, stopDaemonOnPort, useSeamOne } from './testing/harness';
 
 const CartStore = signalStore(
   { providedIn: 'root' },
@@ -15,33 +15,19 @@ const CartStore = signalStore(
 );
 
 describe('one store, visible to an agent', () => {
-  let daemon: Daemon;
-  let agent: Agent;
-
-  // A fresh daemon per test, so each test starts with an empty log.
-  beforeEach(async () => {
-    daemon = await startDaemon();
-    agent = await connectAgent(daemon.port);
-    TestBed.configureTestingModule({ providers: [provideWhyState({ url: daemon.url })] });
-  });
-
-  afterEach(async () => {
-    TestBed.resetTestingModule();
-    await agent?.close();
-    await daemon?.stop();
-  });
+  const seam = useSeamOne();
 
   it('lists the connected session', async () => {
     TestBed.inject(CartStore);
 
-    await expect.poll(() => agent.call('list_sessions')).toMatchObject([{ connected: true, mostRecentlyActive: true }]);
+    await expect.poll(() => seam.agent.call('list_sessions')).toMatchObject([{ connected: true, mostRecentlyActive: true }]);
   });
 
   it('lists the store instance, with no component for a store provided in root', async () => {
     TestBed.inject(CartStore);
 
     await expect
-      .poll(() => agent.call('list_stores'))
+      .poll(() => seam.agent.call('list_stores'))
       .toMatchObject([{ store: 'cart#1', name: 'cart', instance: 1, component: null, alive: true }]);
   });
 
@@ -50,7 +36,7 @@ describe('one store, visible to an agent', () => {
     cart.addItem('apple', 3);
     cart.addItem('pear', 4);
 
-    await expect.poll(() => agent.call('get_state', { store: 'cart' })).toEqual({
+    await expect.poll(() => seam.agent.call('get_state', { store: 'cart' })).toEqual({
       items: [
         { name: 'apple', price: 3 },
         { name: 'pear', price: 4 },
@@ -64,10 +50,10 @@ describe('one store, visible to an agent', () => {
     const cart = TestBed.inject(CartStore);
     cart.addItem('apple', 3);
 
-    await expect.poll(() => agent.call('get_state', { store: 'cart#1', path: 'total' })).toBe(3);
-    expect(await agent.call('get_state', { store: 'cart', path: 'items[0].name' })).toBe('apple');
-    expect(await agent.call('get_state', { store: 'cart', path: 'items.0' })).toEqual({ name: 'apple', price: 3 });
-    expect(await agent.callError('get_state', { store: 'cart', path: 'items[1].name' })).toContain(
+    await expect.poll(() => seam.agent.call('get_state', { store: 'cart#1', path: 'total' })).toBe(3);
+    expect(await seam.agent.call('get_state', { store: 'cart', path: 'items[0].name' })).toBe('apple');
+    expect(await seam.agent.call('get_state', { store: 'cart', path: 'items.0' })).toEqual({ name: 'apple', price: 3 });
+    expect(await seam.agent.callError('get_state', { store: 'cart', path: 'items[1].name' })).toContain(
       'cart#1 has no value at items[1].name',
     );
   });

@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { patchState, signalStore, withMethods, withState } from '@ngrx/signals';
-import { provideWhyState, withWhyState } from './public-api';
-import { connectAgent, startDaemon, type Agent, type Daemon } from './testing/harness';
+import { withWhyState } from './public-api';
+import { useSeamOne } from './testing/harness';
 
 class Money {
   constructor(
@@ -59,26 +59,13 @@ const WidgetStore = signalStore(
 );
 
 describe('state that is not plain JSON', () => {
-  let daemon: Daemon;
-  let agent: Agent;
-
-  beforeEach(async () => {
-    daemon = await startDaemon();
-    agent = await connectAgent(daemon.port);
-    TestBed.configureTestingModule({ providers: [provideWhyState({ url: daemon.url })] });
-  });
-
-  afterEach(async () => {
-    TestBed.resetTestingModule();
-    await agent?.close();
-    await daemon?.stop();
-  });
+  const seam = useSeamOne();
 
   it('tags a Date with its type', async () => {
     TestBed.inject(OrderStore).place(new Date('2026-12-12T10:00:00.000Z'));
 
     await expect
-      .poll(() => agent.call('get_state', { store: 'order', path: 'placedAt' }))
+      .poll(() => seam.agent.call('get_state', { store: 'order', path: 'placedAt' }))
       .toEqual({ $type: 'Date', value: '2026-12-12T10:00:00.000Z' });
   });
 
@@ -87,7 +74,7 @@ describe('state that is not plain JSON', () => {
     order.setQuantity('apple', 3);
     order.setQuantity('pear', 1);
 
-    await expect.poll(() => agent.call('get_state', { store: 'order', path: 'quantities' })).toEqual({
+    await expect.poll(() => seam.agent.call('get_state', { store: 'order', path: 'quantities' })).toEqual({
       $type: 'Map',
       entries: [
         ['apple', 3],
@@ -102,7 +89,7 @@ describe('state that is not plain JSON', () => {
     order.tag('express');
 
     await expect
-      .poll(() => agent.call('get_state', { store: 'order', path: 'tags' }))
+      .poll(() => seam.agent.call('get_state', { store: 'order', path: 'tags' }))
       .toEqual({ $type: 'Set', values: ['gift', 'express'] });
   });
 
@@ -110,16 +97,16 @@ describe('state that is not plain JSON', () => {
     TestBed.inject(OrderStore).charge(new Money(12, 'EUR'));
 
     await expect
-      .poll(() => agent.call('get_state', { store: 'order', path: 'total' }))
+      .poll(() => seam.agent.call('get_state', { store: 'order', path: 'total' }))
       .toEqual({ $class: 'Money', amount: 12, currency: 'EUR' });
-    expect(await agent.call('get_state', { store: 'order', path: 'total.amount' })).toBe(12);
+    expect(await seam.agent.call('get_state', { store: 'order', path: 'total.amount' })).toBe(12);
   });
 
   it('keeps the class, name and message of an error', async () => {
     TestBed.inject(WidgetStore).setOdd(new TypeError('price is not a number'));
 
     await expect
-      .poll(() => agent.call('get_state', { store: 'widget', path: 'odd' }))
+      .poll(() => seam.agent.call('get_state', { store: 'widget', path: 'odd' }))
       .toEqual({ $class: 'TypeError', name: 'TypeError', message: 'price is not a number' });
   });
 
@@ -127,7 +114,7 @@ describe('state that is not plain JSON', () => {
     TestBed.inject(WidgetStore).setCallback(function notify() {});
 
     await expect
-      .poll(() => agent.call('get_state', { store: 'widget', path: 'onDone' }))
+      .poll(() => seam.agent.call('get_state', { store: 'widget', path: 'onDone' }))
       .toEqual({ $type: 'Function', name: 'notify' });
   });
 
@@ -136,7 +123,7 @@ describe('state that is not plain JSON', () => {
     root.children.push({ name: 'leaf', parent: root, children: [] });
     TestBed.inject(WidgetStore).setTree(root);
 
-    await expect.poll(() => agent.call('get_state', { store: 'widget', path: 'tree' })).toEqual({
+    await expect.poll(() => seam.agent.call('get_state', { store: 'widget', path: 'tree' })).toEqual({
       name: 'root',
       parent: null,
       children: [{ name: 'leaf', parent: { $type: 'Circular', path: 'tree' }, children: [] }],
@@ -149,9 +136,9 @@ describe('state that is not plain JSON', () => {
     TestBed.inject(WidgetStore).setOdd(new Map([['a', node]]));
 
     await expect
-      .poll(() => agent.call('get_state', { store: 'widget', path: 'odd.entries[0][1].self' }))
+      .poll(() => seam.agent.call('get_state', { store: 'widget', path: 'odd.entries[0][1].self' }))
       .toEqual({ $type: 'Circular', path: 'odd.entries[0][1]' });
-    expect(await agent.call('get_state', { store: 'widget', path: 'odd.entries[0][1].name' })).toBe('a');
+    expect(await seam.agent.call('get_state', { store: 'widget', path: 'odd.entries[0][1].name' })).toBe('a');
   });
 
   it('records values JSON would lose or choke on, and keeps capturing', async () => {
@@ -164,7 +151,7 @@ describe('state that is not plain JSON', () => {
     });
     widget.setOdd({ notANumber: NaN, tooBig: Infinity, huge: 12n, broken });
 
-    await expect.poll(() => agent.call('get_state', { store: 'widget', path: 'odd' })).toEqual({
+    await expect.poll(() => seam.agent.call('get_state', { store: 'widget', path: 'odd' })).toEqual({
       notANumber: { $type: 'Number', value: 'NaN' },
       tooBig: { $type: 'Number', value: 'Infinity' },
       huge: { $type: 'BigInt', value: '12' },
@@ -172,7 +159,7 @@ describe('state that is not plain JSON', () => {
     });
 
     widget.setCallback(() => undefined);
-    await expect.poll(() => agent.call('get_state', { store: 'widget', path: 'onDone' })).toEqual({
+    await expect.poll(() => seam.agent.call('get_state', { store: 'widget', path: 'onDone' })).toEqual({
       $type: 'Function',
       name: '(anonymous)',
     });
@@ -188,7 +175,7 @@ describe('state that is not plain JSON', () => {
       kept: true,
     });
 
-    await expect.poll(() => agent.call('get_state', { store: 'widget', path: 'odd' })).toEqual({
+    await expect.poll(() => seam.agent.call('get_state', { store: 'widget', path: 'odd' })).toEqual({
       cache: { $type: 'Excluded' },
       rows: [
         { id: 1, blob: { $type: 'Excluded' } },
@@ -199,7 +186,7 @@ describe('state that is not plain JSON', () => {
   });
 
   it('tells an agent every tag get_state can return', async () => {
-    const description = await agent.describe('get_state');
+    const description = await seam.agent.describe('get_state');
 
     for (const tag of ['Date', 'Map', 'Set', 'Number', 'BigInt', 'Symbol', 'Function', 'Circular', 'Excluded', 'Unserializable']) {
       expect(description).toContain(`$type: "${tag}"`);
