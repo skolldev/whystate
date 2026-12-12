@@ -118,7 +118,29 @@ describe('while the daemon is down', () => {
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
-  it('catches a daemon that stayed up across a dropped connection up with the changes the buffer dropped', async () => {
+  it('carries on in the same log when the connection drops but the daemon stays up', async () => {
+    const agent = await startDaemonAndAgent();
+    link = await linkTo(port);
+    const cart = openApp({ url: link.url });
+    cart.add(1);
+    await expect.poll(() => agent.call('list_changes')).toMatchObject([{ kind: 'created' }, { id: 2, kind: 'change' }]);
+
+    link.cut();
+    await expect.poll(() => warn).toHaveBeenCalled();
+    cart.add(2);
+    link.restore();
+
+    await expect.poll(() => agent.call('get_state', { store: 'cart', path: 'total' })).toBe(3);
+    // The store's announcement on reconnect matches what the daemon has, so it adds no entry.
+    expect(await agent.call('list_changes')).toMatchObject([
+      { id: 1, kind: 'created' },
+      { id: 2, kind: 'change' },
+      { id: 3, kind: 'change' },
+    ]);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('brings a daemon that stayed up up to date when the buffer dropped changes', async () => {
     const agent = await startDaemonAndAgent();
     link = await linkTo(port);
     // No snapshots, which would otherwise repair the state soon after.

@@ -32,7 +32,8 @@ export interface HelloMessage {
  * After its connection drops, the app sends this again for every live
  * instance, with `resumed` set and the state as of the last message it sent,
  * in case the daemon restarted and forgot the instance. A daemon that still
- * has the instance ignores it.
+ * has the live instance in that state ignores it; otherwise the announcement
+ * replaces the instance, as when the app's buffer dropped changes.
  */
 export interface StoreCreatedMessage {
   type: 'store-created';
