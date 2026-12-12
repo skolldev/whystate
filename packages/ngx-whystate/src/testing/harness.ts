@@ -108,7 +108,25 @@ export interface Agent {
    * an agent sees it when it lists the tools.
    */
   describe(tool: string, input?: string): Promise<string>;
+  /**
+   * Polls `list_changes` (with `args`) until its entries match `expected`, then
+   * returns them. Match each entry on `kind` and what it changed, not on its id,
+   * and take the ids for `at`, `since` and `get_change` from what this returns.
+   */
+  entries(expected: Record<string, unknown>[], args?: Record<string, unknown>): Promise<Entry[]>;
   close(): Promise<void>;
+}
+
+/** A `list_changes` entry, as far as tests read it. */
+export interface Entry {
+  id: number;
+  kind: string;
+  [field: string]: unknown;
+}
+
+/** The ids of a `list_changes` result, to compare with the ids of entries a test matched. */
+export function ids(entries: unknown): number[] {
+  return (entries as Entry[]).map((entry) => entry.id);
 }
 
 /** Connects a real MCP client to a real `whystate mcp` process. */
@@ -127,12 +145,14 @@ export async function connectAgent(port: number): Promise<Agent> {
     return { isError: result.isError === true, text: content.map((part) => part.text).join('\n') };
   };
 
+  const call = async (tool: string, args: Record<string, unknown> = {}) => {
+    const { isError, text } = await callTool(tool, args);
+    if (isError) throw new Error(`${tool} failed: ${text}`);
+    return JSON.parse(text) as unknown;
+  };
+
   return {
-    async call(tool, args = {}) {
-      const { isError, text } = await callTool(tool, args);
-      if (isError) throw new Error(`${tool} failed: ${text}`);
-      return JSON.parse(text) as unknown;
-    },
+    call,
     async callError(tool, args = {}) {
       const { isError, text } = await callTool(tool, args);
       if (!isError) throw new Error(`${tool} succeeded unexpectedly: ${text}`);
@@ -146,6 +166,13 @@ export async function connectAgent(port: number): Promise<Agent> {
       const properties = found.inputSchema.properties ?? {};
       if (!Object.hasOwn(properties, input)) throw new Error(`${tool} has no input named ${input}`);
       return (properties[input] as { description?: string }).description ?? '';
+    },
+    async entries(expected, args = {}) {
+      let entries: Entry[] = [];
+      await expect
+        .poll(async () => (entries = (await call('list_changes', args)) as Entry[]))
+        .toMatchObject(expected);
+      return entries;
     },
     close: () => client.close(),
   };

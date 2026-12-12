@@ -51,16 +51,21 @@ describe('store instances', () => {
       { store: 'cart#1', component: 'CartComponent', alive: false, destroyedAt: expect.any(String) },
       { store: 'cart#2', component: 'CartComponent', alive: true, destroyedAt: null },
     ]);
-    expect(await seam.agent.call('list_changes')).toMatchObject([
-      { id: 1, store: 'cart#1', kind: 'created', component: 'CartComponent' },
-      { id: 2, store: 'cart#1', kind: 'change', paths: ['total'] },
-      { id: 3, store: 'cart#1', kind: 'destroyed' },
-      { id: 4, store: 'cart#2', kind: 'created', component: 'CartComponent' },
-      { id: 5, store: 'cart#2', kind: 'change', paths: ['total'] },
+    const [created, , destroyed] = await seam.agent.entries([
+      { store: 'cart#1', kind: 'created', component: 'CartComponent' },
+      { store: 'cart#1', kind: 'change', paths: ['total'] },
+      { store: 'cart#1', kind: 'destroyed' },
+      { store: 'cart#2', kind: 'created', component: 'CartComponent' },
+      { store: 'cart#2', kind: 'change', paths: ['total'] },
     ]);
-    expect(await seam.agent.call('get_change', { id: 3 })).toMatchObject({ id: 3, store: 'cart#1', kind: 'destroyed', component: 'CartComponent' });
+    expect(await seam.agent.call('get_change', { id: destroyed!.id })).toMatchObject({
+      id: destroyed!.id,
+      store: 'cart#1',
+      kind: 'destroyed',
+      component: 'CartComponent',
+    });
     expect(await seam.agent.call('get_state', { store: 'cart#1' })).toEqual({ total: 3 });
-    expect(await seam.agent.call('get_state', { store: 'cart', at: 1 })).toEqual({ total: 0 });
+    expect(await seam.agent.call('get_state', { store: 'cart', at: created!.id })).toEqual({ total: 0 });
   });
 
   it('picks the sole live instance for a bare store name, or asks the agent to choose', async () => {

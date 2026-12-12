@@ -284,7 +284,7 @@ export class Sessions {
    * `since`, the first `limit` entries after it; without, the newest `limit`.
    * A store filter leaves out navigations; a path filter keeps only changes.
    */
-  listChanges(sessionId: string | undefined, filter: ChangeFilter) {
+  listEntries(sessionId: string | undefined, filter: EntryFilter) {
     const session = this.#session(sessionId);
     const path = filter.path === undefined ? undefined : parseStatePath(filter.path);
     const since = filter.since;
@@ -313,16 +313,16 @@ export class Sessions {
    * One log entry in full. For a change: what it changed (with the values
    * before and after), its cause, its route and its stack trace.
    */
-  getChange(sessionId: string | undefined, id: number) {
+  getEntry(sessionId: string | undefined, id: number) {
     const session = this.#session(sessionId);
     this.#checkRetained(session, id);
-    const change = session.log[id - firstRetainedId(session)]!;
-    if (change.kind !== 'change') return summarize(change);
-    const before = stateAt(session, change.store, id - 1);
+    const entry = session.log[id - firstRetainedId(session)]!;
+    if (entry.kind !== 'change') return summarize(entry);
+    const before = stateAt(session, entry.store, id - 1);
     return {
-      ...summarize(change),
-      cause: causeInFull(change.cause),
-      diff: change.patch.map((operation) => {
+      ...summarize(entry),
+      cause: causeInFull(entry.cause),
+      diff: entry.patch.map((operation) => {
         const segments = parsePointer(operation.path);
         return {
           op: operation.op,
@@ -331,7 +331,7 @@ export class Sessions {
           ...(operation.op === 'remove' ? {} : { after: operation.value }),
         };
       }),
-      stack: change.stack,
+      stack: entry.stack,
     };
   }
 
@@ -422,14 +422,14 @@ export class Sessions {
   }
 }
 
-export interface ChangeFilter {
+export interface EntryFilter {
   /** A store instance id (`cart#2`) or a store name (`cart`, all its instances). */
   store?: string;
   /** Changes with a call of this method anywhere in their cause's chain. */
   method?: string;
   /** Changes that touched this path, a parent of it or a child of it. */
   path?: string;
-  /** Changes after this change id, or at or after this ISO time. */
+  /** Entries after this entry id, or at or after this ISO time. */
   since?: number | string;
   limit?: number;
 }
@@ -471,9 +471,9 @@ function firstRetainedId(session: Session): number {
 }
 
 /**
- * The state of `store` as of change `at` (after it): from the newest snapshot
+ * The state of `store` as of entry `at` (after it): from the newest snapshot
  * of that store at or before `at` still in the log, or from its base, with the
- * patches since applied. `at` must be no older than the change before the
+ * patches since applied. `at` must be no older than the entry before the
  * oldest one in the log.
  */
 function stateAt(session: Session, store: StoreInstance, at: number): JsonValue {
@@ -566,7 +566,7 @@ function timeOf(time: unknown, now: number): number {
 
 function parseTime(time: string): number {
   const parsed = Date.parse(time);
-  if (Number.isNaN(parsed)) throw new QueryError(`since must be a change id or an ISO time, not ${time}.`);
+  if (Number.isNaN(parsed)) throw new QueryError(`since must be an entry id or an ISO time, not ${time}.`);
   return parsed;
 }
 

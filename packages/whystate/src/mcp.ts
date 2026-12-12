@@ -55,7 +55,7 @@ export async function serveMcp(port: number): Promise<void> {
     'get_state',
     {
       description:
-        'Returns the state of a store instance, or the value at a path within it (`items[0].price` or `items.0.price`): the current state, or with `at` the state as of a change in the log. ' +
+        'Returns the state of a store instance, or the value at a path within it (`items[0].price` or `items.0.price`): the current state, or with `at` the state as of an entry in the log. ' +
         TAGGED_VALUES_GUIDE,
       inputSchema: {
         store: z
