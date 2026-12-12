@@ -25,8 +25,14 @@ export interface WhyStateOptions {
   snapshotEvery?: number;
 }
 
-/** Where `npx whystate` listens by default. */
-export const DEFAULT_URL = `ws://${DAEMON_HOST}:${DEFAULT_PORT}${APP_SOCKET_PATH}`;
+/**
+ * Where `npx whystate` listens by default. A function rather than a constant:
+ * esbuild keeps a top-level template string even when nothing uses it, and
+ * production bundles must hold no whystate code.
+ */
+function defaultUrl(): string {
+  return `ws://${DAEMON_HOST}:${DEFAULT_PORT}${APP_SOCKET_PATH}`;
+}
 
 export const WHYSTATE_OPTIONS = new InjectionToken<WhyStateOptions>('WHYSTATE_OPTIONS');
 
@@ -60,7 +66,7 @@ interface LiveStore {
  */
 export class WhyStateConnection {
   readonly #options = inject(WHYSTATE_OPTIONS);
-  readonly #url = this.#options.url ?? DEFAULT_URL;
+  readonly #url = this.#options.url ?? defaultUrl();
   /** See `WhyStateOptions.snapshotEvery`. */
   readonly snapshotEvery = Math.max(1, Math.floor(this.#options.snapshotEvery ?? DEFAULT_SNAPSHOT_EVERY));
   readonly #sessionId = tabSessionId();

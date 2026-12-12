@@ -10,13 +10,18 @@ import { recordNavigations } from './record-navigations';
  * dispatched if it uses the events plugin. Does nothing outside dev mode.
  */
 export function provideWhyState(options: WhyStateOptions = {}): EnvironmentProviders {
-  if (!(typeof ngDevMode === 'undefined' || ngDevMode)) return makeEnvironmentProviders([]);
-  return makeEnvironmentProviders([
-    { provide: WHYSTATE_OPTIONS, useValue: options },
-    { provide: WhyStateConnection, useFactory: () => new WhyStateConnection() },
-    // Connect at startup, so the session shows up before any store exists.
-    provideEnvironmentInitializer(() => inject(WhyStateConnection)),
-    provideEnvironmentInitializer(recordNavigations),
-    provideEnvironmentInitializer(recordEvents),
-  ]);
+  // The work sits inside the check rather than after an early return: esbuild
+  // drops a dead branch before tree shaking, but not code after a return, so
+  // only this shape keeps the connection and recorders out of production bundles.
+  if (typeof ngDevMode === 'undefined' || ngDevMode) {
+    return makeEnvironmentProviders([
+      { provide: WHYSTATE_OPTIONS, useValue: options },
+      { provide: WhyStateConnection, useFactory: () => new WhyStateConnection() },
+      // Connect at startup, so the session shows up before any store exists.
+      provideEnvironmentInitializer(() => inject(WhyStateConnection)),
+      provideEnvironmentInitializer(recordNavigations),
+      provideEnvironmentInitializer(recordEvents),
+    ]);
+  }
+  return makeEnvironmentProviders([]);
 }
