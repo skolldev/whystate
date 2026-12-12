@@ -24,7 +24,8 @@ export interface Daemon {
 }
 
 export interface DaemonOptions {
-  maxChanges?: number;
+  /** The daemon's log cap: how many entries it keeps per session (`--max-entries`). Default: the daemon's. */
+  maxEntries?: number;
   /** The port to listen on, e.g. one an app is already trying to reach. Default: a random free port. */
   port?: number;
 }
@@ -34,9 +35,9 @@ export interface DaemonOptions {
  * on `port`, e.g. one an app is already trying to reach.
  */
 export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> {
-  const maxChanges = options.maxChanges === undefined ? [] : ['--max-changes', String(options.maxChanges)];
+  const maxEntries = options.maxEntries === undefined ? [] : ['--max-entries', String(options.maxEntries)];
   const port = String(options.port ?? 0);
-  const child = spawn(cliCommand.command, [...cliCommand.args, '--port', port, ...maxChanges], {
+  const child = spawn(cliCommand.command, [...cliCommand.args, '--port', port, ...maxEntries], {
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   const boundPort = await readPort(child);

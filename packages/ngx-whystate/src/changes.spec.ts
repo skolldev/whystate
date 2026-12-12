@@ -137,7 +137,7 @@ describe('change history', () => {
   });
 
   it('keeps only the newest changes, and still rebuilds the state as of the oldest kept', async () => {
-    await seam.restart({ maxChanges: 3 });
+    await seam.restart({ maxEntries: 3 });
     const cart = setUp();
     cart.addItem('apple', 3);
     cart.applyCoupon('SAVE10');
