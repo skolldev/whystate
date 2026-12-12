@@ -67,7 +67,7 @@ export function dispatchTracked<T>(event: EventDispatch, dispatch: () => T): T {
 }
 
 /** An event as a cause's chain and the event log show it: its type, and its payload serialized like state. */
-export function eventDispatch(event: { type: string; payload?: unknown }): EventDispatch {
+export function toEventDispatch(event: { type: string; payload?: unknown }): EventDispatch {
   return event.payload === undefined ? { event: event.type } : { event: event.type, payload: serialize(event.payload) };
 }
 

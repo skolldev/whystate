@@ -112,5 +112,10 @@ describe('events', () => {
     });
     // The method filter matches the method anywhere in the chain; an event entry is not a change.
     expect(ids(await seam.agent.call('list_changes', { method: 'checkout' }))).toEqual(ids([checkedOut, receipt]));
+    // An event belongs to no store, so a store filter leaves it out.
+    expect(await seam.agent.call('list_changes', { store: 'receipt' })).toMatchObject([
+      { kind: 'created', store: 'receipt#1' },
+      { kind: 'change', id: receipt!.id },
+    ]);
   });
 });

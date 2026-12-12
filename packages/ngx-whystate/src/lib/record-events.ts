@@ -1,6 +1,6 @@
 import { DestroyRef, inject } from '@angular/core';
 import { Dispatcher } from '@ngrx/signals/events';
-import { dispatchTracked, eventDispatch } from './cause-stack';
+import { dispatchTracked, toEventDispatch } from './cause-stack';
 import { WhyStateConnection } from './connection';
 
 /**
@@ -13,7 +13,8 @@ import { WhyStateConnection } from './connection';
  * while its `withReducer` handlers run, so their changes have it as their
  * `exact` cause. Events dispatched to a component's own dispatcher
  * (`provideDispatcher()`) without the `global` or `parent` scope never reach
- * the global one, so they aren't recorded.
+ * the global one, so they aren't recorded; neither are ones sent to a parent
+ * component's dispatcher with the `parent` scope.
  *
  * An app that doesn't use the events plugin only gets an idle `Dispatcher`.
  */
@@ -23,8 +24,9 @@ export function recordEvents(): void {
   const dispatch = dispatcher.dispatch;
   let recording = true;
   const recorded: Dispatcher['dispatch'] = function (this: Dispatcher, ...args) {
-    if (!recording) return dispatch.apply(this, args);
-    const event = eventDispatch(args[0]);
+    // Something that isn't an event goes to NgRx untouched, to fail there as it would without us.
+    if (!recording || !isEvent(args[0])) return dispatch.apply(this, args);
+    const event = toEventDispatch(args[0]);
     connection.dispatched(event);
     return dispatchTracked(event, () => dispatch.apply(this, args));
   };
@@ -35,4 +37,8 @@ export function recordEvents(): void {
     recording = false;
     if (dispatcher.dispatch === recorded) dispatcher.dispatch = dispatch;
   });
+}
+
+function isEvent(value: unknown): value is { type: string; payload?: unknown } {
+  return typeof value === 'object' && value !== null && typeof (value as { type?: unknown }).type === 'string';
 }

@@ -94,12 +94,8 @@ export interface NavigationMessage {
  * An NgRx events-plugin event was dispatched to the app's global dispatcher.
  * Sent before its reducers run, so it comes before the changes they make.
  */
-export interface EventMessage {
+export interface EventMessage extends EventDispatch {
   type: 'event';
-  /** The event's type, such as `[Cart] itemAdded`. */
-  event: string;
-  /** The event's payload, serialized like state. Absent for an event without one. */
-  payload?: JsonValue;
   time: number;
 }
 

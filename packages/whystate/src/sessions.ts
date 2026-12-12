@@ -511,7 +511,11 @@ function chainOf(calls: Call[]): string {
 
 /** Each call as `get_change` shows it: a method call's store, method and arguments, or an event's type and payload. */
 function callsInFull(calls: Call[]) {
-  return calls.map((call) => ('method' in call ? { store: call.storeId, method: call.method, args: call.args } : call));
+  return calls.map((call) =>
+    'method' in call ? { store: call.storeId, method: call.method, args: call.args }
+    : call.payload === undefined ? { event: call.event }
+    : { event: call.event, payload: call.payload },
+  );
 }
 
 /** The calls in a cause's chain, or in any of its candidates' chains; none for an unknown cause. */
@@ -627,14 +631,8 @@ function isMethodCall(value: unknown): value is MethodCall {
   );
 }
 
-/** Whether `value` is an event dispatch, with nothing but its type and payload, so `get_change` can show it as is. */
 function isEventDispatch(value: unknown): value is EventDispatch {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    typeof (value as { event?: unknown }).event === 'string' &&
-    Object.keys(value).every((key) => key === 'event' || key === 'payload')
-  );
+  return typeof value === 'object' && value !== null && typeof (value as { event?: unknown }).event === 'string';
 }
 
 /** Whether one path is the other or contains it. */
