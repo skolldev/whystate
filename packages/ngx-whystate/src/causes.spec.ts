@@ -85,7 +85,7 @@ function hideFromProbe<Input extends SignalStoreFeatureResult>(
 ): SignalStoreFeature<Input, EmptyFeatureResult> {
   return (store) => {
     const result = feature(store);
-    // Drops withWhyState()'s probe, a symbol-keyed prop: to the probe, the same as never being assigned to the instance.
+    // Drops the symbol-keyed props, here only withWhyState()'s probe: to the probe, the same as never being assigned to the instance.
     const props = Object.fromEntries(Object.entries(result.props)) as typeof result.props;
     return { ...result, props };
   };

@@ -163,7 +163,7 @@ const INSTANCE_PROBE = Symbol('whystate instance probe');
 class InstanceProbe {
   #instance: object | undefined;
 
-  constructor(private readonly outer?: unknown) {
+  constructor(private readonly earlier?: unknown) {
     installProbeAccessor();
   }
 
@@ -178,7 +178,7 @@ class InstanceProbe {
 
   set instance(instance: object) {
     this.#instance = instance;
-    if (this.outer instanceof InstanceProbe) this.outer.instance = instance;
+    if (this.earlier instanceof InstanceProbe) this.earlier.instance = instance;
   }
 }
 
