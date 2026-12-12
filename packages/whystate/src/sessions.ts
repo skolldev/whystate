@@ -4,9 +4,11 @@ import {
   parsePointer,
   parseStatePath,
   type AppMessage,
+  type Cause,
   type ChangeMessage,
   type JsonPatch,
   type JsonValue,
+  type MethodCall,
 } from '@whystate/protocol';
 
 /** A query an agent made that can't be answered, e.g. an unknown session. Shown to the agent as is. */
@@ -67,6 +69,7 @@ interface Change {
   stack: string;
   /** The app's route when the change happened. */
   route: string | undefined;
+  cause: Cause;
 }
 
 /** A store instance was created or destroyed. */
@@ -167,6 +170,7 @@ export class Sessions {
     const store = session.stores.get(message.storeId);
     if (!store) throw new Error(`Change for unknown store ${message.storeId}`);
     if (!isPatch(message.patch)) throw new Error('A change must carry a JSON patch');
+    if (!isCause(message.cause)) throw new Error('A change must carry a cause');
     // A snapshot also repairs the state if a patch was lost on the way.
     store.state = message.state ?? applyPatch(store.state, message.patch);
     this.#append(session, {
@@ -178,6 +182,7 @@ export class Sessions {
       state: message.state,
       stack: typeof message.stack === 'string' ? message.stack : '',
       route: typeof message.route === 'string' ? message.route : undefined,
+      cause: message.cause,
     });
   }
 
@@ -275,7 +280,9 @@ export class Sessions {
       (entry) =>
         (filter.store === undefined ||
           (entry.kind !== 'navigation' && (entry.store.id === filter.store || entry.store.name === filter.store))) &&
-        // Only changes touch paths; a path filter leaves out every other kind.
+        // Only changes have paths and causes; a path or method filter leaves out every other kind.
+        (filter.method === undefined ||
+          (entry.kind === 'change' && callsOf(entry.cause).some((call) => call.method === filter.method))) &&
         (path === undefined ||
           (entry.kind === 'change' && entry.patch.some((operation) => overlaps(parsePointer(operation.path), path)))) &&
         (since === undefined || (typeof since === 'number' ? entry.id > since : entry.time >= sinceTime!)),
@@ -301,6 +308,7 @@ export class Sessions {
     const before = stateAt(session, change.store, id - 1);
     return {
       ...summarize(change),
+      cause: causeInFull(change.cause),
       diff: change.patch.map((operation) => {
         const segments = parsePointer(operation.path);
         return {
@@ -404,6 +412,8 @@ export class Sessions {
 export interface ChangeFilter {
   /** A store instance id (`cart#2`) or a store name (`cart`, all its instances). */
   store?: string;
+  /** Changes with a call of this method anywhere in their cause's chain. */
+  method?: string;
   /** Changes that touched this path, a parent of it or a child of it. */
   path?: string;
   /** Changes after this change id, or at or after this ISO time. */
@@ -413,17 +423,33 @@ export interface ChangeFilter {
 
 const DEFAULT_LIST_LIMIT = 50;
 
-/** Causes come with method wrapping; until then every change's cause is unknown. */
-const UNKNOWN_CAUSE = { confidence: 'unknown' } as const;
-
 /** What `list_changes` and `get_change` both say about a log entry. */
 function summarize(entry: LogEntry) {
   const time = new Date(entry.time).toISOString();
   if (entry.kind === 'navigation') return { id: entry.id, kind: entry.kind, time, route: entry.route };
   const summary = { id: entry.id, kind: entry.kind, store: entry.store.id, time };
   // A change's route is null without the router or before its first navigation.
-  if (entry.kind === 'change') return { ...summary, route: entry.route ?? null, cause: UNKNOWN_CAUSE };
+  if (entry.kind === 'change') return { ...summary, route: entry.route ?? null, cause: causeSummary(entry.cause) };
   return entry.store.component === undefined ? summary : { ...summary, component: entry.store.component };
+}
+
+/** A cause as `list_changes` shows it: its confidence and the chain of method names (`checkout > clearCart`). */
+function causeSummary(cause: Cause) {
+  if (cause.confidence === 'unknown') return { confidence: cause.confidence };
+  return { confidence: cause.confidence, chain: cause.calls.map((call) => call.method).join(' > ') };
+}
+
+/** A cause as `get_change` shows it: its summary plus each call's store and arguments. */
+function causeInFull(cause: Cause) {
+  return {
+    ...causeSummary(cause),
+    ...(cause.confidence === 'unknown' ? {} : { calls: cause.calls.map(({ storeId, method, args }) => ({ store: storeId, method, args })) }),
+  };
+}
+
+/** The method calls in a cause's chain; none for an unknown cause. */
+function callsOf(cause: Cause): MethodCall[] {
+  return cause.confidence === 'unknown' ? [] : cause.calls;
 }
 
 /** The id of the oldest entry in the log, or of the next one if the log is empty. */
@@ -489,6 +515,26 @@ function isPatch(value: unknown): value is JsonPatch {
         operation !== null &&
         ['add', 'replace', 'remove'].includes((operation as { op?: unknown }).op as string) &&
         typeof (operation as { path?: unknown }).path === 'string',
+    )
+  );
+}
+
+/** Whether `value` looks like a cause. Checked on arrival, like patches. */
+function isCause(value: unknown): value is Cause {
+  if (typeof value !== 'object' || value === null) return false;
+  const cause = value as { confidence?: unknown; calls?: unknown };
+  if (cause.confidence === 'unknown') return true;
+  return (
+    cause.confidence === 'exact' &&
+    Array.isArray(cause.calls) &&
+    cause.calls.length > 0 &&
+    cause.calls.every(
+      (call: unknown) =>
+        typeof call === 'object' &&
+        call !== null &&
+        typeof (call as { storeId?: unknown }).storeId === 'string' &&
+        typeof (call as { method?: unknown }).method === 'string' &&
+        Array.isArray((call as { args?: unknown }).args),
     )
   );
 }

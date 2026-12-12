@@ -63,6 +63,8 @@ export interface ChangeMessage {
   stack: string;
   /** The app's route when the change happened (see `NavigationMessage`). Absent without the router or before its first navigation. */
   route?: string;
+  /** What made the change, as far as the app knows. */
+  cause: Cause;
   time: number;
 }
 
@@ -75,6 +77,31 @@ export interface NavigationMessage {
   type: 'navigation';
   url: string;
   time: number;
+}
+
+/**
+ * Why a change happened (ADR 16).
+ * - `exact`: made synchronously inside a wrapped store method. `calls` is the
+ *   chain of wrapped methods that led to it, outermost first, across stores.
+ * - `unknown`: made outside any wrapped method.
+ */
+export type Cause = { confidence: 'exact'; calls: MethodCall[] } | { confidence: 'unknown' };
+
+/**
+ * What an agent is told a cause's confidence means. MCP tool descriptions
+ * import it, so keep it in step with `Cause` above.
+ */
+export const CAUSE_GUIDE =
+  'A cause has a confidence: `exact` when the change was made synchronously inside a store method, with the chain of method calls that led to it, ' +
+  'outermost first, across stores (`checkout > clearCart`); `unknown` when it was made outside any method.';
+
+/** One call of a wrapped store method. */
+export interface MethodCall {
+  /** The store instance the method belongs to, e.g. `cart#2`. */
+  storeId: string;
+  method: string;
+  /** The arguments, serialized like state. */
+  args: JsonValue[];
 }
 
 /** How many changes of a store instance go by between full snapshots, unless the app overrides it. */

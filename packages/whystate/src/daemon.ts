@@ -121,6 +121,7 @@ function answer(sessions: Sessions, tool: string, args: Record<string, unknown>)
     case 'list_changes':
       return sessions.listChanges(session, {
         store: optionalString(args, 'store'),
+        method: optionalString(args, 'method'),
         path: optionalString(args, 'path'),
         since: optionalSince(args),
         limit: optionalInteger(args, 'limit'),
