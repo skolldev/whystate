@@ -1,0 +1,13 @@
+{
+  "name": "@whystate/lint",
+  "private": true,
+  "description": "The workspace's ESLint config. A package of its own because typescript-eslint needs TypeScript 6, while the orchestrator at the root uses 7.",
+  "type": "module",
+  "exports": "./eslint.config.js",
+  "dependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.75.0"
+  }
+}

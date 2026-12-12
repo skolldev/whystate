@@ -1,0 +1,139 @@
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { WebSocketServer, type WebSocket } from 'ws';
+import { APP_SOCKET_PATH, PROTOCOL_VERSION, type AppMessage } from '@whystate/protocol';
+import { QueryError, Sessions } from './sessions.ts';
+import { HOST, type Health, type QueryRequest, type QueryResponse } from './daemon-api.ts';
+
+export interface RunningDaemon {
+  port: number;
+  close(): Promise<void>;
+}
+
+/** Starts the daemon on `port` (0 picks a free one). Rejects if the port is taken. */
+export async function startDaemon(port: number): Promise<RunningDaemon> {
+  const sessions = new Sessions();
+  const sockets = new WebSocketServer({ noServer: true });
+  const server = createServer((request, response) => {
+    handleHttp(sessions, request, response).catch((error: unknown) => {
+      send(response, 500, { error: error instanceof Error ? error.message : String(error) });
+    });
+  });
+
+  server.on('upgrade', (request, socket, head) => {
+    if (new URL(request.url ?? '/', 'http://localhost').pathname !== APP_SOCKET_PATH) {
+      socket.destroy();
+      return;
+    }
+    sockets.handleUpgrade(request, socket, head, (ws) => acceptApp(sessions, ws));
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, HOST, () => resolve());
+  });
+
+  return {
+    port: (server.address() as AddressInfo).port,
+    close: () =>
+      new Promise<void>((resolve) => {
+        for (const client of sockets.clients) client.terminate();
+        server.close(() => resolve());
+      }),
+  };
+}
+
+function acceptApp(sessions: Sessions, ws: WebSocket): void {
+  let sessionId: string | undefined;
+
+  ws.on('message', (data) => {
+    let message: AppMessage;
+    try {
+      message = JSON.parse(String(data)) as AppMessage;
+    } catch {
+      ws.close(1003, 'Messages must be JSON');
+      return;
+    }
+    if (sessionId === undefined) {
+      if (message.type !== 'hello') {
+        ws.close(1008, 'The first message must be hello');
+        return;
+      }
+      if (message.protocolVersion !== PROTOCOL_VERSION) {
+        ws.close(1008, `Protocol version ${message.protocolVersion} is not supported; this daemon speaks ${PROTOCOL_VERSION}`);
+        return;
+      }
+      sessionId = message.sessionId;
+      sessions.connect(sessionId, message.url, Date.now());
+      return;
+    }
+    sessions.record(sessionId, message, Date.now());
+  });
+
+  ws.on('close', () => {
+    if (sessionId !== undefined) sessions.disconnect(sessionId);
+  });
+}
+
+async function handleHttp(sessions: Sessions, request: IncomingMessage, response: ServerResponse): Promise<void> {
+  const path = new URL(request.url ?? '/', 'http://localhost').pathname;
+
+  if (request.method === 'GET' && path === '/health') {
+    const health: Health = { app: 'whystate', protocolVersion: PROTOCOL_VERSION, pid: process.pid };
+    send(response, 200, health);
+    return;
+  }
+
+  // Requiring a JSON content type forces a CORS preflight, which we never answer,
+  // so web pages open in the browser can't query the daemon.
+  if (request.method === 'POST' && path === '/query' && request.headers['content-type'] === 'application/json') {
+    const { tool, args } = JSON.parse(await readBody(request)) as QueryRequest;
+    try {
+      send(response, 200, { result: answer(sessions, tool, args) } satisfies QueryResponse);
+    } catch (error) {
+      if (!(error instanceof QueryError)) throw error;
+      send(response, 200, { error: error.message } satisfies QueryResponse);
+    }
+    return;
+  }
+
+  send(response, 404, { error: 'Not found' });
+}
+
+function answer(sessions: Sessions, tool: string, args: Record<string, unknown>): unknown {
+  const session = optionalString(args, 'session');
+  switch (tool) {
+    case 'list_sessions':
+      return sessions.listSessions();
+    case 'list_stores':
+      return sessions.listStores(session);
+    case 'get_state':
+      return sessions.getState(session, requiredString(args, 'store'), optionalString(args, 'path'));
+    default:
+      throw new QueryError(`Unknown tool ${tool}`);
+  }
+}
+
+function requiredString(args: Record<string, unknown>, key: string): string {
+  const value = optionalString(args, key);
+  if (value === undefined) throw new QueryError(`${key} is required`);
+  return value;
+}
+
+function optionalString(args: Record<string, unknown>, key: string): string | undefined {
+  const value = args[key];
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'string') throw new QueryError(`${key} must be a string`);
+  return value;
+}
+
+function send(response: ServerResponse, status: number, body: unknown): void {
+  response.writeHead(status, { 'content-type': 'application/json' });
+  response.end(JSON.stringify(body));
+}
+
+async function readBody(request: IncomingMessage): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of request) chunks.push(chunk as Buffer);
+  return Buffer.concat(chunks).toString('utf8');
+}

@@ -1,0 +1,26 @@
+{
+  "name": "whystate",
+  "version": "0.0.0",
+  "description": "The whystate daemon and MCP server: npx whystate, npx whystate mcp",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "whystate": "./dist/cli.js"
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@whystate/protocol": "workspace:*",
+    "ws": "^8.23.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "@types/ws": "^8.18.2",
+    "typescript": "~6.0.3"
+  }
+}

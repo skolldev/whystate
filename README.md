@@ -5,7 +5,40 @@ A dev tool for Angular NgRx SignalStore. It records every state change together 
 - **MCP server**: agents can look at state and investigate changes ("when and why did `cart.total` become NaN?").
 - **Sidecar**: a separate browser tab that shows every state and every change, and replays history, animated, without touching the app.
 
-Status: design only. No code yet.
+Status: first slice in progress. An agent can see connected sessions, stores and their current state.
+
+## Use
+
+1. Add `withWhyState('cart')` as the last feature of each store, and `provideWhyState()` to the app config:
+
+   ```ts
+   export const CartStore = signalStore(
+     withState({ items: [], total: 0 }),
+     withMethods((store) => ({ /* … */ })),
+     withWhyState('cart'),
+   );
+
+   export const appConfig: ApplicationConfig = {
+     providers: [provideWhyState()], // or provideWhyState({ url: 'ws://127.0.0.1:5000/app' })
+   };
+   ```
+
+   Both do nothing outside dev mode.
+2. Add `npx whystate mcp` to your agent's MCP config. It starts the daemon in the background if none is running.
+   Or run `npx whystate` to start just the daemon. Both take `--port` (default 4747).
+
+MCP tools so far: `list_sessions`, `list_stores`, `get_state(store, path?)`. All are read-only.
+
+## Develop
+
+pnpm workspace, Node 24:
+
+- `packages/protocol`: `@whystate/protocol`, the versioned messages between app and daemon.
+- `packages/ngx-whystate`: the Angular library (built with the Angular CLI). Holds the seam 1 tests.
+- `packages/whystate`: the CLI, daemon and MCP server.
+- `tools/lint`: the ESLint config.
+
+`pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`. Tests run the CLI from source (`node --conditions=source`), so they need no build.
 
 - Packages: `ngx-whystate` (the Angular library: `withWhyState('cart')`, `provideWhyState()`) and `whystate` (CLI: `npx whystate`, `npx whystate mcp`).
 - Terms: [GLOSSARY.md](GLOSSARY.md)

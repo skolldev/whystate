@@ -1,0 +1,114 @@
+import { DestroyRef, InjectionToken, inject } from '@angular/core';
+import { PROTOCOL_VERSION, type AppMessage, type HelloMessage } from '@whystate/protocol';
+
+export interface WhyStateOptions {
+  /** The daemon's WebSocket address. Defaults to `ws://127.0.0.1:4747/app`, where `npx whystate` listens. */
+  url?: string;
+}
+
+/** Must match the daemon's default port in the `whystate` CLI. */
+export const DEFAULT_URL = 'ws://127.0.0.1:4747/app';
+
+export const WHYSTATE_OPTIONS = new InjectionToken<WhyStateOptions>('WHYSTATE_OPTIONS');
+
+const SESSION_KEY = 'whystate.sessionId';
+const MAX_BUFFERED = 1000;
+const MAX_RETRY_DELAY = 10_000;
+
+/** Messages a store sends; the connection adds the session's `hello` itself. */
+export type StoreMessage = Exclude<AppMessage, HelloMessage>;
+
+/**
+ * The app's link to the daemon: one WebSocket per app, bound to this tab's
+ * session. Buffers messages while disconnected and reconnects with backoff, so
+ * the app and the daemon can start in either order (ADR 10).
+ *
+ * Created in an injection context by `provideWhyState()`.
+ */
+export class WhyStateConnection {
+  readonly #url = inject(WHYSTATE_OPTIONS).url ?? DEFAULT_URL;
+  readonly #sessionId = tabSessionId();
+  readonly #instances = new Map<string, number>();
+  readonly #buffer: StoreMessage[] = [];
+  #socket: WebSocket | undefined;
+  #retryDelay = 500;
+  #retryTimer: ReturnType<typeof setTimeout> | undefined;
+  #warned = false;
+  #destroyed = false;
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => {
+      this.#destroyed = true;
+      clearTimeout(this.#retryTimer);
+      this.#socket?.close();
+    });
+    this.#connect();
+  }
+
+  /** The next instance number for a store name: 1, 2, 3… */
+  nextInstance(name: string): number {
+    const instance = (this.#instances.get(name) ?? 0) + 1;
+    this.#instances.set(name, instance);
+    return instance;
+  }
+
+  send(message: StoreMessage): void {
+    if (this.#socket?.readyState === WebSocket.OPEN) {
+      this.#socket.send(JSON.stringify(message));
+      return;
+    }
+    if (this.#buffer.length >= MAX_BUFFERED) this.#buffer.shift();
+    this.#buffer.push(message);
+  }
+
+  #connect(): void {
+    const socket = new WebSocket(this.#url);
+    this.#socket = socket;
+    socket.addEventListener('open', () => {
+      this.#retryDelay = 500;
+      const hello: HelloMessage = {
+        type: 'hello',
+        protocolVersion: PROTOCOL_VERSION,
+        sessionId: this.#sessionId,
+        url: globalThis.location?.href,
+        time: Date.now(),
+      };
+      socket.send(JSON.stringify(hello));
+      for (const message of this.#buffer.splice(0)) socket.send(JSON.stringify(message));
+    });
+    // A failed connection fires `error` and then `close`; `close` handles both.
+    socket.addEventListener('error', () => undefined);
+    socket.addEventListener('close', () => {
+      if (this.#destroyed) return;
+      this.#warnOnce();
+      this.#retryTimer = setTimeout(() => this.#connect(), this.#retryDelay);
+      this.#retryDelay = Math.min(this.#retryDelay * 2, MAX_RETRY_DELAY);
+    });
+  }
+
+  #warnOnce(): void {
+    if (this.#warned) return;
+    this.#warned = true;
+    console.warn(
+      `whystate: can't reach the daemon at ${this.#url}. Start it with \`npx whystate\`. Changes are buffered until it connects.`,
+    );
+  }
+}
+
+/** One id per browser tab, kept across reloads in sessionStorage. */
+function tabSessionId(): string {
+  let id: string | null = null;
+  try {
+    id = globalThis.sessionStorage?.getItem(SESSION_KEY) ?? null;
+  } catch {
+    // Storage can be disabled; fall back to an id for this page load.
+  }
+  if (id) return id;
+  id = globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  try {
+    globalThis.sessionStorage?.setItem(SESSION_KEY, id);
+  } catch {
+    // See above.
+  }
+  return id;
+}

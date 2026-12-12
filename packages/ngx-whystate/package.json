@@ -1,0 +1,42 @@
+{
+  "name": "ngx-whystate",
+  "version": "0.0.0",
+  "description": "Records every NgRx SignalStore change with its cause: withWhyState(), provideWhyState()",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/public-api.ts"
+  },
+  "scripts": {
+    "build": "ng build ngx-whystate",
+    "typecheck": "tsc --noEmit -p tsconfig.spec.json",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "@angular/core": "^22.0.0",
+    "@ngrx/signals": "^22.0.0"
+  },
+  "dependencies": {
+    "@whystate/protocol": "workspace:*",
+    "tslib": "^2.8.1"
+  },
+  "devDependencies": {
+    "@angular/build": "~22.3.1",
+    "@angular/cli": "~22.3.1",
+    "@angular/common": "~22.3.3",
+    "@angular/compiler": "~22.3.3",
+    "@angular/compiler-cli": "~22.3.3",
+    "@angular/core": "~22.3.3",
+    "@angular/platform-browser": "~22.3.3",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@ngrx/signals": "22.0.1",
+    "@types/node": "^24.19.5",
+    "@types/ws": "^8.18.2",
+    "jsdom": "^31.2.0",
+    "rxjs": "^7.8.2",
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2",
+    "whystate": "workspace:*",
+    "ws": "^8.23.2"
+  }
+}
