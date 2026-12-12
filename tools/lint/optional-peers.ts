@@ -1,12 +1,16 @@
-// Fails if a published package lists a peer dependency, other than the ones
-// every app using whystate has, that isn't marked optional. An app without,
-// say, `@angular/router` must still install, build and run (CODING_STANDARDS.md).
+// Checks the peer dependencies of each published package (CODING_STANDARDS.md):
+// - its required peers are only the packages every Angular app has, so any
+//   other peer must be marked optional under peerDependenciesMeta;
+// - its source never imports a peer it marks optional statically, since an app
+//   without that peer would then fail to build. `import type` is fine: it is
+//   erased. Spec files aren't checked.
 // Run by `pnpm lint`.
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
+import ts from 'typescript';
 
-/** The peers every whystate app has, so they may be required. `@angular/core` itself requires `rxjs`. */
-const REQUIRED_PEERS = new Set(['@angular/core', '@ngrx/signals', 'rxjs']);
+/** The packages every Angular app has, so a published package may require them. Anything else needs an ADR first. */
+const REQUIRED_PEERS = new Set(['@angular/core', '@angular/common', '@angular/router', 'rxjs', '@ngrx/signals']);
 
 interface PackageJson {
   name?: string;
@@ -19,20 +23,72 @@ const packagesDir = 'packages';
 const problems: string[] = [];
 
 for (const dir of readdirSync(packagesDir)) {
-  const file = join(packagesDir, dir, 'package.json');
+  const packageDir = join(packagesDir, dir);
+  const file = join(packageDir, 'package.json');
   if (!existsSync(file)) continue;
   const pkg = JSON.parse(readFileSync(file, 'utf8')) as PackageJson;
   if (pkg.private === true) continue;
+
+  const optionalPeers: string[] = [];
   for (const peer of Object.keys(pkg.peerDependencies ?? {})) {
-    if (REQUIRED_PEERS.has(peer) || pkg.peerDependenciesMeta?.[peer]?.optional === true) continue;
-    problems.push(
-      `${file}: peer dependency ${peer} must be marked optional under peerDependenciesMeta. ` +
-        `Only ${[...REQUIRED_PEERS].join(' and ')} may be required peers.`,
-    );
+    if (pkg.peerDependenciesMeta?.[peer]?.optional === true) {
+      optionalPeers.push(peer);
+    } else if (!REQUIRED_PEERS.has(peer)) {
+      problems.push(
+        `${file}: peer dependency ${peer} must be marked optional under peerDependenciesMeta. ` +
+          `Only the packages every Angular app has (${[...REQUIRED_PEERS].join(', ')}) may be required peers; ` +
+          `requiring anything else needs an ADR first.`,
+      );
+    }
+  }
+
+  if (optionalPeers.length === 0) continue;
+  for (const source of sourceFiles(join(packageDir, 'src'))) {
+    for (const specifier of staticImports(source)) {
+      const peer = optionalPeers.find((p) => specifier === p || specifier.startsWith(`${p}/`));
+      if (peer === undefined) continue;
+      problems.push(
+        `${source}: imports '${specifier}' statically, but ${file} marks peer dependency ${peer} optional. ` +
+          `An optional peer must not be imported statically: an app without it would fail to build. ` +
+          `Use \`import type\`, or make it a required peer.`,
+      );
+    }
   }
 }
 
 if (problems.length > 0) {
   for (const problem of problems) console.error(problem);
   process.exit(1);
+}
+
+/** The non-spec TypeScript and JavaScript files under `dir`, recursively. */
+function sourceFiles(dir: string): string[] {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { recursive: true, encoding: 'utf8' })
+    .filter((path) => /\.[cm]?[jt]s$/.test(path) && !/\.spec\.[cm]?[jt]s$/.test(path) && !path.endsWith('.d.ts'))
+    .map((path) => join(dir, path));
+}
+
+/** The module specifiers `file` imports or re-exports at runtime: `import type` and `export type` are skipped. */
+function staticImports(file: string): string[] {
+  const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, false);
+  const specifiers: string[] = [];
+  for (const statement of source.statements) {
+    if (ts.isImportDeclaration(statement)) {
+      if (statement.importClause?.isTypeOnly === true) continue;
+      if (ts.isStringLiteral(statement.moduleSpecifier)) specifiers.push(statement.moduleSpecifier.text);
+    } else if (ts.isExportDeclaration(statement)) {
+      if (statement.isTypeOnly) continue;
+      if (statement.moduleSpecifier !== undefined && ts.isStringLiteral(statement.moduleSpecifier)) {
+        specifiers.push(statement.moduleSpecifier.text);
+      }
+    } else if (ts.isImportEqualsDeclaration(statement)) {
+      if (statement.isTypeOnly) continue;
+      const reference = statement.moduleReference;
+      if (ts.isExternalModuleReference(reference) && ts.isStringLiteral(reference.expression)) {
+        specifiers.push(reference.expression.text);
+      }
+    }
+  }
+  return specifiers;
 }
