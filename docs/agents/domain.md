@@ -49,3 +49,12 @@ If the concept you need isn't in the glossary yet, that's a signal: either you'r
 If your output contradicts an existing ADR, surface it explicitly rather than silently overriding:
 
 > _Contradicts ADR-0007 (event-sourced orders), but worth reopening because…_
+
+### Revising an ADR
+
+An ADR's decision can state *what* is done, *why*, and *how*. When the ticket conflicts with one, which part it conflicts with decides what you do:
+
+- **The *how* can't meet the ticket.** The mechanism the ADR prescribes doesn't work, but what it is for and why still hold. Add a `Revised in #N:` note under that decision, where `#N` is your ticket, saying what you do instead and why the old way can't work. Then carry on. ADR 16's "Revised in #10" note is the example: `Events.on()` emits after the reducers run, so events are tapped by wrapping `dispatch` instead.
+- **The ticket conflicts with the *what* or the *why*.** Stop as blocked and name the ADR and the conflict. Don't revise it yourself.
+
+A revision note is the only edit you make to an existing ADR. Don't rewrite or delete its earlier text.

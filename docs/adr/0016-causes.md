@@ -10,6 +10,7 @@ Status: accepted (2026-12-12)
   - `ambiguous`: several are running; the candidates are listed.
   - `unknown`: no candidate.
 - Promises and `rxMethod` calls are tracked until they finish.
+  - Revised in #61: how `rxMethod` calls are tracked, and where that falls short, is recorded in ADR 28.
 - When the NgRx events plugin is used, every event is logged as its own entry. Changes made by `withReducer` take the event as an `exact` cause.
   - Revised in #10: events are tapped by wrapping `dispatch` on the app's global `Dispatcher`, not with `inject(Events).on()`. `Events` emits only after the reducers have run, so the event would be logged after its changes and could not be on the cause stack while they happen. The wrapper logs the event first and keeps it on the cause stack while its reducers run, so a method that dispatches an event gives a chain such as `checkout > [Order] placed`.
 - Every change captures a stack trace. The daemon maps it back to source files only on request, using the dev server's source maps.
