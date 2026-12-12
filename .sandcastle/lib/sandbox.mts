@@ -27,6 +27,8 @@ export function sandboxProvider() {
     npm_config_store_dir: store,
     COREPACK_HOME: corepack,
     COREPACK_ENABLE_DOWNLOAD_PROMPT: "0",
+    // Check and test output is read by agents and pasted into PRs: no ANSI codes.
+    NO_COLOR: "1",
   };
 
   const playwright = join(homedir(), ".cache", "ms-playwright");

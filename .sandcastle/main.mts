@@ -3,16 +3,18 @@
 //   node .sandcastle/main.mts [--cap 3] [--only 2,5]
 //
 // Picks workable tickets, runs one Claude Code session per ticket in a bwrap
-// sandbox (implement -> retro -> PR text -> fixes), does every GitHub write on
-// the host, and squash-merges PRs whose CI is green.
+// sandbox (implement or resume -> retro -> PR text -> fixes), does every GitHub
+// write on the host, and squash-merges PRs whose CI is green. Agent branches are
+// updated by merging origin/main, never by rebasing, and pushed without force.
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { createSandbox, type Sandbox } from "@ai-hero/sandcastle";
 import { z } from "zod";
 import { isPaused, lastTag, prompt, structuredTurn, turn, type Session } from "./lib/agent.mts";
 import * as gh from "./lib/github.mts";
+import { BLOCKED_COMMENT, containsMain, HANDOFF_COMMENT, prepareRerun, updateFromMain } from "./lib/rerun.mts";
 import { hooks, sandboxProvider } from "./lib/sandbox.mts";
 import { log, sh, sleep } from "./lib/shell.mts";
 import * as state from "./lib/state.mts";
@@ -51,6 +53,8 @@ const summary = { merged: [] as number[], human: [] as number[], blocked: [] as 
 let mainRed = false;
 let mainRedIssue: number | undefined;
 let mergeQueue: Promise<unknown> = Promise.resolve();
+/** The orchestrator's GitHub login, set at start. */
+let login = "";
 
 // Finished tickets' sandboxes, waiting to be closed. Sandcastle fixes a sandbox's
 // bwrap mounts when it creates it, and they include every other worktree's admin
@@ -94,10 +98,13 @@ async function writeContext(sandbox: Sandbox, n: number): Promise<void> {
     join(dir, "blockers.md"),
     blockers.length ? blockers.map(doc).join("\n---\n\n") : "No blockers.\n",
   );
+  // A reused worktree may hold one from an earlier run; only a resume writes it.
+  rmSync(join(dir, "rerun.md"), { force: true });
 }
 
 async function pushBranch(branch: string): Promise<void> {
-  await git("push", "--force-with-lease", "-u", "origin", branch);
+  // Never forced: branches only ever gain commits, and PRs are squash-merged.
+  await git("push", "-u", "origin", branch);
 }
 
 async function commitsAhead(branch: string): Promise<number> {
@@ -169,7 +176,7 @@ async function runTicket(n: number): Promise<void> {
     else await createRetroIssue("trouble after the PR", heading);
   };
 
-  const fixTurn = async (kind: "ci" | "rebase", promptText: string) => {
+  const fixTurn = async (kind: "ci" | "merge", promptText: string) => {
     if (st().attempts >= MAX_ATTEMPTS) throw new Handoff(`still failing after ${MAX_ATTEMPTS} fix attempts (last: ${kind})`);
     state.update(n, { attempts: st().attempts + 1 });
     await git("fetch", "origin", "main");
@@ -179,15 +186,43 @@ async function runTicket(n: number): Promise<void> {
       state.update(n, { blockedQuestion: blocked });
       throw new Handoff(`blocked during ${kind} fix: ${blocked}`);
     }
-    state.update(n, { fixLog: [...st().fixLog, `${kind === "ci" ? "CI fix" : "rebase"} (attempt ${st().attempts})`] });
+    state.update(n, { fixLog: [...st().fixLog, `${kind === "ci" ? "CI fix" : "merge of main"} (attempt ${st().attempts})`] });
     await pushBranch(branch);
+  };
+
+  /**
+   * Right before the PR turn: merge origin/main into the branch. On a conflict the
+   * session merges it (not a fix attempt). Returns extra text for the PR prompt.
+   */
+  const updateBeforePr = async (): Promise<string> => {
+    const merge = await updateFromMain(sandbox);
+    log(scope, `merge of origin/main before the PR: ${merge.kind}`);
+    if (merge.kind === "conflict") {
+      const out = await turn(session, "merge", prompt("merge"));
+      const blocked = lastTag(out, "blocked");
+      if (blocked) {
+        state.update(n, { blockedQuestion: blocked });
+        throw new Handoff(`blocked while merging origin/main before the PR: ${blocked}`);
+      }
+    }
+    if (!(await containsMain(sandbox))) throw new Handoff("the branch still doesn't contain origin/main after merging it");
+    return merge.kind === "merged"
+      ? " The orchestrator has just merged the current `origin/main` into the branch, which brought in new commits, and reinstalled dependencies. Before writing the PR text, run `pnpm check` again, and fix and commit anything it finds."
+      : "";
   };
 
   try {
     await writeContext(sandbox, n);
 
     if (st().phase === "implement") {
-      const out = await turn(session, "implement", prompt("implement", { NUMBER: n, TITLE: (await gh.getIssue(n)).title, BRANCH: branch }));
+      const args = { NUMBER: n, TITLE: (await gh.getIssue(n)).title, BRANCH: branch, RULES: prompt("rules", { BRANCH: branch }) };
+      // The branch has work from an earlier attempt: update it and resume, don't start over.
+      const resuming = (await commitsAhead(branch)) > 0;
+      if (resuming) {
+        const merge = await prepareRerun(sandbox, n, login, session.sessionId !== undefined);
+        log(scope, `resuming a branch with commits; merge of origin/main: ${merge.kind}`);
+      }
+      const out = await turn(session, resuming ? "resume" : "implement", prompt(resuming ? "resume" : "implement", args));
       const blocked = lastTag(out, "blocked");
       if (blocked) state.update(n, { blockedQuestion: blocked });
       state.update(n, { phase: "retro" });
@@ -202,10 +237,12 @@ async function runTicket(n: number): Promise<void> {
 
     if (st().phase === "pr") {
       if ((await commitsAhead(branch)) === 0) throw new Handoff("the session finished without any commits");
-      const existing = await gh.findOpenPr(branch);
-      let pr = existing;
-      if (!pr) {
-        const text = await structuredTurn(session, "pr", prompt("pr", { BRANCH: branch, NUMBER: n }), "pr", PrSchema);
+      const update = await updateBeforePr();
+      let pr = await gh.findOpenPr(branch);
+      if (pr) {
+        await pushBranch(branch); // a resumed run's commits go to the PR it already has
+      } else {
+        const text = await structuredTurn(session, "pr", prompt("pr", { BRANCH: branch, NUMBER: n, UPDATE: update }), "pr", PrSchema);
         await pushBranch(branch);
         const footer = `\n\nCloses #${n}${st().retroIssue ? `\nRetro: #${st().retroIssue}` : ""}`;
         pr = await gh.openPr(branch, text.title, text.body + footer);
@@ -226,7 +263,7 @@ async function runTicket(n: number): Promise<void> {
         return;
       }
       if (status.mergeable === "CONFLICTING") {
-        await fixTurn("rebase", prompt("rebase"));
+        await fixTurn("merge", prompt("merge"));
         continue;
       }
       const verdict = gh.checksVerdict(status.statusCheckRollup);
@@ -254,7 +291,7 @@ async function runTicket(n: number): Promise<void> {
     await followUp("merged");
   } catch (error) {
     if (error instanceof Blocked) {
-      await gh.comment(n, `The agent stopped because it's blocked:\n\n> ${error.message}\n\nAnswer here, then put \`${gh.LABEL.ready}\` back.${st().retroIssue ? ` Retro: #${st().retroIssue}` : ""}`);
+      await gh.comment(n, `${BLOCKED_COMMENT}:\n\n> ${error.message}\n\nAnswer here, then put \`${gh.LABEL.ready}\` back.${st().retroIssue ? ` Retro: #${st().retroIssue}` : ""}`);
       await gh.relabel(n, gh.LABEL.ready, gh.LABEL.info);
       await gh.unassign(n);
       state.update(n, { phase: "done", outcome: "blocked" });
@@ -271,7 +308,7 @@ async function runTicket(n: number): Promise<void> {
       log(scope, `retro after failure also failed: ${String(retroError)}`);
     }
     const prLine = st().pr ? `\n\nPR: #${st().pr} (left open)` : "";
-    await gh.comment(n, `The agent flow is handing this ticket to a human: ${reason}${prLine}${st().retroIssue ? `\nRetro: #${st().retroIssue}` : ""}`);
+    await gh.comment(n, `${HANDOFF_COMMENT}: ${reason}${prLine}${st().retroIssue ? `\nRetro: #${st().retroIssue}` : ""}`);
     await gh.relabel(n, gh.LABEL.ready, gh.LABEL.human);
     await gh.unassign(n);
     state.update(n, { phase: "done", outcome: "human" });
@@ -311,7 +348,7 @@ async function checkMain(): Promise<void> {
   }
 }
 
-async function recover(login: string): Promise<void> {
+async function recover(): Promise<void> {
   const claimed = await gh.claimedTickets(login);
   for (const n of claimed) {
     const st = state.get(n);
@@ -319,16 +356,17 @@ async function recover(login: string): Promise<void> {
       log(`#${n}`, `resuming from phase ${st.phase}`);
       launch(n);
     } else {
-      log(`#${n}`, "claimed but no local state; unassigning so it starts over");
+      // When claimed again, it resumes from whatever its branch already holds.
+      log(`#${n}`, "claimed but no local state; unassigning so it is claimed again");
       await gh.unassign(n);
     }
   }
 }
 
 async function main(): Promise<void> {
-  const login = await gh.me();
+  login = await gh.me();
   log("start", `cap ${CAP}${ONLY ? `, only ${[...ONLY].join(",")}` : ""}`);
-  await recover(login);
+  await recover();
 
   for (;;) {
     await checkMain();

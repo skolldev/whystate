@@ -83,6 +83,17 @@ export async function getBlockers(n: number): Promise<IssueRef[]> {
   return (await ghApiMaybe<IssueRef[]>(`repos/{owner}/{repo}/issues/${n}/dependencies/blocked_by`)) ?? [];
 }
 
+export interface IssueComment {
+  author: { login: string };
+  body: string;
+  createdAt: string;
+}
+
+/** A ticket's comments, oldest first. */
+export async function comments(n: number): Promise<IssueComment[]> {
+  return (await ghJson<{ comments: IssueComment[] }>(["issue", "view", String(n), "--json", "comments"])).comments;
+}
+
 export async function claim(n: number): Promise<void> {
   await gh(["issue", "edit", String(n), "--add-assignee", "@me"]);
 }

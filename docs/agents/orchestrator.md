@@ -9,7 +9,7 @@ Status: built, not yet run. The first run is at the end.
 | Piece | Where | What it does |
 | --- | --- | --- |
 | Orchestrator | `.sandcastle/main.mts` and `.sandcastle/lib/`, run on the WSL host | Picks tickets, runs executors, writes to GitHub, merges |
-| Prompts | `.sandcastle/prompts/*.md` | The text of each turn, including the rules for working unattended |
+| Prompts | `.sandcastle/prompts/*.md` | The text of each turn. `rules.md` holds the rules for working unattended, shared by `implement.md` and `resume.md` |
 | Executor | Claude Code in a `bwrap()` sandbox, one per ticket | Implements, writes the retro and writes the PR text |
 | Skills | `.claude/skills/`, copied from `mattpocock-skills@1.3.1` (see `VENDORED.md`) | `implement`, `retro`, `tdd`, `code-review`, `writing-for-agents`, `pr`, `codebase-design` |
 | State | GitHub, plus `.sandcastle/` (gitignored) | GitHub holds assignees, PRs and labels. `.sandcastle/` holds session ids and logs |
@@ -23,7 +23,7 @@ Run `scripts/setup-wsl-host.sh` inside WSL. It does all of the following and end
 - Tools: `bubblewrap` (apt), Node 24 (NodeSource apt, so it sits in `/usr/bin` where the sandbox sees it), pnpm (corepack), Claude Code (native installer) and `gh`, logged in. The orchestrator needs `gh`. The sandbox does not.
 - `/etc/wsl.conf` has `[interop] appendWindowsPath=false`. `pnpm sandcastle:check` tries to start a Windows `.exe` from inside the sandbox. If that works, run the agents in their own WSL distro with interop off.
 - `.sandcastle/.env` holds `CLAUDE_CODE_OAUTH_TOKEN`, made with `claude setup-token`, and no `GH_TOKEN`.
-- The sandbox mounts the host pnpm store and corepack cache read-write and `~/.cache/ms-playwright` read-only. `onSandboxReady` runs `pnpm install --frozen-lockfile`.
+- The sandbox mounts the host pnpm store and corepack cache read-write and `~/.cache/ms-playwright` read-only. `onSandboxReady` runs `pnpm install --frozen-lockfile`. The sandbox sets `NO_COLOR=1`, so check and test output carries no ANSI codes.
 
 ## The loop
 
@@ -34,25 +34,32 @@ The orchestrator does not check whether two tickets edit the same code. Triage a
 
 **Per ticket**, on branch `agent/issue-<n>`, in one Claude Code session:
 
-1. **Context.** Write `issue.md`, `spec.md` (the parent) and `blockers.md` into `.sandcastle/context/` in the worktree.
-2. **Implement.** Prompt: `/implement`, followed by the rules for working unattended (below). Commits get a `Co-Authored-By: Claude` trailer.
+1. **Context.** Write `issue.md`, `spec.md` (the parent) and `blockers.md` into `.sandcastle/context/` in the worktree. A new branch starts from `origin/main`; an existing `agent/issue-<n>` branch is reused with its commits.
+2. **Implement, or resume.** On a branch with no commits ahead of `origin/main`, the prompt is `/implement`, followed by the rules for working unattended (below). Commits get a `Co-Authored-By: Claude` trailer.
+   A branch that is already ahead has work from an earlier attempt, so it is resumed, never reset:
+   - **Update.** On the host, the orchestrator fetches and runs `git merge origin/main` on the branch. If the merge is clean, it runs `pnpm install --frozen-lockfile` in the worktree. If it conflicts, it runs `git merge --abort` and records the conflicting files.
+   - **`rerun.md`.** It writes `.sandcastle/context/rerun.md` with four parts: why the ticket is running again (the orchestrator restarted, or the ticket was handed off or blocked and then re-queued, with the ticket's comments since the handoff); the commits already on the branch (`git log origin/main..<branch>`, with bodies); the merge result (clean, or the conflicting files); and any open PR, with a failing CI excerpt.
+   - **Resume prompt** (`resume.md`), instead of `/implement`: read `rerun.md`, merge `origin/main` yourself if it lists conflicts, finish only what is still open, then run `pnpm check` and `code-review` against the current `origin/main`. It always reviews again, even if the branch looks done. The resume turn doesn't count as a fix attempt.
 3. **Retro.** Continue the session with `/retro`. It outputs `<retro>` JSON, which the orchestrator files as an issue labelled `needs-triage` and `retro`, linking the ticket and any PR or blocked question. This step runs on every outcome, failures included. A finished run may instead output `<retro>{"findings": false}</retro>`. Then nothing is filed, and the run summary lists the ticket under "No-finding retros". A blocked or failed run always files a retro.
-4. **PR text.** Continue the session. Using the `pr` skill, it outputs `<pr>{title, body}</pr>`. The orchestrator pushes the branch and opens the PR with `Closes #<n>`, the retro issue link and the `agent` label.
-5. **Fixes.** If a PR is failing CI, behind `main` or conflicting, continue the session with the failing log or a request to rebase. It pushes with `--force-with-lease`. CI fixes and rebases share a limit of 2 attempts.
+4. **PR text.** First, the orchestrator updates the branch from `origin/main` again, the same way. If the merge conflicts, the session merges it in a `merge.md` turn, which isn't a fix attempt; if the branch still doesn't contain `origin/main` after that, the ticket goes to a human. If the merge brought in new commits, the session runs `pnpm check` again before the PR text. Then, using the `pr` skill, it outputs `<pr>{title, body}</pr>`, with an `## Assumptions` section built from the `Assumptions:` sections in `git log origin/main..HEAD`. The orchestrator pushes the branch and opens the PR with `Closes #<n>`, the retro issue link and the `agent` label. If the branch already has an open PR, from an earlier attempt, it only pushes to it.
+5. **Fixes.** If a PR is failing CI or conflicting, continue the session with the failing log or a request to merge `origin/main` (`merge.md`). CI fixes and merges share a limit of 2 attempts.
 6. **Merge.** Squash-merge when the `ci` check is green and the PR is mergeable. One merge at a time, oldest first. A PR with no checks is never merged.
 7. **Retro follow-up.** If step 5 ran, one more turn in the session posts what went wrong after the PR as a comment on the retro issue. If the retro had no findings, the follow-up is filed as a retro issue of its own.
 
-**Rules for working unattended (in the implement prompt):** no person will answer. When something is unclear, make the most reasonable call consistent with the ADRs and `GLOSSARY.md`, and list the assumptions for the PR body. When truly blocked, for example the ticket contradicts an ADR or information is missing, output `<blocked>{question}</blocked>` and stop. `code-review` uses `.sandcastle/context/issue.md` as the spec and `origin/main` as the fixed point.
+**Merge, never rebase.** No orchestrator path rebases or force-pushes an agent branch. Branches take in `main` by merge commits and are pushed without force; every PR is squash-merged, so `main`'s history doesn't see the merges.
+
+**Rules for working unattended (`rules.md`, in the implement and resume prompts):** no person will answer. When something is unclear, make the most reasonable call consistent with the ADRs and `GLOSSARY.md`, and record it in an `Assumptions:` section in the body of the commit that acts on it. Assumptions live in git, not in the session's memory, so a later session on the branch and the PR turn can read them. `code-review`'s Spec brief reports open choices in the diff with no matching `Assumptions:` line. When truly blocked, for example the ticket contradicts an ADR or information is missing, output `<blocked>{question}</blocked>` and stop. `code-review` uses `.sandcastle/context/issue.md` as the spec and `origin/main` as the fixed point.
 
 ## When things go wrong
 
 | Event | What the orchestrator does |
 | --- | --- |
-| `<blocked>` | Comments the question on the ticket, swaps `ready-for-agent` for `needs-info`, unassigns it, opens no PR |
-| 2 failed attempts, or a turn over 60 min or idle 15 min | Swaps `ready-for-agent` for `ready-for-human`, comments with the PR link, unassigns it, leaves the PR open |
+| `<blocked>` | Comments the question on the ticket, swaps `ready-for-agent` for `needs-info`, unassigns it, opens no PR, keeps the branch |
+| 2 failed attempts, or a turn over 60 min or idle 15 min | Swaps `ready-for-agent` for `ready-for-human`, comments with the PR link, unassigns it, leaves the PR and the branch open |
+| Blocked or handed-off ticket put back to `ready-for-agent` | Claims it as new, but its branch still has the earlier commits: it resumes them (step 2), with the ticket's comments since the handoff in `rerun.md`. An open PR from the earlier run gets the new commits |
 | Claude usage limit | Starts nothing new until the limit resets, then continues the interrupted sessions. Not counted as an attempt |
 | `main` CI red after a merge | Starts no new tickets, lets in-flight tickets finish, files a `needs-triage` issue linking the latest merged PRs |
-| Orchestrator restart | Claimed ticket with a PR: watches it again. Without a PR: continues the session if its id is known, otherwise unassigns the ticket and starts over |
+| Orchestrator restart | Claimed ticket with a PR: watches it again. Without a PR: continues the session if its id is known. Otherwise it unassigns the ticket; when claimed again, a new session resumes the commits already on its branch (step 2) instead of starting over |
 
 ## GitHub setup
 

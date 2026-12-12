@@ -9,7 +9,7 @@ export type Phase = "implement" | "retro" | "pr" | "monitor" | "done";
 export interface TicketState {
   phase: Phase;
   sessionId?: string;
-  /** CI-fix and rebase turns used so far (limit 2). */
+  /** CI-fix and merge turns used so far (limit 2). A resume turn isn't one. */
   attempts: number;
   /** One line per fix turn, for the retro follow-up. */
   fixLog: string[];

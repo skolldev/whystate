@@ -69,7 +69,7 @@ Issue both sub-agent calls together, in the foreground, and aggregate the report
 
 - The diff command and commit list.
 - The path or fetched contents of the spec.
-- The brief: "Report: (a) requirements the spec asked for that are missing or partial; (b) behaviour in the diff that wasn't asked for (scope creep); (c) requirements that look implemented but where the implementation looks wrong; (d) edge-case inputs the implementation mishandles. For each changed module, name the inputs that break it (empty, `-0`/`NaN`, prototype keys, cycles, throwing getters, malformed options) and quote the line. (e) new or changed MCP tool behaviour that isn't stated in that tool's description or its inputs' descriptions, which are the tools' only contract. Quote the spec line for each finding under (a) to (c). Under 400 words."
+- The brief: "Report: (a) requirements the spec asked for that are missing or partial; (b) behaviour in the diff that wasn't asked for (scope creep); (c) requirements that look implemented but where the implementation looks wrong; (d) edge-case inputs the implementation mishandles. For each changed module, name the inputs that break it (empty, `-0`/`NaN`, prototype keys, cycles, throwing getters, malformed options) and quote the line. (e) new or changed MCP tool behaviour that isn't stated in that tool's description or its inputs' descriptions, which are the tools' only contract. (f) every choice the diff makes that the spec doesn't pin down and that has no matching line in an `Assumptions:` section of a commit body in `git log <fixed-point>..HEAD`. Quote the spec line for each finding under (a) to (c). Under 400 words."
 
 If the spec is missing, skip the Spec sub-agent and note this in the final report.
 
