@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { TAGGED_VALUES_GUIDE } from '@whystate/protocol';
 import { DaemonClient, errorMessage } from './daemon-api.ts';
 
 /**
@@ -55,9 +56,7 @@ export async function serveMcp(port: number): Promise<void> {
     {
       description:
         'Returns the state of a store instance, or the value at a path within it (`items[0].price` or `items.0.price`): the current state, or with `at` the state as of a change in the log. ' +
-        'Values JSON cannot hold are tagged: `{ $type: "Date", value }`, `{ $type: "Map", entries: [[key, value]] }`, `{ $type: "Set", values }`, ' +
-        '`{ $type: "Number", value: "NaN" }`, `{ $type: "BigInt", value }`. Class instances carry `$class`. ' +
-        '`{ $type: "Function", name }`, `{ $type: "Circular", path }` (path of the value it repeats), `{ $type: "Excluded" }` (left out by the store) and `{ $type: "Unserializable", reason }` are markers.',
+        TAGGED_VALUES_GUIDE,
       inputSchema: {
         store: z
           .string()
@@ -107,7 +106,8 @@ export async function serveMcp(port: number): Promise<void> {
     'get_change',
     {
       description:
-        'Returns one log entry in full. For a change: its diff (each changed path with its value before and after), its cause and the stack trace captured when it happened. For a `created` or `destroyed` entry: its store instance, time and providing component.',
+        'Returns one log entry in full. For a change: its diff (each changed path with its value before and after), its cause and the stack trace captured when it happened. For a `created` or `destroyed` entry: its store instance, time and providing component. ' +
+        TAGGED_VALUES_GUIDE,
       inputSchema: {
         id: z.number().int().positive().describe('An entry id from list_changes.'),
         session,

@@ -56,11 +56,13 @@ Run `pnpm orchestrate`, with `--cap <n>` to change the 3-executor limit and `--o
 ## GitHub setup
 
 - Labels: `retro` and `agent`, alongside the triage labels in `triage-labels.md`.
-- No branch protection: GitHub doesn't offer it for private repos on the free plan. The orchestrator enforces the rules itself: it merges only PRs with at least one check, all green.
+- Branch protection on `main` requires the `ci` check to pass on an up-to-date branch, for admins too, and blocks force-pushes. The orchestrator also checks before merging: it merges only PRs with at least one check, all green.
 
 ## Local state
 
 `.sandcastle/state.json` holds each ticket's phase, session id, fix attempts, retro issue and PR, so a restart picks up where it stopped. `.sandcastle/logs/issue-<n>/` holds one log per turn. Both are gitignored. To look inside a session yourself, `claude --resume <session id>` from the ticket's worktree.
+
+A finished ticket's worktree stays in `.sandcastle/worktrees/` until no ticket is in flight. A sandbox's bwrap mounts are fixed when it is created and include every other worktree's `.git/worktrees/<name>` dir. Removing one while another sandbox is open makes that sandbox's next turn fail with `bwrap: Can't find source path`.
 
 ## First run
 
