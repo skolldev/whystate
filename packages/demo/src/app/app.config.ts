@@ -9,7 +9,7 @@ import { Shop } from './shop';
  * address, such as `?daemon=ws://127.0.0.1:5000/app`. The smoke test uses it
  * to reach a daemon on a random port.
  */
-const daemon = new URLSearchParams(location.search).get('daemon') ?? undefined;
+const daemon = new URLSearchParams(location.search).get('daemon') || undefined;
 
 export const appConfig: ApplicationConfig = {
   providers: [

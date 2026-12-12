@@ -43,13 +43,13 @@ export function withWhyState<Input extends SignalStoreFeatureResult>(
   // inside the check rather than after an early return, so production bundles
   // drop it (see provideWhyState).
   return (store) => {
-    if (typeof ngDevMode === 'undefined' || ngDevMode) return record(store, name, options);
+    if (typeof ngDevMode === 'undefined' || ngDevMode) return recordStore(store, name, options);
     return store;
   };
 }
 
 /** What `withWhyState(name, options)` does to a store instance in dev mode. */
-function record<Input extends SignalStoreFeatureResult>(
+function recordStore<Input extends SignalStoreFeatureResult>(
   store: Parameters<SignalStoreFeature<Input, EmptyFeatureResult>>[0],
   name: string,
   options: WithWhyStateOptions,

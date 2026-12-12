@@ -37,12 +37,12 @@ test('an agent sees every change the demo app makes, with its cause and confiden
     { kind: 'change', store: 'catalog#1', paths: ['featured'], cause: { confidence: 'likely', chain: 'loadFeatured' } },
   ]);
 
-  const added = entries[6]!;
+  const added = entries.find((entry) => entry.kind === 'change' && entry['store'] === 'cart#1')!;
   expect(await agent.call('get_change', { id: added.id })).toMatchObject({
     route: shopRoute,
     cause: { calls: [{ event: '[Cart] itemAdded', payload: { name: 'apple', price: 3 } }] },
   });
-  const ambiguous = entries[12]!;
+  const ambiguous = entries.find((entry) => (entry['cause'] as { confidence?: string } | undefined)?.confidence === 'ambiguous')!;
   expect(await agent.call('get_change', { id: ambiguous.id })).toMatchObject({
     cause: {
       candidates: [

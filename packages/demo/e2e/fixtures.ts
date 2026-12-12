@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { test as base, expect } from '@playwright/test';
+import { APP_SOCKET_PATH, DAEMON_HOST } from '@whystate/protocol';
 
 const require = createRequire(import.meta.url);
 const demoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -49,7 +50,7 @@ export const test = base.extend<Fixtures>({
       stdio: ['ignore', 'pipe', 'inherit'],
     });
     try {
-      const port = await readPort(server, /Local:\s+http:\/\/localhost:(\d+)/);
+      const port = await readPort(server, /Local:\s+http:\/\/(?:localhost|127\.0\.0\.1|\[::1\]):(\d+)/);
       await use({ url: `http://localhost:${port}/` });
     } finally {
       await stop(server);
@@ -62,7 +63,7 @@ export const test = base.extend<Fixtures>({
     try {
       const port = await readPort(daemon, /listening on http:\/\/127\.0\.0\.1:(\d+)/);
       // What `provideWhyState({ url })` takes; the demo reads it from `?daemon=`.
-      await use({ port, url: `ws://127.0.0.1:${port}/app` });
+      await use({ port, url: `ws://${DAEMON_HOST}:${port}${APP_SOCKET_PATH}` });
     } finally {
       await stop(daemon);
     }

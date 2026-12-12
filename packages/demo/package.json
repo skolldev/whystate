@@ -9,7 +9,7 @@
     "start": "ng serve",
     "build": "ng build && node scripts/check-production-build.ts",
     "typecheck": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.e2e.json",
-    "test": "playwright test"
+    "test": "node --conditions=source node_modules/@playwright/test/cli.js test"
   },
   "dependencies": {
     "@angular/common": "~22.3.3",
@@ -29,6 +29,7 @@
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@playwright/test": "1.66.0",
     "@types/node": "^24.19.5",
+    "@whystate/protocol": "workspace:*",
     "typescript": "~6.0.3",
     "whystate": "workspace:*"
   }
