@@ -183,6 +183,23 @@ async function runTicket(n: number): Promise<void> {
     await pushBranch(branch);
   };
 
+  // A branch that is only behind main (no conflicts) is rebased on the host, with no
+  // agent turn, so it doesn't use up a fix attempt. CI then reruns on the new head.
+  // Returns false if the rebase hit conflicts after all; the caller falls back to a
+  // rebase turn.
+  const catchUp = async (): Promise<boolean> => {
+    await git("fetch", "origin", "main");
+    const wt = (...args: string[]) => sh("git", args, { cwd: sandbox.worktreePath, allowFailure: true });
+    const rebase = await wt("rebase", "origin/main");
+    if (rebase.code !== 0) {
+      await wt("rebase", "--abort");
+      return false;
+    }
+    await pushBranch(branch);
+    log(scope, `PR #${st().pr} was behind main; rebased and pushed`);
+    return true;
+  };
+
   try {
     await writeContext(sandbox, n);
 
@@ -229,6 +246,10 @@ async function runTicket(n: number): Promise<void> {
         await fixTurn("rebase", prompt("rebase"));
         continue;
       }
+      if (status.mergeStateStatus === "BEHIND") {
+        if (!(await catchUp())) await fixTurn("rebase", prompt("rebase"));
+        continue;
+      }
       const verdict = gh.checksVerdict(status.statusCheckRollup);
       if (verdict === "pending" || status.mergeable === "UNKNOWN") continue;
       if (verdict === "none") {
@@ -242,7 +263,9 @@ async function runTicket(n: number): Promise<void> {
       if (mainRed) continue; // green, but main is broken: hold
       await serialMerge(async () => {
         const fresh = await gh.prStatus(pr);
-        if (fresh.headRefOid !== status.headRefOid || fresh.state !== "OPEN") return;
+        // Another PR may have merged while this one waited in the queue: if this one
+        // is now behind, the next poll catches it up instead.
+        if (fresh.headRefOid !== status.headRefOid || fresh.state !== "OPEN" || fresh.mergeStateStatus === "BEHIND") return;
         await gh.squashMerge(pr);
         log(scope, `merged PR #${pr}`);
       });

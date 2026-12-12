@@ -133,13 +133,15 @@ export interface Check {
 export interface PrStatus {
   state: "OPEN" | "CLOSED" | "MERGED";
   mergeable: "MERGEABLE" | "CONFLICTING" | "UNKNOWN";
+  /** BEHIND: main has moved, and branch protection only merges up-to-date branches. */
+  mergeStateStatus: "BEHIND" | "BLOCKED" | "CLEAN" | "DIRTY" | "DRAFT" | "HAS_HOOKS" | "UNKNOWN" | "UNSTABLE";
   headRefOid: string;
   statusCheckRollup: Check[];
 }
 
 export async function prStatus(pr: number): Promise<PrStatus> {
   return ghJson<PrStatus>([
-    "pr", "view", String(pr), "--json", "state,mergeable,headRefOid,statusCheckRollup",
+    "pr", "view", String(pr), "--json", "state,mergeable,mergeStateStatus,headRefOid,statusCheckRollup",
   ]);
 }
 
