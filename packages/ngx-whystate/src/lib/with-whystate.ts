@@ -54,6 +54,7 @@ export function withWhyState(name: string, options: WithWhyStateOptions = {}) {
             patch,
             ...(changes % connection.snapshotEvery === 0 ? { state: next } : {}),
             stack: captureStack(),
+            ...(connection.route === undefined ? {} : { route: connection.route }),
             time: Date.now(),
           });
         });

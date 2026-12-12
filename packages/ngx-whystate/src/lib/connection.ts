@@ -49,6 +49,7 @@ export class WhyStateConnection {
   #socket: WebSocket | undefined;
   #retryDelay = 500;
   #retryTimer: ReturnType<typeof setTimeout> | undefined;
+  #route: string | undefined;
   #warned = false;
   #destroyed = false;
 
@@ -66,6 +67,17 @@ export class WhyStateConnection {
     const instance = (this.#instances.get(name) ?? 0) + 1;
     this.#instances.set(name, instance);
     return instance;
+  }
+
+  /** The URL of the app's current route, after redirects. Undefined without the router or before its first navigation. */
+  get route(): string | undefined {
+    return this.#route;
+  }
+
+  /** The router moved to `url`: records the navigation, and the route of every change from now on. */
+  navigated(url: string): void {
+    this.#route = url;
+    this.send({ type: 'navigation', url, time: Date.now() });
   }
 
   send(message: StoreMessage): void {

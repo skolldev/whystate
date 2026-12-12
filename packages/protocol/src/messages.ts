@@ -4,7 +4,7 @@ import type { JsonPatch, JsonValue } from './json-patch.ts';
  * Bumped on every breaking change to the messages below. The app sends it in
  * its `hello`; the daemon refuses apps that speak a different version.
  */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 /** The daemon only listens on loopback. */
 export const DAEMON_HOST = '127.0.0.1';
@@ -61,13 +61,26 @@ export interface ChangeMessage {
   state?: JsonValue;
   /** `new Error().stack` taken when the change happened. */
   stack: string;
+  /** The app's route when the change happened (see `NavigationMessage`). Absent without the router or before its first navigation. */
+  route?: string;
+  time: number;
+}
+
+/**
+ * The router moved to a new route: `url` is the URL after redirects, such as
+ * `/checkout?step=2`. Sent once the router has resolved the route and is about
+ * to activate it, so changes made while the new page starts up belong to it.
+ */
+export interface NavigationMessage {
+  type: 'navigation';
+  url: string;
   time: number;
 }
 
 /** How many changes of a store instance go by between full snapshots, unless the app overrides it. */
 export const DEFAULT_SNAPSHOT_EVERY = 50;
 
-export type AppMessage = HelloMessage | StoreCreatedMessage | StoreDestroyedMessage | ChangeMessage;
+export type AppMessage = HelloMessage | StoreCreatedMessage | StoreDestroyedMessage | ChangeMessage | NavigationMessage;
 
 /** Builds the id of a store instance: `cart#2`. */
 export function storeId(name: string, instance: number): string {

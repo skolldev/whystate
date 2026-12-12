@@ -5,7 +5,7 @@ A dev tool for Angular NgRx SignalStore. It records every state change together 
 - **MCP server**: agents can look at state and investigate changes ("when and why did `cart.total` become NaN?").
 - **Sidecar**: a separate browser tab that shows every state and every change, and replays history, animated, without touching the app.
 
-Status: first slice in progress. An agent can see connected sessions, stores and their current state.
+Status: first slice in progress. An agent can see connected sessions, stores, their state now and as of any change, the history of changes, and the route each change happened on.
 
 ## Use
 
@@ -23,11 +23,11 @@ Status: first slice in progress. An agent can see connected sessions, stores and
    };
    ```
 
-   Both do nothing outside dev mode.
+   Both do nothing outside dev mode. If the app uses the router (`provideRouter()`), navigations are recorded too, and each change carries the route it happened on.
 2. Add `npx whystate mcp` to your agent's MCP config. It starts the daemon in the background if none is running.
    Or run `npx whystate` to start just the daemon. Both take `--port` (default 4747).
 
-MCP tools so far: `list_sessions`, `list_stores`, `get_state(store, path?)`. All are read-only.
+MCP tools so far: `list_sessions`, `list_stores`, `get_state(store, path?, at?)`, `list_changes(store?, path?, since?, limit?)` (the event log: changes, store creation and destruction, navigations) and `get_change(id)`. All are read-only.
 
 ## Develop
 
