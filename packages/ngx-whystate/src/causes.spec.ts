@@ -77,6 +77,31 @@ const LegacyStore = signalStore(
   dropWrappers(withWhyState('legacy')),
 );
 
+// What a release of @ngrx/signals that puts members on the store instance
+// without assigning them (Object.defineProperty, a spread) would do: the
+// wrappers reach the instance, but withWhyState()'s probe never sees it.
+function hideFromProbe<Input extends SignalStoreFeatureResult>(
+  feature: SignalStoreFeature<Input, EmptyFeatureResult>,
+): SignalStoreFeature<Input, EmptyFeatureResult> {
+  return (store) => {
+    const result = feature(store);
+    // Drops withWhyState()'s probe, a symbol-keyed prop: to the probe, the same as never being assigned to the instance.
+    const props = Object.fromEntries(Object.entries(result.props)) as typeof result.props;
+    return { ...result, props };
+  };
+}
+
+const UnprobedStore = signalStore(
+  { providedIn: 'root' },
+  withState({ count: 0 }),
+  withMethods((store) => ({
+    increment(): void {
+      patchState(store, (state) => ({ count: state.count + 1 }));
+    },
+  })),
+  hideFromProbe(withWhyState('unprobed')),
+);
+
 describe('causes', () => {
   const seam = useSeamOne();
 
@@ -202,5 +227,20 @@ describe('causes', () => {
       expect.stringMatching(/can't wrap the methods of legacy stores on this version of @ngrx\/signals.*unknown.*\^22\.0\.0/),
     ]);
     expect(messages.filter((message) => message.includes('move withWhyState()'))).toEqual([]);
+  });
+
+  it('gives no warning about wrapping methods when it cannot find the store instance to check, and still records the causes', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const unprobed = TestBed.inject(UnprobedStore);
+    unprobed.increment();
+
+    const [, incremented] = await seam.agent.entries([
+      { store: 'unprobed#1', kind: 'created' },
+      { store: 'unprobed#1', kind: 'change', cause: { chain: 'increment' } },
+    ]);
+    expect(await seam.agent.call('get_change', { id: incremented!.id })).toMatchObject({
+      cause: { confidence: 'exact', calls: [{ store: 'unprobed#1', method: 'increment' }] },
+    });
+    expect(warn.mock.calls.filter(([message]) => String(message).includes('@ngrx/signals'))).toEqual([]);
   });
 });
