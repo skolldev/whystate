@@ -6,6 +6,12 @@ import type { JsonPatch, JsonValue } from './json-patch.ts';
  */
 export const PROTOCOL_VERSION = 1;
 
+/** The daemon only listens on loopback. */
+export const DAEMON_HOST = '127.0.0.1';
+
+/** The daemon's default port, used by `npx whystate` and `provideWhyState()`. Not 4280, which Stellar uses (ADR 18). */
+export const DEFAULT_PORT = 4747;
+
 /** Path on the daemon that apps open their WebSocket to. */
 export const APP_SOCKET_PATH = '/app';
 

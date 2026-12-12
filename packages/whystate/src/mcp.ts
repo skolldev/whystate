@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import { DaemonClient } from './daemon-api.ts';
+import { DaemonClient, errorMessage } from './daemon-api.ts';
 
 /**
  * Serves MCP over stdio. Holds no data: every tool call is forwarded to the
@@ -19,7 +19,7 @@ export async function serveMcp(port: number): Promise<void> {
       if ('error' in response) return { isError: true, content: [{ type: 'text', text: response.error }] };
       return { content: [{ type: 'text', text: JSON.stringify(response.result, null, 2) }] };
     } catch (error) {
-      return { isError: true, content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }] };
+      return { isError: true, content: [{ type: 'text', text: errorMessage(error) }] };
     }
   };
 
@@ -68,6 +68,6 @@ export async function serveMcp(port: number): Promise<void> {
 
   // Start the daemon now rather than on the first tool call, so apps can connect to it.
   daemon.ensureRunning().catch((error: unknown) => {
-    console.error(`whystate: ${error instanceof Error ? error.message : String(error)}`);
+    console.error(`whystate: ${errorMessage(error)}`);
   });
 }

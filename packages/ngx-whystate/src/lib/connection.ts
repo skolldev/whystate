@@ -1,13 +1,20 @@
 import { DestroyRef, InjectionToken, inject } from '@angular/core';
-import { PROTOCOL_VERSION, type AppMessage, type HelloMessage } from '@whystate/protocol';
+import {
+  APP_SOCKET_PATH,
+  DAEMON_HOST,
+  DEFAULT_PORT,
+  PROTOCOL_VERSION,
+  type AppMessage,
+  type HelloMessage,
+} from '@whystate/protocol';
 
 export interface WhyStateOptions {
   /** The daemon's WebSocket address. Defaults to `ws://127.0.0.1:4747/app`, where `npx whystate` listens. */
   url?: string;
 }
 
-/** Must match the daemon's default port in the `whystate` CLI. */
-export const DEFAULT_URL = 'ws://127.0.0.1:4747/app';
+/** Where `npx whystate` listens by default. */
+export const DEFAULT_URL = `ws://${DAEMON_HOST}:${DEFAULT_PORT}${APP_SOCKET_PATH}`;
 
 export const WHYSTATE_OPTIONS = new InjectionToken<WhyStateOptions>('WHYSTATE_OPTIONS');
 

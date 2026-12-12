@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
+import { DAEMON_HOST, DEFAULT_PORT } from '@whystate/protocol';
 import { startDaemon } from './daemon.ts';
-import { DEFAULT_PORT, HOST } from './daemon-api.ts';
 import { serveMcp } from './mcp.ts';
 
 const usage = `Usage:
@@ -34,7 +34,7 @@ if (values.help) {
 async function runDaemon(port: number): Promise<void> {
   try {
     const daemon = await startDaemon(port);
-    console.log(`whystate daemon listening on http://${HOST}:${daemon.port}`);
+    console.log(`whystate daemon listening on http://${DAEMON_HOST}:${daemon.port}`);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'EADDRINUSE') {
       fail(`Port ${port} is already in use. A whystate daemon may already be running; pass --port to use another port.`);

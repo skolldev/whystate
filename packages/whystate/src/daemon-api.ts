@@ -1,14 +1,5 @@
 import { spawn } from 'node:child_process';
-import { PROTOCOL_VERSION } from '@whystate/protocol';
-
-/** The daemon only listens on loopback. */
-export const HOST = '127.0.0.1';
-
-/**
- * The daemon's default port. Not 4280, which Stellar uses (ADR 18). Must match
- * the default URL in `provideWhyState()`.
- */
-export const DEFAULT_PORT = 4747;
+import { DAEMON_HOST, PROTOCOL_VERSION } from '@whystate/protocol';
 
 /** `GET /health`: lets the MCP process tell a whystate daemon apart from anything else on the port. */
 export interface Health {
@@ -25,6 +16,10 @@ export interface QueryRequest {
 
 export type QueryResponse = { result: unknown } | { error: string };
 
+export function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 /** The MCP process's view of the daemon. It holds no data itself (ADR 21). */
 export class DaemonClient {
   readonly #base: string;
@@ -33,7 +28,7 @@ export class DaemonClient {
 
   constructor(port: number) {
     this.#port = port;
-    this.#base = `http://${HOST}:${port}`;
+    this.#base = `http://${DAEMON_HOST}:${port}`;
   }
 
   /** Runs a query, starting the daemon first if none is running. */

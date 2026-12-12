@@ -10,7 +10,6 @@ interface Session {
   lastActiveAt: number;
   /** Open sockets bound to this session. A reloading tab briefly has two. */
   sockets: number;
-  log: AppMessage[];
   stores: Map<string, StoreInstance>;
 }
 
@@ -24,8 +23,9 @@ interface StoreInstance {
 }
 
 /**
- * Everything the daemon knows: one event log per session (browser tab), kept
- * in memory across app reloads, plus the queries the MCP tools answer from it.
+ * Everything the daemon knows, per session (browser tab): its store instances
+ * and their current state, kept in memory across app reloads, plus the queries
+ * the MCP tools answer from it. The event log itself comes with `list_changes`.
  */
 export class Sessions {
   readonly #sessions = new Map<string, Session>();
@@ -46,7 +46,6 @@ export class Sessions {
   record(sessionId: string, message: AppMessage, now: number): void {
     const session = this.#sessions.get(sessionId);
     if (!session) throw new Error(`Unknown session ${sessionId}`);
-    session.log.push(message);
     session.lastActiveAt = now;
     switch (message.type) {
       case 'store-created':
@@ -101,15 +100,15 @@ export class Sessions {
 
   /** The current state of a store instance, or the value at `path` in it. */
   getState(sessionId: string | undefined, store: string, path: string | undefined): JsonValue {
-    const instance = this.#store(this.#session(sessionId), store);
-    if (path === undefined || path === '') return instance.state;
-    let value: JsonValue | undefined = instance.state;
+    const target = this.#store(this.#session(sessionId), store);
+    if (path === undefined || path === '') return target.state;
+    let value: JsonValue | undefined = target.state;
     for (const segment of parsePath(path)) {
       value =
         Array.isArray(value) ? value[Number(segment)]
         : value !== null && typeof value === 'object' && Object.hasOwn(value, segment) ? value[segment]
         : undefined;
-      if (value === undefined) throw new QueryError(`${instance.id} has no value at ${path}.`);
+      if (value === undefined) throw new QueryError(`${target.id} has no value at ${path}.`);
     }
     return value;
   }
@@ -153,7 +152,6 @@ export class Sessions {
       firstSeenAt: now,
       lastActiveAt: now,
       sockets: 0,
-      log: [],
       stores: new Map(),
     };
     this.#sessions.set(id, session);

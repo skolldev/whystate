@@ -1,9 +1,9 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { WebSocketServer, type WebSocket } from 'ws';
-import { APP_SOCKET_PATH, PROTOCOL_VERSION, type AppMessage } from '@whystate/protocol';
+import { WebSocketServer, type RawData, type WebSocket } from 'ws';
+import { APP_SOCKET_PATH, DAEMON_HOST, PROTOCOL_VERSION, type AppMessage } from '@whystate/protocol';
 import { QueryError, Sessions } from './sessions.ts';
-import { HOST, type Health, type QueryRequest, type QueryResponse } from './daemon-api.ts';
+import { errorMessage, type Health, type QueryRequest, type QueryResponse } from './daemon-api.ts';
 
 export interface RunningDaemon {
   port: number;
@@ -16,7 +16,7 @@ export async function startDaemon(port: number): Promise<RunningDaemon> {
   const sockets = new WebSocketServer({ noServer: true });
   const server = createServer((request, response) => {
     handleHttp(sessions, request, response).catch((error: unknown) => {
-      send(response, 500, { error: error instanceof Error ? error.message : String(error) });
+      send(response, 500, { error: errorMessage(error) });
     });
   });
 
@@ -30,7 +30,7 @@ export async function startDaemon(port: number): Promise<RunningDaemon> {
 
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
-    server.listen(port, HOST, () => resolve());
+    server.listen(port, DAEMON_HOST, () => resolve());
   });
 
   return {
@@ -46,13 +46,19 @@ export async function startDaemon(port: number): Promise<RunningDaemon> {
 function acceptApp(sessions: Sessions, ws: WebSocket): void {
   let sessionId: string | undefined;
 
+  // One bad message must never take the daemon down: drop it and keep going.
   ws.on('message', (data) => {
-    let message: AppMessage;
     try {
-      message = JSON.parse(String(data)) as AppMessage;
-    } catch {
-      ws.close(1003, 'Messages must be JSON');
-      return;
+      handle(data);
+    } catch (error) {
+      console.error(`whystate: dropped a message from session ${sessionId ?? '(none yet)'}: ${errorMessage(error)}`);
+    }
+  });
+
+  const handle = (data: RawData): void => {
+    const message = JSON.parse(String(data)) as AppMessage | null;
+    if (message === null || typeof message !== 'object' || typeof message.type !== 'string') {
+      throw new Error('Messages must be JSON objects with a type');
     }
     if (sessionId === undefined) {
       if (message.type !== 'hello') {
@@ -68,7 +74,7 @@ function acceptApp(sessions: Sessions, ws: WebSocket): void {
       return;
     }
     sessions.record(sessionId, message, Date.now());
-  });
+  };
 
   ws.on('close', () => {
     if (sessionId !== undefined) sessions.disconnect(sessionId);
