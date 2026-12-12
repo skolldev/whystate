@@ -1,0 +1,18 @@
+# Each NgRx release arrives as a PR that bumps the pinned @ngrx/signals dev
+# dependency, so CI runs the causes test against it before users install that
+# version under the ^22.0.0 peer range (ADR 27).
+version: 2
+updates:
+  - package-ecosystem: npm # also covers pnpm workspaces
+    directory: /packages/ngx-whystate
+    schedule:
+      interval: weekly
+    allow:
+      - dependency-name: '@ngrx/signals'
+    ignore:
+      # Each major is adopted on purpose (ADR 13).
+      - dependency-name: '@ngrx/signals'
+        update-types: ['version-update:semver-major']
+    # The exact dev pin stays exact, and the peer range ^22.0.0 is left alone
+    # because every 22.x release already satisfies it (ADR 13, ADR 27).
+    versioning-strategy: increase-if-necessary
