@@ -3,7 +3,19 @@ import { defineConfig } from 'eslint/config';
 import tseslint from 'typescript-eslint';
 
 export default defineConfig(
-  { ignores: ['**/dist/', '**/node_modules/', '**/.angular/', '.sandcastle/', '.claude/'] },
+  {
+    ignores: [
+      '**/dist/',
+      '**/node_modules/',
+      '**/.angular/',
+      '.claude/',
+      // The orchestrator's sources are linted; its gitignored runtime files are not.
+      '.sandcastle/worktrees/',
+      '.sandcastle/context/',
+      '.sandcastle/logs/',
+      '.sandcastle/patches/',
+    ],
+  },
   js.configs.recommended,
   tseslint.configs.recommended,
   {

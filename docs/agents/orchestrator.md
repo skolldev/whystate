@@ -72,6 +72,15 @@ The orchestrator does not check whether two tickets edit the same code. Triage a
 
 A finished ticket's worktree stays in `.sandcastle/worktrees/` until no ticket is in flight. A sandbox's bwrap mounts are fixed when it is created and include every other worktree's `.git/worktrees/<name>` dir. Removing one while another sandbox is open makes that sandbox's next turn fail with `bwrap: Can't find source path`.
 
+**How Sandcastle picks a ticket's branch** (`@ai-hero/sandcastle` 0.19.0). `createSandbox` is given `branch: agent/issue-<n>` and `baseBranch: origin/main`, and runs `git worktree add <path> <branch>`:
+
+- A local branch of that name is checked out as it is.
+- With no local branch, git creates one tracking `origin/<branch>`, but only if the host has already fetched that ref. Sandcastle doesn't fetch it.
+- If the branch exists nowhere, Sandcastle creates it from `baseBranch` (`HEAD` if unset).
+- A worktree it reuses (one already in `.sandcastle/worktrees/` on that branch) is fast-forwarded from `origin/<branch>`, unless it has uncommitted changes or has diverged; then it is used as it is.
+
+So a branch that exists only on `origin`, because an earlier run pushed it and its worktree and local branch were since removed, would start fresh from `origin/main` and couldn't be pushed without force. `restoreBranchFromOrigin` in `main.mts` fetches it and creates the local branch first, which is why it stays. Check this again when upgrading Sandcastle.
+
 ## First run
 
 1. In WSL: `bash scripts/setup-wsl-host.sh`. Fix any FAIL line from the sandbox check.

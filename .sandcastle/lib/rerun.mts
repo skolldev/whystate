@@ -21,7 +21,10 @@ export type MergeResult =
   /** The merge was aborted, or not tried; the branch is as it was. */
   | { kind: "conflict"; files: string[]; message: string };
 
-const gitIn = (sandbox: Sandbox, args: string[], allowFailure = false) =>
+/** What the git helpers use of a sandbox, so tests can pass a plain worktree. */
+export type BranchWorktree = Pick<Sandbox, "branch" | "worktreePath" | "exec">;
+
+const gitIn = (sandbox: BranchWorktree, args: string[], allowFailure = false) =>
   sh("git", args, { cwd: sandbox.worktreePath, allowFailure });
 
 /**
@@ -29,7 +32,7 @@ const gitIn = (sandbox: Sandbox, args: string[], allowFailure = false) =>
  * merge that brings in commits gets fresh dependencies; a failed one is aborted.
  * Never rebases.
  */
-export async function updateFromMain(sandbox: Sandbox): Promise<MergeResult> {
+export async function updateFromMain(sandbox: BranchWorktree): Promise<MergeResult> {
   await gitIn(sandbox, ["fetch", "origin", "main"]);
   // A session that stopped mid-turn can leave uncommitted work, which `merge --abort` could lose.
   const dirty = (await gitIn(sandbox, ["status", "--porcelain", "--untracked-files=no"])).stdout.trim();
@@ -53,7 +56,7 @@ export async function updateFromMain(sandbox: Sandbox): Promise<MergeResult> {
 }
 
 /** Whether HEAD contains the current origin/main. */
-export async function containsMain(sandbox: Sandbox): Promise<boolean> {
+export async function containsMain(sandbox: BranchWorktree): Promise<boolean> {
   return (await gitIn(sandbox, ["merge-base", "--is-ancestor", "origin/main", "HEAD"], true)).code === 0;
 }
 

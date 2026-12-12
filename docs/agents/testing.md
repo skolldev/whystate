@@ -32,6 +32,15 @@ One Playwright test, `packages/demo/e2e/smoke.spec.ts`, drives the demo app in a
 - **Take the page fixture last** in the test's arguments, so the page closes before the daemon stops; otherwise the app warns that it lost the daemon.
 - **The production build check is not a test**: `pnpm --filter @whystate/demo build` runs `scripts/check-production-build.ts` after `ng build`, which fails if the bundle holds whystate code or a `WebSocket`.
 
+## Orchestrator
+
+The orchestrator (`.sandcastle/`) is not product code, so the parent spec's seams don't cover it. Its one seam is its host-side git helpers, `updateFromMain` and `containsMain` in `.sandcastle/lib/rerun.mts`, run against real temporary git repos. Orchestrator tickets without a parent spec test there and nowhere else; its GitHub calls, agent turns and the Sandcastle sandbox are not tested.
+
+- **`node:test`, not Vitest**, in `.sandcastle/lib/*.test.mts`. Example: `.sandcastle/lib/rerun.test.mts`. `pnpm test:orchestrator` runs them, and `pnpm test` runs that.
+- **Each test builds its own repos** under a temporary directory: a bare `origin`, a clone that pushes to `main`, and a clone on the ticket's branch. The helpers take a `BranchWorktree` (the branch, its path and an `exec`), so a test passes that clone with an `exec` that records the commands instead of running `pnpm install`.
+- **The host's git config is kept out**: the test points `GIT_CONFIG_GLOBAL` at a file of its own and sets `GIT_CONFIG_NOSYSTEM`.
+- **Assert on the repo afterwards**, not only on the returned result: `HEAD`, the files, whether a merge is still in progress. The bugs these tests guard against left the result looking right and the branch wrong.
+
 ## Environment traps
 
 Each of these cost a failed run. Their fixes are in `angular.json`, `tsconfig.spec.json`, `vitest-base.config.ts` and `src/test-setup.ts`, and for the demo app in `packages/demo`'s `tsconfig.app.json` and `angular.json`. Don't undo them.

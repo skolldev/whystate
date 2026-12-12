@@ -24,7 +24,7 @@ export interface TicketState {
 
 const FILE = join(import.meta.dirname, "..", "state.json");
 
-let tickets: Record<string, TicketState> = existsSync(FILE)
+const tickets: Record<string, TicketState> = existsSync(FILE)
   ? (JSON.parse(readFileSync(FILE, "utf8")) as Record<string, TicketState>)
   : {};
 
