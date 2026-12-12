@@ -7,7 +7,7 @@ Then:
 1. If `rerun.md` lists merge conflicts, run `git merge origin/main` yourself, resolve the conflicts so both sides' intent survives, commit the merge, and run `pnpm install --frozen-lockfile` so dependencies added on `main` are installed. Never rebase.
 2. Compare the branch (`git diff origin/main...HEAD`) with the ticket, and finish only what is still open. Don't rebuild work that is already there, and keep the earlier commits' assumptions unless the ticket or a comment in `rerun.md` overrides them. Use the `tdd` skill for new behaviour.
 3. Run `pnpm check` until it passes.
-4. Run the `code-review` skill against the current `origin/main`, and fix what it finds. Always review again, even if the branch looks done: the earlier attempt may have been reviewed against older code or standards.
-5. Commit your changes.
+4. Commit your changes: `code-review` sees only committed work.
+5. Run the `code-review` skill against the current `origin/main`, and fix what it finds. Always review again, even if the branch looks done: the earlier attempt may have been reviewed against older code or standards. Commit the fixes as a follow-up commit.
 
 {{RULES}}
