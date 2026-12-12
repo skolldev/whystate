@@ -108,7 +108,7 @@ export interface EventMessage extends EventDispatch {
  *   of the changed store instance was in flight; `calls` is the chain that
  *   started that method.
  * - `ambiguous`: as `likely`, but several were in flight; `candidates` holds
- *   two or more chains, each one's, in the order they started.
+ *   two or more chains, one per method in flight, in the order they started.
  * - `unknown`: made outside any wrapped method with none in flight.
  *
  * An async method is one that returned a promise, in flight until it settles,
