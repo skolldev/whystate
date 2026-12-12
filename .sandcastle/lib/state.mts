@@ -15,6 +15,8 @@ export interface TicketState {
   fixLog: string[];
   blockedQuestion?: string;
   retroIssue?: number;
+  /** The retro turn ran and reported nothing, so no issue was filed. */
+  retroNoFindings?: boolean;
   pr?: number;
   prOpenedAt?: string;
   outcome?: "merged" | "human" | "blocked" | "closed";

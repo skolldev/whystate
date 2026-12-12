@@ -35,11 +35,11 @@ Run `pnpm orchestrate`, with `--cap <n>` to change the 3-executor limit and `--o
 
 1. **Context.** Write `issue.md`, `spec.md` (the parent) and `blockers.md` into `.sandcastle/context/` in the worktree.
 2. **Implement.** Prompt: `/implement`, followed by the rules for working unattended (below). Commits get a `Co-Authored-By: Claude` trailer.
-3. **Retro.** Continue the session with `/retro`. It outputs `<retro>` JSON, which the orchestrator files as an issue labelled `needs-triage` and `retro`, linking the ticket and any PR or blocked question. This step runs on every outcome, failures included.
+3. **Retro.** Continue the session with `/retro`. It outputs `<retro>` JSON, which the orchestrator files as an issue labelled `needs-triage` and `retro`, linking the ticket and any PR or blocked question. This step runs on every outcome, failures included. A finished run may instead output `<retro>{"findings": false}</retro>`. Then nothing is filed, and the run summary lists the ticket under "No-finding retros". A blocked or failed run always files a retro.
 4. **PR text.** Continue the session. Using the `pr` skill, it outputs `<pr>{title, body}</pr>`. The orchestrator pushes the branch and opens the PR with `Closes #<n>`, the retro issue link and the `agent` label.
 5. **Fixes.** If a PR is failing CI, behind `main` or conflicting, continue the session with the failing log or a request to rebase. It pushes with `--force-with-lease`. CI fixes and rebases share a limit of 2 attempts.
 6. **Merge.** Squash-merge when the `ci` check is green and the PR is mergeable. One merge at a time, oldest first. A PR with no checks is never merged.
-7. **Retro follow-up.** If step 5 ran, one more turn in the session posts what went wrong after the PR as a comment on the retro issue.
+7. **Retro follow-up.** If step 5 ran, one more turn in the session posts what went wrong after the PR as a comment on the retro issue. If the retro had no findings, the follow-up is filed as a retro issue of its own.
 
 **Rules for working unattended (in the implement prompt):** no person will answer. When something is unclear, make the most reasonable call consistent with the ADRs and `GLOSSARY.md`, and list the assumptions for the PR body. When truly blocked, for example the ticket contradicts an ADR or information is missing, output `<blocked>{question}</blocked>` and stop. `code-review` uses `.sandcastle/context/issue.md` as the spec and `origin/main` as the fixed point.
 

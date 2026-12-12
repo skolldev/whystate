@@ -33,6 +33,10 @@ const REPO = join(import.meta.dirname, "..");
 const LOGS = join(import.meta.dirname, "logs");
 
 const RetroSchema = z.object({ title: z.string().min(1), body: z.string().min(1) });
+// A finished run may report nothing, so smooth runs don't file filler issues.
+const RetroOrNoneSchema = z.union([z.object({ findings: z.literal(false) }), RetroSchema]);
+const NO_FINDINGS_ALLOWED = `If the session went smoothly and nothing in it is worth a person's time, print exactly <retro>{"findings": false}</retro> instead. Don't invent candidates to fill a retro.`;
+const NO_FINDINGS_REFUSED = "This run didn't finish, so a retro is required: explain what got in the way.";
 const PrSchema = z.object({ title: z.string().min(1), body: z.string().min(1) });
 
 const branchFor = (n: number) => `agent/issue-${n}`;
@@ -43,7 +47,7 @@ const git = (...args: string[]) => sh("git", args, { cwd: REPO });
 // ---------------------------------------------------------------------------
 
 const inFlight = new Map<number, Promise<void>>();
-const summary = { merged: [] as number[], human: [] as number[], blocked: [] as number[], retros: [] as number[] };
+const summary = { merged: [] as number[], human: [] as number[], blocked: [] as number[], retros: [] as number[], noFindings: [] as number[] };
 let mainRed = false;
 let mainRedIssue: number | undefined;
 let mergeQueue: Promise<unknown> = Promise.resolve();
@@ -124,26 +128,45 @@ async function runTicket(n: number): Promise<void> {
     onSessionId: (id) => state.update(n, { sessionId: id }),
   };
 
-  const fileRetro = async (outcome: string) => {
-    if (st().retroIssue || !session.sessionId) return;
-    const retro = await structuredTurn(session, "retro", prompt("retro", { OUTCOME: outcome }), "retro", RetroSchema);
+  const createRetroIssue = async (title: string, body: string) => {
     const links = [`Ticket: #${n}`];
     if (st().pr) links.push(`PR: #${st().pr}`);
     if (st().blockedQuestion) links.push(`Blocked on: ${st().blockedQuestion}`);
-    const issue = await gh.createIssue(`Retro: #${n} ${retro.title}`, `${links.join("\n")}\n\n${retro.body}`, [gh.LABEL.triage, gh.LABEL.retro]);
+    const issue = await gh.createIssue(`Retro: #${n} ${title}`, `${links.join("\n")}\n\n${body}`, [gh.LABEL.triage, gh.LABEL.retro]);
     state.update(n, { retroIssue: issue });
     summary.retros.push(issue);
     log(scope, `retro filed as #${issue}`);
   };
 
+  /**
+   * `finished`: the run got as far as the PR, so the retro may report no findings.
+   * A run that fails after a retro with no findings gets a second, required retro.
+   */
+  const fileRetro = async (outcome: string, finished: boolean) => {
+    if (st().retroIssue || (finished && st().retroNoFindings) || !session.sessionId) return;
+    const text = prompt("retro", { OUTCOME: outcome, NO_FINDINGS: finished ? NO_FINDINGS_ALLOWED : NO_FINDINGS_REFUSED });
+    const retro = await structuredTurn(session, "retro", text, "retro", finished ? RetroOrNoneSchema : RetroSchema);
+    if ("findings" in retro) {
+      state.update(n, { retroNoFindings: true });
+      summary.noFindings.push(n);
+      log(scope, "retro: no findings, nothing filed");
+      return;
+    }
+    await createRetroIssue(retro.title, retro.body);
+  };
+
   const followUp = async (outcome: string) => {
-    if (!st().fixLog.length || !st().retroIssue || !session.sessionId) return;
+    if (!st().fixLog.length || !session.sessionId) return;
     const out = await turn(session, "retro-followup", prompt("retro-followup", {
       OUTCOME: outcome,
       FIXES: st().fixLog.map((f) => `- ${f}`).join("\n"),
     }));
     const text = lastTag(out, "followup");
-    if (text) await gh.comment(st().retroIssue!, `**After the PR** (#${st().pr}, ${outcome})\n\n${text}`);
+    if (!text) return;
+    const heading = `**After the PR** (#${st().pr}, ${outcome})\n\n${text}`;
+    // The retro found nothing, but the PR still needed fixes: those lessons get their own issue.
+    if (st().retroIssue) await gh.comment(st().retroIssue!, heading);
+    else await createRetroIssue("trouble after the PR", heading);
   };
 
   const fixTurn = async (kind: "ci" | "rebase", promptText: string) => {
@@ -172,7 +195,7 @@ async function runTicket(n: number): Promise<void> {
 
     if (st().phase === "retro") {
       const q = st().blockedQuestion;
-      await fileRetro(q ? `you stopped as blocked: ${q}` : "the work is finished and committed; the PR comes next");
+      await fileRetro(q ? `you stopped as blocked: ${q}` : "the work is finished and committed; the PR comes next", !q);
       if (q) throw new Blocked(q);
       state.update(n, { phase: "pr" });
     }
@@ -242,7 +265,7 @@ async function runTicket(n: number): Promise<void> {
     const reason = error instanceof Handoff ? error.message : `the run failed: ${String(error)}`;
     log(scope, `handing off: ${reason}`);
     try {
-      await fileRetro(`the run failed and goes to a human: ${reason}`);
+      await fileRetro(`the run failed and goes to a human: ${reason}`, false);
       await followUp("handed to a human");
     } catch (retroError) {
       log(scope, `retro after failure also failed: ${String(retroError)}`);
@@ -332,6 +355,7 @@ async function main(): Promise<void> {
   console.log(`To a human:        ${summary.human.map((n) => `#${n}`).join(", ") || "none"}`);
   console.log(`Blocked:           ${summary.blocked.map((n) => `#${n}`).join(", ") || "none"}`);
   console.log(`Retro issues:      ${summary.retros.map((n) => `#${n}`).join(", ") || "none"}`);
+  console.log(`No-finding retros: ${summary.noFindings.map((n) => `#${n}`).join(", ") || "none"}`);
   if (mainRed) console.log(`main is red:       #${mainRedIssue}`);
 }
 
