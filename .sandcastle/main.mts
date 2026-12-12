@@ -48,6 +48,21 @@ let mainRed = false;
 let mainRedIssue: number | undefined;
 let mergeQueue: Promise<unknown> = Promise.resolve();
 
+// Finished tickets' sandboxes, waiting to be closed. Sandcastle fixes a sandbox's
+// bwrap mounts when it creates it, and they include every other worktree's admin
+// dir under .git/worktrees/. Closing a sandbox removes its worktree, which breaks
+// the next run of every other open sandbox ("bwrap: Can't find source path").
+// So sandboxes are closed only from the main loop, when no ticket is in flight.
+const parked = new Map<number, Sandbox>();
+
+async function closeParked(): Promise<void> {
+  if (inFlight.size > 0) return;
+  for (const [n, sandbox] of parked) {
+    parked.delete(n);
+    await sandbox.close().catch((e: unknown) => log(`#${n}`, `sandbox close failed: ${String(e)}`));
+  }
+}
+
 /** Merges happen one at a time, in the order PRs turn green. */
 function serialMerge<T>(fn: () => Promise<T>): Promise<T> {
   const next = mergeQueue.then(fn, fn);
@@ -239,11 +254,13 @@ async function runTicket(n: number): Promise<void> {
     state.update(n, { phase: "done", outcome: "human" });
     summary.human.push(n);
   } finally {
-    await sandbox.close().catch((e: unknown) => log(scope, `sandbox close failed: ${String(e)}`));
+    parked.set(n, sandbox);
   }
 }
 
 function launch(n: number): void {
+  // A parked worktree for this ticket is reused by createSandbox, so it must not be removed later.
+  parked.delete(n);
   const job = runTicket(n)
     .catch((e: unknown) => log(`#${n}`, `orchestrator error: ${String(e)}`))
     .finally(() => inFlight.delete(n));
@@ -292,6 +309,8 @@ async function main(): Promise<void> {
 
   for (;;) {
     await checkMain();
+    // Before any launch below, so no new sandbox sees a worktree that is being removed.
+    await closeParked();
     let workable: gh.IssueRef[] = [];
     if (!mainRed) {
       workable = (await gh.workableTickets()).filter((t) => !inFlight.has(t.number) && (!ONLY || ONLY.has(t.number)));
@@ -306,6 +325,7 @@ async function main(): Promise<void> {
     if (inFlight.size === 0 && workable.length === 0) break;
     await sleep(POLL_MS);
   }
+  await closeParked();
 
   console.log("\n=== Done ===");
   console.log(`Merged:            ${summary.merged.map((n) => `#${n}`).join(", ") || "none"}`);
