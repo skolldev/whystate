@@ -33,8 +33,9 @@ export default defineConfig(
     rules: {
       'no-restricted-syntax': [
         'error',
-        ...['Literal.value[value=type(number)]', "UnaryExpression.value[operator='-'] > Literal.argument[value=type(number)]"].map((literal) => ({
-          selector: `CallExpression[callee.property.name=/^(call|callError)$/] > ObjectExpression > Property:matches([key.name=/^(at|at1|at2|since|id)$/], [key.value=/^(at|at1|at2|since|id)$/]) > ${literal}`,
+        ...['Literal.value[value=type(number)]', "UnaryExpression.value[operator=/^[-+]$/] > Literal.argument[value=type(number)]"].map((literal) => ({
+          // The callee is an agent (`seam.agent`, `agent`, `firstAgent`), so `fn.call(this, { id: 1 })` is left alone.
+          selector: `CallExpression[callee.property.name=/^(call|callError)$/]:matches([callee.object.name=/agent$/i], [callee.object.property.name=/agent$/i]) > ObjectExpression > Property:matches([key.name=/^(at|at1|at2|since|id)$/], [key.value=/^(at|at1|at2|since|id)$/]) > ${literal}`,
           message:
             'Take an entry id passed to a tool from an entry the test matched, never a number literal (docs/agents/testing.md). For an id no entry has, compute it from one, or disable this line with a comment saying why.',
         })),

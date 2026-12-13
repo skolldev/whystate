@@ -67,8 +67,8 @@ export interface SeamThree {
   file(name: string, contents: string): string;
   /**
    * The entries `list_changes` gives for `filter` (its inputs: `store`, `path`,
-   * `method`, `since`), oldest first, up to 1000 of them: with no filter, the
-   * whole log of a fixture. Take the ids for `at`, `since` and `get_change`
+   * `method`, `since`), oldest first: the newest 1000 without `since`, which is
+   * all of them for a fixture. Take the ids for `at`, `since` and `get_change`
    * from what this returns, never a hard-coded number.
    */
   entries(filter?: Record<string, unknown>): Promise<Entry[]>;
