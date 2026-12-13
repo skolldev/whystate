@@ -176,7 +176,7 @@ describe('causes', () => {
     expect(await seam.agent.call('list_changes', { method: 'clear', store: 'order' })).toEqual([]);
   });
 
-  it('marks a change made outside any wrapped method unknown, and warns once that methods may follow withWhyState()', async () => {
+  it('marks a change made outside any wrapped method unknown, and warns once with the usual reasons', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const counter = TestBed.inject(CounterStore);
     counter.increment();
@@ -189,7 +189,13 @@ describe('causes', () => {
     ]);
     expect(await seam.agent.call('get_change', { id: first!.id })).toMatchObject({ cause: { confidence: 'unknown' } });
     const uncaused = warn.mock.calls.filter(([message]) => String(message).includes('withWhyState()'));
-    expect(uncaused).toEqual([[expect.stringContaining('counter#1 changed outside any of its methods')]]);
+    expect(uncaused).toEqual([
+      [
+        expect.stringMatching(
+          /counter#1 changed outside any of its methods.*methods after withWhyState\(\).*hook.*signalMethod.*When the cause is unknown/s,
+        ),
+      ],
+    ]);
   });
 
   // withWhyState() replaces each earlier method with a wrapper of the same name
@@ -226,7 +232,7 @@ describe('causes', () => {
     expect(messages.filter((message) => message.includes('@ngrx/signals'))).toEqual([
       expect.stringMatching(/can't wrap the methods of legacy stores on this version of @ngrx\/signals.*unknown.*\^22\.0\.0/),
     ]);
-    expect(messages.filter((message) => message.includes('move withWhyState()'))).toEqual([]);
+    expect(messages.filter((message) => message.includes('changed outside any of its methods'))).toEqual([]);
   });
 
   it('gives no warning about wrapping methods when it cannot find the store instance to check, and still records the causes', async () => {
