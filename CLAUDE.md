@@ -1,6 +1,6 @@
 # whystate
 
-A dev tool for Angular NgRx SignalStore that records every state change with its cause. It exposes the history to agents through an MCP server and to people through a sidecar UI. Read `README.md`, `GLOSSARY.md` and the ADRs in `docs/adr/` before designing or building anything.
+A dev tool for Angular NgRx SignalStore that records every state change with its cause. It exposes the history to agents through an MCP server and to people through a sidecar UI that is planned, not built yet. Read `README.md`, `GLOSSARY.md` and the ADRs in `docs/adr/` before designing or building anything.
 
 ## Agent skills
 
