@@ -1,8 +1,8 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { WebSocketServer, type RawData, type WebSocket } from 'ws';
-import { APP_SOCKET_PATH, DAEMON_HOST, PROTOCOL_VERSION, type AppMessage } from '@whystate/protocol';
-import { QueryError, Sessions } from './sessions.ts';
+import { APP_SOCKET_PATH, DAEMON_HOST, PROTOCOL_VERSION, type AppMessage, type JsonValue } from '@whystate/protocol';
+import { QueryError, Sessions, type Condition } from './sessions.ts';
 import { errorMessage, type Health, type QueryRequest, type QueryResponse } from './daemon-api.ts';
 
 export interface RunningDaemon {
@@ -135,6 +135,14 @@ function answer(sessions: Sessions, tool: string, args: Record<string, unknown>)
         since: optionalSince(args),
         limit: optionalInteger(args, 'limit'),
       });
+    case 'find_first':
+      return sessions.findFirst(
+        session,
+        requiredString(args, 'store'),
+        requiredString(args, 'path'),
+        requiredCondition(args),
+        optionalSince(args),
+      );
     case 'get_change':
       return sessions.getEntry(session, requiredInteger(args, 'id'));
     // The MCP process writes the export to a file, and reads the file to import: the daemon never touches disk (ADR 6).
@@ -171,6 +179,32 @@ function optionalInteger(args: Record<string, unknown>, key: string): number | u
   if (value === undefined || value === null) return undefined;
   if (!Number.isInteger(value) || (value as number) < 1) throw new QueryError(`${key} must be a positive integer`);
   return value as number;
+}
+
+/** One of `find_first`'s fixed conditions: any other is refused, so no code an agent sends runs here (ADR 11). */
+function requiredCondition(args: Record<string, unknown>): Condition {
+  const condition = args['condition'];
+  const refuse = () =>
+    new QueryError(
+      'condition must be one of { type: "equals", value }, { type: "is null" }, { type: "is NaN" } and { type: "matches", pattern, flags? }',
+    );
+  if (typeof condition !== 'object' || condition === null || Array.isArray(condition)) throw refuse();
+  const fields = condition as Record<string, unknown>;
+  switch (fields['type']) {
+    case 'equals':
+      if (!('value' in fields) || fields['value'] === undefined) throw refuse();
+      return { type: 'equals', value: fields['value'] as JsonValue };
+    case 'is null':
+    case 'is NaN':
+      return { type: fields['type'] };
+    case 'matches': {
+      const { pattern, flags } = fields;
+      if (typeof pattern !== 'string' || (flags !== undefined && typeof flags !== 'string')) throw refuse();
+      return flags === undefined ? { type: 'matches', pattern } : { type: 'matches', pattern, flags };
+    }
+    default:
+      throw refuse();
+  }
 }
 
 /** An entry id or an ISO time. */

@@ -99,6 +99,30 @@ describe('change history', () => {
     ]);
   });
 
+  it('finds the first change after which the value at a path meets a condition', async () => {
+    const cart = setUp();
+    cart.addItem('apple', 3);
+    cart.applyCoupon('SAVE10');
+    cart.addItem('pear', 4);
+
+    const [, , , , , seven] = await seam.agent.entries([
+      { kind: 'created' },
+      { kind: 'change', paths: ['items'] },
+      { kind: 'change', paths: ['total'] },
+      { kind: 'change', paths: ['coupon'] },
+      { kind: 'change', paths: ['items'] },
+      { kind: 'change', paths: ['total'] },
+    ]);
+
+    expect(await seam.agent.call('find_first', { store: 'cart', path: 'total', condition: { type: 'equals', value: 7 } })).toEqual({
+      found: 'change',
+      id: seven!.id,
+      time: seven!.time,
+      value: 7,
+      cause: { confidence: 'exact', chain: 'addItem' },
+    });
+  });
+
   it('returns one change with its diff, its stack trace and its cause', async () => {
     const cart = setUp();
     cart.addItem('apple', 3);
