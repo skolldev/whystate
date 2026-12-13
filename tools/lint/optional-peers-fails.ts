@@ -14,10 +14,12 @@ const source = join(fixture, 'src', 'index.ts');
 const run = spawnSync(process.execPath, [lint, fixtures], { encoding: 'utf8' });
 const stderr = run.stderr ?? '';
 
+const manifest = join(fixture, 'package.json');
+const directImport = `${source}: imports 'optional-peer' statically`;
 const expected = [
-  `${source}: imports 'optional-peer' statically`,
+  directImport,
   `${source}: imports 'optional-peer/sub' statically`,
-  `${join(fixture, 'package.json')}: peer dependency disallowed-peer must be marked optional`,
+  `${manifest}: peer dependency disallowed-peer must be marked optional`,
 ];
 const failures: string[] = [];
 if (run.status !== 1) failures.push(`expected exit code 1, got ${run.status ?? run.signal ?? run.error?.message}`);
@@ -25,7 +27,9 @@ for (const line of expected) {
   if (!stderr.includes(line)) failures.push(`expected stderr to include: ${line}`);
 }
 // The fixture's `import type` from the same peer is allowed, so the direct import is reported once.
-if (stderr.split(expected[0]!).length > 2) failures.push(`expected the type-only import not to be reported`);
+if (stderr.split(directImport).length - 1 > 1) failures.push(`expected the type-only import not to be reported`);
+// @angular/core is one of the allowed required peers.
+if (stderr.includes(`${manifest}: peer dependency @angular/core`)) failures.push(`expected the allowed peer @angular/core not to be reported`);
 
 if (failures.length > 0) {
   console.error(`The peer lint did not fail as expected on ${fixtures}:`);
