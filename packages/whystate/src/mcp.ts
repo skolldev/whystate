@@ -363,10 +363,10 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
 
   // Start the daemon now rather than on the first tool call, so apps can connect to it.
   daemon.ensureRunning().then(
-    (running) => {
-      if (running && maxEntries !== undefined) {
+    (alreadyRunning) => {
+      if (alreadyRunning && maxEntries !== undefined) {
         console.error(
-          `whystate: a daemon is already running on port ${port} (pid ${running.pid}), so --max-entries ${maxEntries} does not apply: it keeps its own cap. ` +
+          `whystate: a daemon is already running on port ${port} (pid ${alreadyRunning.pid}), so --max-entries ${maxEntries} does not apply: it keeps its own cap. ` +
             `To apply it, stop that daemon and restart this MCP server, which then starts one with --max-entries ${maxEntries}.`,
         );
       }

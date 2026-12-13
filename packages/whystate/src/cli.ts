@@ -30,7 +30,9 @@ const { values, positionals } = parseArgs({
 
 const port = values.port === undefined ? DEFAULT_PORT : Number(values.port);
 const command = positionals[0];
-const maxEntries = values['max-entries'] === undefined ? DEFAULT_MAX_ENTRIES : Number(values['max-entries']);
+/** The cap the flag gave, if it was given: `whystate mcp` passes only that on. */
+const givenMaxEntries = values['max-entries'] === undefined ? undefined : Number(values['max-entries']);
+const maxEntries = givenMaxEntries ?? DEFAULT_MAX_ENTRIES;
 
 if (values.help) {
   console.log(usage);
@@ -41,7 +43,7 @@ if (values.help) {
 } else if (command === undefined) {
   await runDaemon(port, maxEntries);
 } else if (command === 'mcp') {
-  await serveMcp(port, { maxEntries: values['max-entries'] === undefined ? undefined : maxEntries });
+  await serveMcp(port, { maxEntries: givenMaxEntries });
 } else if (command === 'import') {
   const [, file, ...extra] = positionals;
   if (file === undefined) fail('whystate import needs the export file to load.');
