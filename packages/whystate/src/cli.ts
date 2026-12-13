@@ -68,7 +68,9 @@ async function runImport(file: string, port: number): Promise<void> {
     console.log(session);
   } catch (error) {
     console.error(`whystate import: ${errorMessage(error)}`);
-    process.exit(1);
+    // Not process.exit(1): after a fetch to the daemon, fetch's connection may still be closing,
+    // and exiting under it aborts Node on Windows (0xC0000409). Node exits once that close is done.
+    process.exitCode = 1;
   }
 }
 
