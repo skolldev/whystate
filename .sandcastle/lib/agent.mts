@@ -101,15 +101,24 @@ export async function turn(s: Session, name: string, text: string): Promise<stri
 
 /** The contents of the last <tag>...</tag> in the text, if any. */
 export function lastTag(text: string, tag: string): string | undefined {
-  const matches = [...text.matchAll(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`, "g"))];
-  return matches.at(-1)?.[1]?.trim();
+  return allTags(text, tag).at(-1);
+}
+
+/** The contents of every <tag>...</tag> in the text, in order. */
+export function allTags(text: string, tag: string): string[] {
+  return [...text.matchAll(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`, "g"))].map((m) => m[1]!.trim());
+}
+
+/** A tag's contents parsed as JSON, tolerating a Markdown code fence, and checked against the schema. Throws if invalid. */
+export function parseJson<T>(raw: string, schema: z.ZodType<T>): T {
+  const unfenced = raw.replace(/^```(?:json)?\s*/, "").replace(/\s*```$/, "");
+  return schema.parse(JSON.parse(unfenced));
 }
 
 function parseTag<T>(stdout: string, tag: string, schema: z.ZodType<T>): T {
   const raw = lastTag(stdout, tag);
   if (raw === undefined) throw new Error(`no <${tag}> tag in the output`);
-  const unfenced = raw.replace(/^```(?:json)?\s*/, "").replace(/\s*```$/, "");
-  return schema.parse(JSON.parse(unfenced));
+  return parseJson(raw, schema);
 }
 
 /**

@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { createSandbox, type Sandbox } from "@ai-hero/sandcastle";
 import { z } from "zod";
-import { isPaused, lastTag, prompt, structuredTurn, turn, type Session } from "./lib/agent.mts";
+import { allTags, isPaused, lastTag, parseJson, prompt, structuredTurn, turn, type Session } from "./lib/agent.mts";
 import * as gh from "./lib/github.mts";
 import { BLOCKED_COMMENT, containsMain, HANDOFF_COMMENT, prepareRerun, updateFromMain } from "./lib/rerun.mts";
 import { hooks, sandboxProvider } from "./lib/sandbox.mts";
@@ -40,6 +40,9 @@ const RetroOrNoneSchema = z.union([z.object({ findings: z.literal(false) }), Ret
 const NO_FINDINGS_ALLOWED = `If the session went smoothly and nothing in it is worth a person's time, print exactly <retro>{"findings": false}</retro> instead. Don't invent candidates to fill a retro.`;
 const NO_FINDINGS_REFUSED = "This run didn't finish, so a retro is required: explain what got in the way.";
 const PrSchema = z.object({ title: z.string().min(1), body: z.string().min(1) });
+// A problem the executor found outside its ticket's scope, for a person to triage.
+const FollowupSchema = z.object({ title: z.string().min(1), body: z.string().min(1) });
+const MAX_FOLLOWUPS = 3;
 
 const branchFor = (n: number) => `agent/issue-${n}`;
 const git = (...args: string[]) => sh("git", args, { cwd: REPO });
@@ -49,7 +52,7 @@ const git = (...args: string[]) => sh("git", args, { cwd: REPO });
 // ---------------------------------------------------------------------------
 
 const inFlight = new Map<number, Promise<void>>();
-const summary = { merged: [] as number[], human: [] as number[], blocked: [] as number[], retros: [] as number[], noFindings: [] as number[] };
+const summary = { merged: [] as number[], human: [] as number[], blocked: [] as number[], retros: [] as number[], noFindings: [] as number[], followups: [] as number[] };
 let mainRed = false;
 let mainRedIssue: number | undefined;
 let mergeQueue: Promise<unknown> = Promise.resolve();
@@ -159,6 +162,38 @@ async function runTicket(n: number): Promise<void> {
   };
 
   /**
+   * Files each <followup> tag in an implement, resume, merge or fix turn's output as
+   * a needs-triage issue linking the ticket. A follow-up never fails the ticket: a
+   * malformed tag, one past the cap, or a failed filing is logged and skipped.
+   */
+  const fileFollowups = async (out: string) => {
+    for (const raw of allTags(out, "followup")) {
+      let followup: z.infer<typeof FollowupSchema>;
+      try {
+        followup = parseJson(raw, FollowupSchema);
+      } catch (error) {
+        log(scope, `follow-up skipped, malformed <followup> tag: ${String(error)}\n${raw}`);
+        continue;
+      }
+      const filed = st().followups ?? [];
+      if (filed.some((f) => f.title === followup.title)) continue; // filed before a restart
+      if (filed.length >= MAX_FOLLOWUPS) {
+        log(scope, `follow-up not filed, already ${MAX_FOLLOWUPS} for this ticket: ${followup.title}\n${followup.body}`);
+        continue;
+      }
+      const found = `Found while working on #${n}${st().pr ? ` (PR #${st().pr})` : ""}.`;
+      try {
+        const issue = await gh.createIssue(followup.title, `${found}\n\n${followup.body}`, [gh.LABEL.triage]);
+        state.update(n, { followups: [...filed, { title: followup.title, issue }] });
+        summary.followups.push(issue);
+        log(scope, `follow-up filed as #${issue}: ${followup.title}`);
+      } catch (error) {
+        log(scope, `follow-up not filed, creating the issue failed: ${String(error)}\n${followup.title}\n${followup.body}`);
+      }
+    }
+  };
+
+  /**
    * `finished`: the run got as far as the PR, so the retro may report no findings.
    * A run that fails after a retro with no findings gets a second, required retro.
    */
@@ -181,7 +216,7 @@ async function runTicket(n: number): Promise<void> {
       OUTCOME: outcome,
       FIXES: st().fixLog.map((f) => `- ${f}`).join("\n"),
     }));
-    const text = lastTag(out, "followup");
+    const text = lastTag(out, "after-pr");
     if (!text) return;
     const heading = `**After the PR** (#${st().pr}, ${outcome})\n\n${text}`;
     // The retro found nothing, but the PR still needed fixes: those lessons get their own issue.
@@ -194,6 +229,7 @@ async function runTicket(n: number): Promise<void> {
     state.update(n, { attempts: st().attempts + 1 });
     await git("fetch", "origin", "main");
     const out = await turn(session, `fix-${kind}`, promptText);
+    await fileFollowups(out);
     const blocked = lastTag(out, "blocked");
     if (blocked) {
       state.update(n, { blockedQuestion: blocked });
@@ -224,6 +260,7 @@ async function runTicket(n: number): Promise<void> {
     log(scope, `merge of origin/main before the PR: ${merge.kind}`);
     if (merge.kind === "conflict") {
       const out = await turn(session, "merge", prompt("merge"));
+      await fileFollowups(out);
       const blocked = lastTag(out, "blocked");
       if (blocked) {
         state.update(n, { blockedQuestion: blocked });
@@ -248,6 +285,7 @@ async function runTicket(n: number): Promise<void> {
         log(scope, `resuming a branch with commits; merge of origin/main: ${merge.kind}`);
       }
       const out = await turn(session, resuming ? "resume" : "implement", prompt(resuming ? "resume" : "implement", args));
+      await fileFollowups(out);
       const blocked = lastTag(out, "blocked");
       if (blocked) state.update(n, { blockedQuestion: blocked });
       state.update(n, { phase: "retro" });
@@ -425,6 +463,7 @@ async function main(): Promise<void> {
   console.log(`Blocked:           ${summary.blocked.map((n) => `#${n}`).join(", ") || "none"}`);
   console.log(`Retro issues:      ${summary.retros.map((n) => `#${n}`).join(", ") || "none"}`);
   console.log(`No-finding retros: ${summary.noFindings.map((n) => `#${n}`).join(", ") || "none"}`);
+  console.log(`Follow-up issues:  ${summary.followups.map((n) => `#${n}`).join(", ") || "none"}`);
   if (mainRed) console.log(`main is red:       #${mainRedIssue}`);
 }
 

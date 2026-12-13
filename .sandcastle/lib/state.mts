@@ -17,6 +17,8 @@ export interface TicketState {
   retroIssue?: number;
   /** The retro turn ran and reported nothing, so no issue was filed. */
   retroNoFindings?: boolean;
+  /** Follow-ups the executor reported in <followup> tags and the orchestrator filed, so a restart doesn't file one twice. */
+  followups?: { title: string; issue: number }[];
   pr?: number;
   prOpenedAt?: string;
   outcome?: "merged" | "human" | "blocked" | "closed";
