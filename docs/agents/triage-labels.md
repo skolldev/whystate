@@ -18,7 +18,7 @@ Edit the "Label in our tracker" column to match whatever vocabulary you actually
 
 Check the ticket's readiness when you apply `ready-for-agent`, not later. Every MCP tool, option or message that an acceptance criterion names must either exist on `main` or be built by a ticket listed under Blocked by. If one doesn't, move that part of the criterion to the ticket that builds it, then apply the label.
 
-Nested bwrap works inside the sandbox, so checks at the sandbox level, such as starting a real `sandboxProvider()` sandbox, can run there: don't write that they can't. Only `pnpm sandcastle:check`'s WSL interop check needs the host.
+Nested bwrap works inside the sandbox, so checks at the sandbox level can run there, and only `pnpm sandcastle:check`'s WSL interop check needs the host.
 
 When the ticket, or an ADR it relies on, prescribes a mechanism that depends on a library's internals, confirm that the mechanism exists in the installed source, and cite in the ticket the function you checked. For NgRx, read `packages/ngx-whystate/node_modules/@ngrx/signals/fesm2022/ngrx-signals.mjs`. If the mechanism isn't there, settle a different one in the ticket before applying the label.
 

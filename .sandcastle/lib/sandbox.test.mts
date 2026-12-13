@@ -35,9 +35,11 @@ const required = process.env.WHYSTATE_REQUIRE_BWRAP === "1";
 const skip = unavailable !== undefined && !required ? `skipped: ${unavailable}` : false;
 
 // An sk-ant- value, unique to this run, with both kinds of quote and a space in it.
-// The secrets file holds it shell-quoted, so files are found by RUN_ID alone.
+// Quoting for a shell rewrites the quotes, so command lines and files are
+// searched for RUN_ID, which survives any quoting, as well as the exact value.
 const RUN_ID = randomUUID();
 const TOKEN = `sk-ant-oat01-whystate-test-${RUN_ID}-it's "quoted" $HOME`;
+const holdsToken = (text: string) => text.includes(TOKEN) || text.includes(RUN_ID);
 
 let root: string;
 let worktree: string;
@@ -101,7 +103,7 @@ function filesHoldingToken(): string[] {
     for (const file of files) {
       const path = join(tmpdir(), dir, file);
       try {
-        if (readFileSync(path, "utf8").includes(RUN_ID)) found.push(path);
+        if (holdsToken(readFileSync(path, "utf8"))) found.push(path);
       } catch {
         // Another process's file, or removed since the readdir.
       }
@@ -112,12 +114,14 @@ function filesHoldingToken(): string[] {
 
 test("$CLAUDE_CODE_OAUTH_TOKEN in a sandboxed sh is the value exactly", { skip }, async () => {
   const result = await sandbox().exec(`printf %s "\${CLAUDE_CODE_OAUTH_TOKEN-}"`);
-  assert.equal(result.exitCode, 0, `the sandboxed sh exited ${result.exitCode}: ${result.stderr}`);
+  assert.equal(result.exitCode, 0, `the sandboxed sh exited ${result.exitCode}`);
   assert.ok(result.stdout !== "", "CLAUDE_CODE_OAUTH_TOKEN isn't set in a sandboxed sh");
   assert.ok(result.stdout === TOKEN, "CLAUDE_CODE_OAUTH_TOKEN in a sandboxed sh differs from the value passed to create()");
 });
 
 test("while a sandboxed sleep runs, no process command line holds the token", { skip }, async () => {
+  // A duration unique to this run tells its bwrap apart from any other sandbox's;
+  // close() kills it long before 30 seconds are up.
   const marker = `${30 + Math.random()}`.slice(0, 8);
   const sleeping = sandbox().exec(`sleep ${marker}`);
   try {
@@ -129,17 +133,17 @@ test("while a sandboxed sleep runs, no process command line holds the token", { 
       host = hostCmdlines();
     }
     assert.ok(ours(), "the sandboxed sleep's bwrap process never showed up in the host's /proc");
-    const onHost = [...host].filter(([, line]) => line.includes(TOKEN)).map(([pid, line]) => `pid ${pid} (${line.split(" ")[0]})`);
+    const onHost = [...host].filter(([, line]) => holdsToken(line)).map(([pid, line]) => `pid ${pid} (${line.split(" ")[0]})`);
     assert.deepEqual(onHost, [], `host process command lines hold the token: ${onHost.join(", ")}`);
 
     // Read from a second sandboxed process: its own bwrap and sh are among those it lists.
     const listed = await sandbox().exec(
       `for f in /proc/[0-9]*/cmdline; do p=\${f#/proc/}; printf '%s ' "\${p%/cmdline}"; tr '\\000' ' ' < "$f" 2>/dev/null; echo; done`,
     );
-    assert.equal(listed.exitCode, 0, `listing /proc/*/cmdline in the sandbox exited ${listed.exitCode}: ${listed.stderr}`);
+    assert.equal(listed.exitCode, 0, `listing /proc/*/cmdline in the sandbox exited ${listed.exitCode}`);
     const lines = listed.stdout.split("\n").filter((line) => line.trim() !== "");
     assert.ok(lines.length > 0, "listing /proc/*/cmdline in the sandbox printed nothing");
-    const inside = lines.filter((line) => line.includes(TOKEN)).map((line) => `pid ${line.split(" ").slice(0, 2).join(" (")})`);
+    const inside = lines.filter(holdsToken).map((line) => `pid ${line.split(" ").slice(0, 2).join(" (")})`);
     assert.deepEqual(inside, [], `sandbox process command lines hold the token: ${inside.join(", ")}`);
   } finally {
     // close() kills it; until then, keep the rejection from going unhandled.
