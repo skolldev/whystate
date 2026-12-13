@@ -65,5 +65,18 @@ describe('importing an export', () => {
       expect(await seam.agent.callError('import_session', { path })).toContain('lists store instances but holds no entries');
       expect(await seam.agent.call('list_sessions')).toEqual([]);
     });
+
+    it('refuses entry ids that repeat or go backwards', async () => {
+      const shop = readFixture('shop');
+      const entries = shop['entries'] as { id: number }[];
+      const repeated = entries.map((entry, index) => (index === 3 ? { ...entry, id: entries[2]!.id } : entry));
+      const backwards = entries.map((entry, index) => (index === 3 ? { ...entry, id: entries[1]!.id } : entry));
+
+      for (const [name, changed] of [['repeated', repeated], ['backwards', backwards]] as const) {
+        const path = seam.file(`${name}.whystate.json`, JSON.stringify({ ...shop, entries: changed }));
+        expect(await seam.agent.callError('import_session', { path })).toContain(`entry 3 must have a time and an id above #${entries[2]!.id}`);
+      }
+      expect(await seam.agent.call('list_sessions')).toEqual([]);
+    });
   });
 });

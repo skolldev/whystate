@@ -226,7 +226,7 @@ describe('change history', () => {
       coupon: 'SAVE10',
     });
     expect(await seam.agent.callError('get_state', { store: 'cart', at: oldestKept!.id - 1 })).toContain(
-      'no longer in the log',
+      'has been dropped from the log',
     );
   });
 

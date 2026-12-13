@@ -9,8 +9,8 @@ import { serveMcp } from './mcp.ts';
 
 const usage = `Usage:
   whystate [--port <port>] [--max-entries <n>]
-                                 Start the daemon (default port ${DEFAULT_PORT}), keeping the
-                                 last n log entries per session (default ${DEFAULT_MAX_ENTRIES})
+                                 Start the daemon (default port ${DEFAULT_PORT}), keeping n log
+                                 entries per session (default ${DEFAULT_MAX_ENTRIES})
   whystate mcp [--port <port>] [--max-entries <n>]
                                  Serve MCP over stdio, starting the daemon if it isn't running;
                                  a daemon it starts keeps n entries per session. A daemon that
