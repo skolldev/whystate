@@ -55,6 +55,34 @@ Needs Angular 22+, `@ngrx/signals` 22+, `@angular/router` 22+, RxJS 7.4+ and Nod
 
 MCP tools so far: `list_sessions`, `list_stores`, `get_state(store, path?, at?)`, `list_changes(store?, path?, since?, limit?)` (the event log: changes, store creation and destruction, navigations, NgRx events, reloads of the tab), `get_change(id)`, `path_history(store, path, since?, limit?)` (the value at a path from the store instance's creation, then after each change that touched it, with its cause), `find_first(store, path, condition, since?)` (the first change after which the value at a path equals a value, is null, is NaN or matches a regular expression, or that it already did at the start), `diff(store, at1, at2?, path?)` (each path of a store instance that changed between two entries, or an entry and now, with its value before and after), `export_session(path)` and `import_session(path)`. None changes the app. `export_session` saves a session to a JSON file, which `import_session` loads again as a read-only imported session that every log tool answers on; the `whystate mcp` process reads and writes the file, relative to its working directory, and never overwrites one. Without an agent, `npx whystate import <file>` loads an export into the running daemon the same way and prints the new session's id.
 
+## When the cause is unknown
+
+whystate knows a change's cause when the change happens during a call to a store method through the store instance (from a component, a service or another store), or while an NgRx event is delivered. A change made later by a method's async work, after an `await`, say, is put down to the store's method calls still in flight, as `likely` or `ambiguous`. Otherwise the cause is `unknown`, and the first such change of each store made by a `patchState` logs a warning. The usual reasons:
+
+- **A method defined after `withWhyState()`.** whystate sees only the methods defined before it: put it last in the store.
+- **The store's own hooks.** An `onInit` hook in a feature before `withWhyState()`, which is every hook once `withWhyState()` is last, calls the store's methods directly, not through the instance, so whystate doesn't see the calls. What the hook writes at once is part of the store's state at creation; what it starts, such as a load or a timer, comes out `unknown`. NgRx's examples often load data this way.
+- **An `effect`, a timer or a DOM listener** that writes to the store, or calls its methods, from inside the store, such as one set up in `onInit`.
+- **A `signalMethod` or `rxMethod` bound to a signal.** Called with a plain value, it is tracked like any other method. Bound to a signal, it runs later, from an effect, each time the signal changes. An `rxMethod` bound to an observable runs each time the observable emits.
+- **Async work after a delay or debounce**, such as a `withEventHandlers` handler that writes after `delay()`. An `rxMethod` call stays the cause while the work it started is open, so work started after `debounceTime` or queued by `concatMap` comes out `unknown`, as does all of it if the app and `ngx-whystate` resolve different copies of rxjs ([ADR 28](docs/adr/0028-rxmethod-tracking.md)).
+- **State that changes without a `patchState`**, such as `withLinkedState` following another store's state. The change is recorded on its own when effects next run.
+
+To get a cause, start the work from outside the store: call the store's method from the component or service that needs it, rather than from `onInit`, and set up timers and listeners in a service that calls the store's methods.
+
+```ts
+// The store loads itself: the load's changes are unknown.
+withHooks({ onInit: (store) => store.load() }),
+
+// The page that needs the data loads it: the changes have `load` as their cause.
+export class FleetPage {
+  readonly fleet = inject(FleetStore);
+  constructor() {
+    this.fleet.load();
+  }
+}
+```
+
+A way to name the other writes, such as a `signalMethod` bound to a signal, is planned (#166).
+
 ## What the event log holds
 
 Each session's event log holds:

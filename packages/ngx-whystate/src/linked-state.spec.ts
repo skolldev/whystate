@@ -52,6 +52,7 @@ describe('linked state', () => {
   const seam = useSeamOne();
 
   it('records a change of linked state that follows another store on its own, as unknown', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const planner = TestBed.inject(PlannerStore);
     const fleet = TestBed.inject(FleetStore);
     TestBed.tick();
@@ -80,6 +81,8 @@ describe('linked state', () => {
       { kind: 'change', store: 'planner#1', paths: ['picked'], cause: { confidence: 'unknown' } },
       { kind: 'change', store: 'planner#1', paths: ['assignments'], cause: { confidence: 'exact', chain: 'plan' } },
     ]);
+    // The warning is about patchState calls outside any method, which this isn't.
+    expect(warn.mock.calls.filter(([message]) => String(message).includes('changed outside any of its methods'))).toEqual([]);
   });
 
   it("records linked state that follows the store's own state in the change of the method that reset it", async () => {
