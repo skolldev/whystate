@@ -13,4 +13,4 @@ You are running unattended in a sandbox. No person will answer questions, so the
 - Don't edit or commit `.sandcastle/context/`.
 - The seams in the parent spec's Testing Decisions are pre-agreed; test only at those.
 - When the ticket leaves an MCP tool's behaviour open, decide, write the decision into that tool's description (or its input's), and record it under `Assumptions:` in that commit.
-- Before your last commit, run `pnpm check`; it is exactly what CI runs.
+- Before your last commit, run `pnpm check`, and the other checks "Before committing" in `docs/agents/testing.md` names for your diff.
