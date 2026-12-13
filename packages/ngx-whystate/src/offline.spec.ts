@@ -26,8 +26,9 @@ const CartStore = signalStore(
  */
 const reconnect = { timeout: 20_000 };
 
-// Each test may wait out the longest backoff, after starting a daemon or two.
-describe('while the daemon is down', { timeout: 45_000 }, () => {
+// Room for two reconnect waits that run out, so a test that fails reports the
+// poll's error rather than its own timeout, plus a daemon start or two.
+describe('while the daemon is down', { timeout: 2 * reconnect.timeout + 5_000 }, () => {
   let port: number;
   let daemon: Daemon | undefined;
   let agent: Agent | undefined;
