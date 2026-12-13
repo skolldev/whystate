@@ -22,6 +22,16 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # --frozen-lockfile only checks that the lockfile satisfies the manifests.
+      # This checks it is the file pnpm writes, so a PR that adds a dependency
+      # can't carry hand edits or a drifted lockfile. --fix-lockfile makes pnpm
+      # resolve again without upgrading: plain --lockfile-only skips resolving
+      # when the lockfile already satisfies the manifests, and misses a swapped
+      # peer variant.
+      - name: pnpm-lock.yaml is not what pnpm writes (run pnpm install --lockfile-only --fix-lockfile and commit it)
+        run: |
+          pnpm install --lockfile-only --fix-lockfile
+          git diff --exit-code pnpm-lock.yaml
       # The browser for the Playwright smoke test (seam 2), at the version the
       # demo's exact @playwright/test pin expects.
       - run: pnpm --filter @whystate/demo exec playwright install --with-deps chromium
