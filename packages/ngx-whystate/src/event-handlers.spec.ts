@@ -9,6 +9,7 @@ import { useSeamOne } from './testing/harness';
 const ticked = event('[Clock] ticked');
 const arrived = event('[Fleet] arrived', type<{ contractId: string }>());
 const delivered = event('[Contracts] delivered', type<{ contractId: string }>());
+const closed = event('[Clock] closed');
 const audited = event('[Contracts] audited');
 
 /** A plain service that reacts to one event by dispatching another, as an app's services do. */
@@ -19,6 +20,17 @@ class Fleet {
     inject(Events)
       .on(ticked)
       .subscribe(() => dispatcher.dispatch(arrived({ contractId: 'c-1' })));
+  }
+}
+
+/** A plain service that dispatches `[Contracts] audited` while `[Clock] closed` is delivered. */
+@Injectable({ providedIn: 'root' })
+class Auditor {
+  constructor() {
+    const dispatcher = inject(Dispatcher);
+    inject(Events)
+      .on(closed)
+      .subscribe(() => dispatcher.dispatch(audited()));
   }
 }
 
@@ -84,10 +96,13 @@ describe('event handlers', () => {
 
   it('leaves no chain behind for a handler that writes after its event was delivered', async () => {
     TestBed.inject(ContractsStore);
-    TestBed.inject(Dispatcher).dispatch(audited());
+    TestBed.inject(Auditor);
+    // Dispatched during another event's delivery, where a chain left behind would outlive the dispatch.
+    TestBed.inject(Dispatcher).dispatch(closed());
 
     await seam.agent.entries([
       { kind: 'created', store: 'contracts#1' },
+      { kind: 'event', event: '[Clock] closed' },
       { kind: 'event', event: '[Contracts] audited' },
       { kind: 'change', store: 'contracts#1', cause: { confidence: 'unknown' } },
     ]);

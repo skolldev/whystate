@@ -95,7 +95,7 @@ function deliveriesTracked<T>(run: () => T): T {
   type Work = (this: SchedulerAction<unknown>, state?: unknown) => void;
   type Schedule = (work: Work, delay?: number, state?: unknown) => Subscription;
   const scheduler = queueScheduler as unknown as { schedule: Schedule };
-  const own = Object.hasOwn(scheduler, 'schedule');
+  const hadOwnSchedule = Object.hasOwn(scheduler, 'schedule');
   const schedule = scheduler.schedule;
   scheduler.schedule = function (this: unknown, work, delay, state) {
     if (delay !== undefined && delay > 0) return schedule.call(this, work, delay, state);
@@ -119,7 +119,7 @@ function deliveriesTracked<T>(run: () => T): T {
     return run();
   } finally {
     swapped = false;
-    if (own) scheduler.schedule = schedule;
+    if (hadOwnSchedule) scheduler.schedule = schedule;
     else delete (scheduler as { schedule?: unknown }).schedule;
   }
 }

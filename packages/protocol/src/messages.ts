@@ -130,7 +130,7 @@ export const CAUSE_GUIDE =
   'A cause has a confidence: `exact` when the change was made synchronously inside a store method, by a `withReducer` handler of an NgRx event, or by a `withEventHandlers` handler of one, ' +
   'with the chain of method calls and dispatched events that led to it, outermost first, across stores ' +
   '(`checkout > clearCart`, or `checkout > [Order] placed` for a reducer or handler of the event `[Order] placed` that `checkout` dispatched; ' +
-  'an event a handler emits, or a service dispatches in reaction, comes after the event it reacts to: `[Clock] ticked > [Fleet] arrived`); ' +
+  'an event a handler emits, or a service dispatches synchronously in reaction, comes after the event it reacts to: `[Clock] ticked > [Fleet] arrived`); ' +
   '`likely` when it was made later, after an `await` or inside an `rxMethod` pipeline, while exactly one async method of that store instance was still running, ' +
   'with the chain that started that method (a guess: the change came from no method directly); ' +
   '`ambiguous` when several were running, with each candidate\'s chain and no way to tell which one made the change; ' +
