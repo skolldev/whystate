@@ -59,7 +59,6 @@ The orchestrator does not check whether two tickets edit the same code. Triage a
 | 2 failed attempts, or a turn over 60 min or idle 15 min | Swaps `ready-for-agent` for `ready-for-human`, comments with the PR link, unassigns it, leaves the PR and the branch open |
 | Blocked or handed-off ticket put back to `ready-for-agent` | Claims it as new, but its branch still has the earlier commits: it resumes them (step 2), with the ticket's comments since the handoff in `rerun.md`. An open PR from the earlier run gets the new commits |
 | Claude usage limit | Starts nothing new until the limit resets, then continues the interrupted sessions. Not counted as an attempt |
-| `main` CI red after a merge | Starts no new tickets, lets in-flight tickets finish, files a `needs-triage` issue linking the latest merged PRs |
 | Orchestrator restart | Claimed ticket with a PR: watches it again. Without a PR: continues the session if its id is known. Otherwise it unassigns the ticket; when claimed again, a new session resumes the commits already on its branch (step 2) instead of starting over |
 
 ## GitHub setup

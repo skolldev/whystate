@@ -188,18 +188,3 @@ export async function squashMerge(pr: number): Promise<void> {
   await gh(["pr", "merge", String(pr), "--squash"]);
 }
 
-export type MainVerdict = "green" | "red" | "pending" | "unknown";
-
-/** CI state of the newest push to main. */
-export async function mainStatus(): Promise<{ verdict: MainVerdict; sha?: string }> {
-  const runs = await ghJson<{ status: string; conclusion: string; headSha: string }[]>([
-    "run", "list", "--branch", "main", "--event", "push", "--limit", "10",
-    "--json", "status,conclusion,headSha",
-  ]);
-  const sha = runs[0]?.headSha;
-  if (!sha) return { verdict: "unknown" };
-  const forSha = runs.filter((r) => r.headSha === sha);
-  if (forSha.some((r) => r.status !== "completed")) return { verdict: "pending", sha };
-  if (forSha.some((r) => r.conclusion === "failure")) return { verdict: "red", sha };
-  return { verdict: "green", sha };
-}
