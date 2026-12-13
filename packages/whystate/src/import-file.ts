@@ -1,13 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { errorMessage } from './daemon-api.ts';
-
-/** What the daemon answers to an import: the new imported session. */
-export interface ImportResult {
-  session: string;
-  entries: number;
-  exportedAt: string;
-}
+import type { ImportedSession } from './sessions.ts';
 
 /**
  * Reads an export file, relative to this process's working directory, and
@@ -18,7 +12,7 @@ export interface ImportResult {
 export async function importFile(
   path: string,
   ask: (tool: string, args: Record<string, unknown>) => Promise<unknown>,
-): Promise<ImportResult> {
+): Promise<ImportedSession> {
   const file = resolve(path);
   let text: string;
   try {
@@ -33,7 +27,7 @@ export async function importFile(
     throw new Error(`Can't import ${file}: This file is not a whystate export: it isn't JSON.`);
   }
   try {
-    return (await ask('import_session', { export: document })) as ImportResult;
+    return (await ask('import_session', { export: document })) as ImportedSession;
   } catch (error) {
     throw new Error(`Can't import ${file}: ${errorMessage(error)}`, { cause: error });
   }

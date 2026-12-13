@@ -291,6 +291,10 @@ describe('export and import', () => {
     expect(noFile).toMatchObject({ code: 1, stdout: '' });
     expect(noFile.stderr).toContain('whystate import <file>');
 
+    const twoFiles = await runCli(['import', 'current.json', 'current.json', '--port', port], { cwd: dir });
+    expect(twoFiles).toMatchObject({ code: 1, stdout: '' });
+    expect(twoFiles.stderr).toContain('one file at a time');
+
     expect(await sessions()).toEqual(sessionsBefore);
   });
 

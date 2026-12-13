@@ -40,8 +40,9 @@ if (values.help) {
 } else if (command === 'mcp') {
   await serveMcp(port);
 } else if (command === 'import') {
-  const file = positionals[1];
+  const [, file, ...extra] = positionals;
   if (file === undefined) fail('whystate import needs the export file to load.');
+  if (extra.length > 0) fail(`whystate import loads one file at a time; unexpected: ${extra.join(' ')}`);
   await runImport(file, port);
 } else {
   fail(`Unknown command: ${command}`);
