@@ -1,3 +1,4 @@
+import { Component, inject } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { patchState, signalStore, withMethods, withState } from '@ngrx/signals';
 import { provideWhyState, withWhyState } from './public-api';
@@ -13,6 +14,13 @@ const CartStore = signalStore(
   })),
   withWhyState('cart'),
 );
+
+const NoteStore = signalStore(withState({ text: '' }), withWhyState('note'));
+
+@Component({ selector: 'app-note', template: '', providers: [NoteStore] })
+class NoteComponent {
+  readonly note = inject(NoteStore);
+}
 
 /** See `reconnect` in `offline.spec.ts`: a wait on the app's reconnect allows its longest backoff. */
 const reconnect = { timeout: 20_000 };
@@ -71,6 +79,28 @@ describe('reloads', () => {
     const error = await seam.agent.callError('diff', { store: 'cart', at1: beforeReload!.id });
     expect(error).toContain('cart#1');
     expect(error).toContain('cart#2');
+  });
+
+  it('ends only the instances still live when the tab reloads', async () => {
+    openApp();
+    TestBed.createComponent(NoteComponent).destroy();
+    await seam.agent.entries([
+      { store: 'cart#1', kind: 'created' },
+      { store: 'note#1', kind: 'created' },
+      { store: 'note#1', kind: 'destroyed' },
+    ]);
+
+    reload().add(2);
+
+    await seam.agent.entries([
+      { store: 'cart#1', kind: 'created' },
+      { store: 'note#1', kind: 'created' },
+      { store: 'note#1', kind: 'destroyed' },
+      { kind: 'reload' },
+      { store: 'cart#1', kind: 'destroyed' },
+      { store: 'cart#2', kind: 'created' },
+      { store: 'cart#2', kind: 'change' },
+    ]);
   });
 
   describe('a reconnect without a reload', { timeout: 2 * reconnect.timeout }, () => {

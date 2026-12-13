@@ -119,7 +119,7 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
       description:
         'Lists the event log of a session, oldest first. Each entry has an id, a `kind` and a time. ' +
         'Kind `change` is one state change (each patchState is one), with the paths it changed, its cause and the `route` (URL) the app was on, null before the first navigation or without the router; kinds `created` and `destroyed` record a store instance starting and ending, and `created` names the providing component if any. ' +
-        'Kind `reload` records the tab reloading, with the `url` the reloaded page runs on; the `destroyed` entries of the instances that died with the old page follow it, and it has no store, so a store, path or method filter leaves it out. ' +
+        'Kind `reload` records the tab reloading, with the `url` the reloaded page runs on (null if unknown); the `destroyed` entries of the instances that died with the old page follow it, and it has no store, so a store, path or method filter leaves it out. ' +
         'In apps that use the router, kind `navigation` records the app moving to a `route` (URL after redirects); it has no store, and a store, path or method filter leaves it out. ' +
         'In apps that use the NgRx events plugin, kind `event` records an event dispatched to the app\'s global dispatcher, with its type in `event` (such as `[Cart] itemAdded`); ' +
         'it comes before the changes its `withReducer` and `withEventHandlers` handlers made synchronously, which have it in their chain. It has no store, and a store, path or method filter leaves it out. ' +

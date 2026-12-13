@@ -154,7 +154,7 @@ export class Sessions {
   connect(sessionId: string, hello: Pick<HelloMessage, 'url' | 'pageId' | 'time'>, now: number): void {
     const session = this.#sessions.get(sessionId) ?? this.#create(sessionId, now);
     const url = typeof hello.url === 'string' ? hello.url : undefined;
-    const pageId = typeof hello.pageId === 'string' ? hello.pageId : undefined;
+    const pageId = hello.pageId;
     session.sockets += 1;
     session.url = url ?? session.url;
     session.lastActiveAt = now;
