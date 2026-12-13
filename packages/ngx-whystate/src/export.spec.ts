@@ -5,7 +5,7 @@ import { Component, inject } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { patchState, signalStore, withMethods, withState } from '@ngrx/signals';
 import { provideWhyState, withWhyState } from './public-api';
-import { connectAgent, type Agent, type Entry, useSeamOne } from './testing/harness';
+import { connectAgent, freePort, runCli, type Agent, type Entry, useSeamOne } from './testing/harness';
 
 const CartStore = signalStore(
   { providedIn: 'root' },
@@ -233,6 +233,68 @@ describe('export and import', () => {
     expect(await seam.agent.callError('import_session', { path: notExport })).toContain('not a whystate export');
     expect(await seam.agent.callError('import_session', { path: notJson })).toContain('not a whystate export');
     expect(await seam.agent.callError('import_session', { path: join(dir, 'missing.json') })).toContain("Can't read");
+    expect(await sessions()).toEqual(sessionsBefore);
+  });
+
+  it('imports an export from the command line as import_session does, printing the new session id', async () => {
+    const cart = openApp();
+    cart.addItem('apple', 3);
+    cart.place();
+    await seam.agent.entries([{ kind: 'created' }, { kind: 'change' }, { kind: 'change' }, { kind: 'change' }]);
+    const live = await answers(seam.agent);
+    await exportTo('bug.whystate.json');
+
+    // The file is relative to the command's working directory.
+    const run = await runCli(['import', 'bug.whystate.json', '--port', String(seam.daemon.port)], { cwd: dir });
+
+    expect(run).toEqual({ code: 0, stdout: expect.stringMatching(/^\S+\n$/), stderr: '' });
+    const session = run.stdout.trim();
+    expect(await sessions()).toEqual([
+      expect.objectContaining({ imported: false, connected: true, mostRecentlyActive: true }),
+      expect.objectContaining({ id: session, imported: true, connected: false, mostRecentlyActive: false }),
+    ]);
+    expect(await answers(seam.agent, session)).toEqual(live);
+  });
+
+  it('exits non-zero from the command line, saying why, when it cannot import', async () => {
+    openApp().addItem('apple', 3);
+    await seam.agent.entries([{ kind: 'created' }, { kind: 'change' }, { kind: 'change' }]);
+    const { path } = await exportTo('current.json');
+    const current = JSON.parse(readFileSync(path, 'utf8')) as { formatVersion: number };
+    writeFileSync(join(dir, 'future.json'), JSON.stringify({ ...current, formatVersion: current.formatVersion + 1 }));
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'some-app' }));
+    const sessionsBefore = await sessions();
+    const port = String(seam.daemon.port);
+    const importing = (file: string, onPort = port) => runCli(['import', file, '--port', onPort], { cwd: dir });
+
+    const missing = await importing('missing.json');
+    expect(missing).toMatchObject({ code: 1, stdout: '' });
+    expect(missing.stderr).toContain(`Can't read ${join(dir, 'missing.json')}`);
+
+    const future = await importing('future.json');
+    expect(future).toMatchObject({ code: 1, stdout: '' });
+    expect(future.stderr).toContain(`export format version ${current.formatVersion + 1}`);
+    expect(future.stderr).toContain(`reads only export format version ${current.formatVersion}`);
+
+    const notExport = await importing('package.json');
+    expect(notExport).toMatchObject({ code: 1, stdout: '' });
+    expect(notExport.stderr).toContain('not a whystate export');
+
+    // With no daemon on the port, it says so, and starts none: a new daemon would have no app to serve.
+    const idle = String(await freePort());
+    const noDaemon = await importing('current.json', idle);
+    expect(noDaemon).toMatchObject({ code: 1, stdout: '' });
+    expect(noDaemon.stderr).toContain(`No whystate daemon is running on port ${idle}`);
+    expect(await fetch(`http://127.0.0.1:${idle}/health`).then(() => 'answers', () => 'nothing there')).toBe('nothing there');
+
+    const noFile = await runCli(['import', '--port', port], { cwd: dir });
+    expect(noFile).toMatchObject({ code: 1, stdout: '' });
+    expect(noFile.stderr).toContain('whystate import <file>');
+
+    const twoFiles = await runCli(['import', 'current.json', 'current.json', '--port', port], { cwd: dir });
+    expect(twoFiles).toMatchObject({ code: 1, stdout: '' });
+    expect(twoFiles.stderr).toContain('one file at a time');
+
     expect(await sessions()).toEqual(sessionsBefore);
   });
 

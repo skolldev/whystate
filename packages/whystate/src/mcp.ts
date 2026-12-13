@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { z } from 'zod';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -6,6 +6,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { CAUSE_GUIDE, TAGGED_VALUES_GUIDE } from '@whystate/protocol';
 import { DaemonClient, errorMessage } from './daemon-api.ts';
+import { importFile } from './import-file.ts';
 import type { SessionExport } from './sessions.ts';
 import { WHYSTATE_VERSION } from './version.ts';
 
@@ -19,12 +20,8 @@ export async function serveMcp(port: number): Promise<void> {
   const daemon = new DaemonClient(port);
   const server = new McpServer({ name: 'whystate', version: WHYSTATE_VERSION });
 
-  /** Runs a query on the daemon, throwing the daemon's error if it refuses. */
-  const ask = async (tool: string, args: Record<string, unknown>): Promise<unknown> => {
-    const response = await daemon.query(tool, args);
-    if ('error' in response) throw new Error(response.error);
-    return response.result;
-  };
+  /** Runs a query on the daemon, starting it if need be, and throwing the daemon's error if it refuses. */
+  const ask = (tool: string, args: Record<string, unknown>): Promise<unknown> => daemon.ask(tool, args);
 
   /** Shows a tool's result, or its error, to the agent. */
   const answer = async (run: () => Promise<unknown>): Promise<CallToolResult> => {
@@ -250,27 +247,7 @@ export async function serveMcp(port: number): Promise<void> {
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
     },
-    ({ path }) =>
-      answer(async () => {
-        const file = resolve(path);
-        let text: string;
-        try {
-          text = await readFile(file, 'utf8');
-        } catch (error) {
-          throw new Error(`Can't read ${file}: ${errorMessage(error)}`, { cause: error });
-        }
-        let document: unknown;
-        try {
-          document = JSON.parse(text);
-        } catch {
-          throw new Error(`Can't import ${file}: This file is not a whystate export: it isn't JSON.`);
-        }
-        try {
-          return await ask('import_session', { export: document });
-        } catch (error) {
-          throw new Error(`Can't import ${file}: ${errorMessage(error)}`, { cause: error });
-        }
-      }),
+    ({ path }) => answer(() => importFile(path, ask)),
   );
 
   await server.connect(new StdioServerTransport());

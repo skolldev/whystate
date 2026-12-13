@@ -16,6 +16,32 @@ import { provideWhyState } from '../public-api';
 const cli = join(dirname(createRequire(import.meta.url).resolve('whystate/package.json')), 'src', 'cli.ts');
 export const cliCommand = { command: process.execPath, args: ['--conditions=source', cli] };
 
+export interface CliRun {
+  /** The exit code. */
+  code: number | null;
+  stdout: string;
+  stderr: string;
+}
+
+/**
+ * Runs a one-shot `whystate` command, such as `import <file>`, in `cwd`
+ * (default: the test's), and waits for it to exit.
+ */
+export function runCli(args: string[], options: { cwd?: string } = {}): Promise<CliRun> {
+  const child = spawn(cliCommand.command, [...cliCommand.args, ...args], {
+    cwd: options.cwd,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let stdout = '';
+  let stderr = '';
+  child.stdout.setEncoding('utf8').on('data', (chunk: string) => (stdout += chunk));
+  child.stderr.setEncoding('utf8').on('data', (chunk: string) => (stderr += chunk));
+  return new Promise((resolve, reject) => {
+    child.once('error', reject);
+    child.once('close', (code) => resolve({ code, stdout, stderr }));
+  });
+}
+
 export interface Daemon {
   port: number;
   /** What an app passes to `provideWhyState({ url })`. */

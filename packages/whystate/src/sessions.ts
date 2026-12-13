@@ -568,7 +568,7 @@ export class Sessions {
    * ids. Refuses anything that isn't an export in this format version, before
    * storing any of it, so that every later query on it can be answered.
    */
-  importSession(document: unknown) {
+  importSession(document: unknown): ImportedSession {
     const parsed = parseExport(document);
     const id = crypto.randomUUID();
     const session: Session = {
@@ -614,6 +614,13 @@ const EXPORT_FORMAT = 'whystate-export';
  * an export in any other version is refused, with no migration during 0.x (ADR 29).
  */
 export const EXPORT_FORMAT_VERSION = 1;
+
+/** What `import_session` answers: the new imported session's id, its entry count and its ISO export time. */
+export interface ImportedSession {
+  session: string;
+  entries: number;
+  exportedAt: string;
+}
 
 /**
  * An export: one session's event log as `JSON.stringify` writes it to a file.

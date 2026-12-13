@@ -31,15 +31,30 @@ export class DaemonClient {
     this.#base = `http://${DAEMON_HOST}:${port}`;
   }
 
-  /** Runs a query, starting the daemon first if none is running. */
-  async query(tool: string, args: Record<string, unknown>): Promise<QueryResponse> {
-    await this.ensureRunning();
+  /**
+   * Runs a query, starting the daemon first if none is running. With
+   * `start: false`, it throws instead when no daemon is running, as for a
+   * command that only makes sense against a daemon an app already uses.
+   */
+  async query(tool: string, args: Record<string, unknown>, { start = true } = {}): Promise<QueryResponse> {
+    if (start) {
+      await this.ensureRunning();
+    } else if (!(await this.#isRunning())) {
+      throw new Error(`No whystate daemon is running on port ${this.#port}. Start one with \`npx whystate\`, or pass --port to reach another.`);
+    }
     const response = await fetch(`${this.#base}/query`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ tool, args } satisfies QueryRequest),
     });
     return (await response.json()) as QueryResponse;
+  }
+
+  /** Like `query`, but returns the result, throwing the daemon's error if it refuses. */
+  async ask(tool: string, args: Record<string, unknown>, options?: { start?: boolean }): Promise<unknown> {
+    const response = await this.query(tool, args, options);
+    if ('error' in response) throw new Error(response.error);
+    return response.result;
   }
 
   /** Starts the daemon as a detached background process unless one already answers on the port. */
