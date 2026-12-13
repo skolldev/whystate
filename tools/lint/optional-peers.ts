@@ -4,7 +4,8 @@
 // - its source never imports a peer it marks optional statically, since an app
 //   without that peer would then fail to build. `import type` is fine: it is
 //   erased. Spec files aren't checked.
-// Run by `pnpm lint`.
+// Run by `pnpm lint`. Takes the packages directory as its argument, `packages` by
+// default; `optional-peers-fails.ts` runs it on a fixture to prove it can fail.
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import ts from 'typescript';
@@ -19,7 +20,7 @@ interface PackageJson {
   peerDependenciesMeta?: Record<string, { optional?: boolean }>;
 }
 
-const packagesDir = 'packages';
+const packagesDir = process.argv[2] ?? 'packages';
 const problems: string[] = [];
 
 for (const dir of readdirSync(packagesDir)) {

@@ -41,6 +41,10 @@ The orchestrator (`.sandcastle/`) is not product code, so the parent spec's seam
 - **The host's git config is kept out**: the test points `GIT_CONFIG_GLOBAL` at a file of its own and sets `GIT_CONFIG_NOSYSTEM`.
 - **Assert on the repo afterwards**, not only on the returned result: `HEAD`, the files, whether a merge is still in progress. The bugs these tests guard against left the result looking right and the branch wrong.
 
+## Repo tooling
+
+The scripts under `tools/lint/` are not product code either, so the parent spec's seams don't cover them, and they get no tests. Instead each one proves it can fail: a fixture under `tools/lint/fixtures/` breaks its rule, and `pnpm lint` runs the script on it and fails unless the script does. Example: `tools/lint/optional-peers-fails.ts` runs the peer lint, `optional-peers.ts`, on `fixtures/packages/` and expects exit code 1 and each problem named. A new lint script takes its input as an argument, so it can run on a fixture, and gets a fixture and a self-check step of its own. Fixtures are kept out of `eslint .`, and out of the pnpm workspace, which takes `tools/*` one level deep only.
+
 ## Environment traps
 
 Each of these cost a failed run. Their fixes are in `angular.json`, `tsconfig.spec.json`, `vitest-base.config.ts` and `src/test-setup.ts`, and for the demo app in `packages/demo`'s `tsconfig.app.json` and `angular.json`. Don't undo them.

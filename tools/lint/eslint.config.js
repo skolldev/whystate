@@ -9,6 +9,8 @@ export default defineConfig(
       '**/node_modules/',
       '**/.angular/',
       '.claude/',
+      // Fixtures that break a rule on purpose, for the tools/lint scripts to fail on.
+      'tools/lint/fixtures/',
       // The orchestrator's sources are linted; its gitignored runtime files are not.
       '.sandcastle/worktrees/',
       '.sandcastle/context/',
