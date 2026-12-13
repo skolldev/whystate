@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
 import { DAEMON_HOST, DEFAULT_PORT } from '@whystate/protocol';
+import { DaemonClient, errorMessage } from './daemon-api.ts';
 import { startDaemon } from './daemon.ts';
+import { importFile } from './import-file.ts';
 import { DEFAULT_MAX_ENTRIES } from './sessions.ts';
 import { serveMcp } from './mcp.ts';
 
@@ -9,7 +11,10 @@ const usage = `Usage:
   whystate [--port <port>] [--max-entries <n>]
                                  Start the daemon (default port ${DEFAULT_PORT}), keeping the
                                  last n log entries per session (default ${DEFAULT_MAX_ENTRIES})
-  whystate mcp [--port <port>]   Serve MCP over stdio, starting the daemon if it isn't running`;
+  whystate mcp [--port <port>]   Serve MCP over stdio, starting the daemon if it isn't running
+  whystate import <file> [--port <port>]
+                                 Load an export into the running daemon as a new imported
+                                 session, and print its id`;
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -34,6 +39,10 @@ if (values.help) {
   await runDaemon(port, maxEntries);
 } else if (command === 'mcp') {
   await serveMcp(port);
+} else if (command === 'import') {
+  const file = positionals[1];
+  if (file === undefined) fail('whystate import needs the export file to load.');
+  await runImport(file, port);
 } else {
   fail(`Unknown command: ${command}`);
 }
@@ -47,6 +56,18 @@ async function runDaemon(port: number, maxEntries: number): Promise<void> {
       fail(`Port ${port} is already in use. A whystate daemon may already be running; pass --port to use another port.`);
     }
     throw error;
+  }
+}
+
+/** Like import_session, but against a daemon that is already running: one this command started would have no app to serve. */
+async function runImport(file: string, port: number): Promise<void> {
+  const daemon = new DaemonClient(port);
+  try {
+    const { session } = await importFile(file, (tool, args) => daemon.ask(tool, args, { start: false }));
+    console.log(session);
+  } catch (error) {
+    console.error(`whystate import: ${errorMessage(error)}`);
+    process.exit(1);
   }
 }
 

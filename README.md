@@ -53,7 +53,7 @@ Needs Angular 22+, `@ngrx/signals` 22+, `@angular/router` 22+, RxJS 7.4+ and Nod
 
 4. Start the app in dev mode, use it, then ask your agent what happened.
 
-MCP tools so far: `list_sessions`, `list_stores`, `get_state(store, path?, at?)`, `list_changes(store?, path?, since?, limit?)` (the event log: changes, store creation and destruction, navigations, NgRx events), `get_change(id)`, `export_session(path)` and `import_session(path)`. None changes the app. `export_session` saves a session to a JSON file, which `import_session` loads again as a read-only imported session that every log tool answers on; the `whystate mcp` process reads and writes the file, relative to its working directory, and never overwrites one.
+MCP tools so far: `list_sessions`, `list_stores`, `get_state(store, path?, at?)`, `list_changes(store?, path?, since?, limit?)` (the event log: changes, store creation and destruction, navigations, NgRx events), `get_change(id)`, `export_session(path)` and `import_session(path)`. None changes the app. `export_session` saves a session to a JSON file, which `import_session` loads again as a read-only imported session that every log tool answers on; the `whystate mcp` process reads and writes the file, relative to its working directory, and never overwrites one. Without an agent, `npx whystate import <file>` loads an export into the running daemon the same way and prints the new session's id.
 
 ## What the event log holds
 
@@ -112,7 +112,7 @@ pnpm workspace, Node 24:
 
 `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`. Tests run the CLI from source (`node --conditions=source`), so they need no build.
 
-- Packages: `ngx-whystate` (the Angular library: `withWhyState('cart')`, `provideWhyState()`) and `whystate` (CLI: `npx whystate`, `npx whystate mcp`).
+- Packages: `ngx-whystate` (the Angular library: `withWhyState('cart')`, `provideWhyState()`) and `whystate` (CLI: `npx whystate`, `npx whystate mcp`, `npx whystate import <file>`).
 - Terms: [GLOSSARY.md](GLOSSARY.md)
 - Decisions: [docs/adr/](docs/adr/)
 - First slice: [ADR 23](docs/adr/0023-first-slice.md)
