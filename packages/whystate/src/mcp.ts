@@ -42,7 +42,7 @@ export async function serveMcp(port: number): Promise<void> {
     {
       description:
         'Lists the sessions the whystate daemon knows about. Live sessions come first, one per app instance (browser tab), newest activity first, each `connected` or not. ' +
-        'Imported sessions, loaded from an export with import_session, come after them, most recently imported first: each has `imported: true` and `exportedAt`, the time it was exported, and is never connected. ' +
+        'Imported sessions, loaded from an export with import_session, come after them, most recently imported first: each has `imported: true` and `exportedAt`, the time it was exported, keeps the `url`, `firstSeenAt` and `lastActiveAt` of the session that was exported, and is never connected. ' +
         'Other tools default to the live session marked mostRecentlyActive; when there is no live session, to the most recently imported one. An imported session is never mostRecentlyActive.',
       annotations: { readOnlyHint: true },
     },
@@ -155,7 +155,7 @@ export async function serveMcp(port: number): Promise<void> {
   );
 
   /** Where a path an agent passed points: a relative one resolves against this process's working directory. */
-  const exportPath = (description: string) =>
+  const filePath = (description: string) =>
     z
       .string()
       .min(1)
@@ -169,12 +169,12 @@ export async function serveMcp(port: number): Promise<void> {
       description:
         'Saves a session to a new JSON file, an export, so that it can be loaded again with import_session, here or on another machine, such as from a bug report. ' +
         'The file holds the export format version, the whystate version that wrote it, the time of the export, the session\'s metadata, and the entries still in its log with the state snapshots they carry: enough for get_state with `at` to work on every entry after import, including the oldest. ' +
-        'Exporting a live session copies its log as it stands at that moment; the app keeps recording, and later entries are not in the file. ' +
+        'Exporting a live session copies its log as it stands at that moment; the app keeps recording, and later entries are not in the file. An imported session can be exported again. ' +
         'This MCP server writes the file; the daemon never touches disk. ' +
         'Returns the absolute `path` of the file, the number of `entries` it holds and the id of the `session` exported. ' +
         'The file\'s layout is internal and may change in any 0.x release: only a whystate that reads the same export format version can import it.',
       inputSchema: {
-        path: exportPath(
+        path: filePath(
           'Where to write the export, such as `bug-42.whystate.json`. Its folder must exist. An existing file is never overwritten: the call fails instead.',
         ),
         session,
@@ -204,11 +204,11 @@ export async function serveMcp(port: number): Promise<void> {
         'Loads an export written by export_session into the daemon as a new imported session, and returns its `session` id, the number of `entries` it holds and when it was exported (`exportedAt`). ' +
         'Each import creates a new session with a new id, so importing the same file twice gives two sessions. ' +
         'An imported session is read-only: no app ever connects to it, and it stays until the daemon stops. It keeps the exported entry ids, so ids in a bug report still point at the right entries, ' +
-        'and list_stores, get_state, list_changes and get_change answer on it as they did on the session that was exported. Pass its id as `session`, or use the default when there is no live session. ' +
+        'and list_stores, get_state, list_changes and get_change answer on it as they did on the session that was exported; an entry that had already been dropped from the log is not in the export. Pass its id as `session`, or use the default when there is no live session. ' +
         'This MCP server reads the file; the daemon never touches disk. ' +
         'A file in another export format version is refused with an error naming both versions, and a file that is not a whystate export is refused before anything is loaded.',
       inputSchema: {
-        path: exportPath('The export file to load.'),
+        path: filePath('The export file to load.'),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
     },

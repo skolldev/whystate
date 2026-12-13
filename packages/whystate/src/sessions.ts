@@ -595,17 +595,21 @@ interface ParsedExport {
 
 /**
  * Checks that `document` is an export in this format version that every query
- * can answer from, and rebuilds the instances and log from it: each instance's
- * current state is replayed from its base, which also checks every patch applies.
+ * can answer from, and rebuilds the instances and log from it, copying only
+ * the fields queries read. Each instance's current state is replayed from its
+ * base, which also checks every patch applies.
  */
 function parseExport(document: unknown): ParsedExport {
   if (!isRecord(document) || document['format'] !== EXPORT_FORMAT) {
     throw new QueryError('This file is not a whystate export.');
   }
-  if (document['formatVersion'] !== EXPORT_FORMAT_VERSION) {
+  const version = document['formatVersion'];
+  if (typeof version !== 'number') throw new QueryError('This file is not a whystate export: it names no export format version.');
+  if (version !== EXPORT_FORMAT_VERSION) {
+    const writer = typeof document['whystateVersion'] === 'string' ? `whystate ${document['whystateVersion']}` : 'an unknown whystate';
     throw new QueryError(
-      `This export is in export format version ${String(document['formatVersion'])}, written by whystate ${String(document['whystateVersion'])}; ` +
-        `this whystate (${WHYSTATE_VERSION}) reads only export format version ${EXPORT_FORMAT_VERSION}. Import it with a whystate version that writes version ${String(document['formatVersion'])}.`,
+      `This export is in export format version ${version}, written by ${writer}; ` +
+        `this whystate (${WHYSTATE_VERSION}) reads only export format version ${EXPORT_FORMAT_VERSION}. Import it with a whystate version that reads version ${version}.`,
     );
   }
   const invalid = (reason: string) => new QueryError(`This file is not a valid whystate export: ${reason}.`);
@@ -624,7 +628,15 @@ function parseExport(document: unknown): ParsedExport {
   ) {
     throw invalid('its session must have an id, times and the newest entry id');
   }
-  const lastEntryId = session['lastEntryId'] as number;
+  const lastEntryId = session['lastEntryId'];
+  const metadata = {
+    id: session['id'],
+    url: session['url'] as string | undefined,
+    firstSeenAt: session['firstSeenAt'],
+    lastActiveAt: session['lastActiveAt'],
+    lastEntryId,
+  };
+  const isRecorded = (id: unknown, min = 1) => isEntryId(id, min) && id <= lastEntryId;
 
   if (!Array.isArray(document['instances'])) throw invalid('instances must be a list');
   const instances = document['instances'].map((value: unknown, index): StoreInstance => {
@@ -635,25 +647,57 @@ function parseExport(document: unknown): ParsedExport {
       !Number.isInteger(value['instance']) ||
       !isOptional(value['component'], isString) ||
       !isTime(value['createdAt']) ||
+      !isRecorded(value['createdEntry']) ||
+      // Destroyed after it was created, with the time and the entry of its destruction both or neither.
       !isOptional(value['destroyedAt'], isTime) ||
-      !isOptional(value['destroyedEntry'], isEntryId) ||
-      !isEntryId(value['createdEntry']) ||
-      !isOptional(value['replacedAfter'], (id) => isEntryId(id, 0)) ||
+      !isOptional(value['destroyedEntry'], (id) => isRecorded(id, (value['createdEntry'] as number) + 1)) ||
+      (value['destroyedAt'] === undefined) !== (value['destroyedEntry'] === undefined) ||
+      // Replaced after its creation and any destruction.
+      !isOptional(value['replacedAfter'], (id) =>
+        isRecorded(id, (value['destroyedEntry'] as number | undefined) ?? (value['createdEntry'] as number)),
+      ) ||
       value['base'] === undefined
     ) {
       throw invalid(`instance ${index} is malformed`);
     }
-    const store = value as unknown as ExportedInstance;
-    return { ...store, state: store.base };
+    return {
+      id: value['id'],
+      name: value['name'],
+      instance: value['instance'] as number,
+      component: value['component'] as string | undefined,
+      createdAt: value['createdAt'],
+      destroyedAt: value['destroyedAt'] as number | undefined,
+      destroyedEntry: value['destroyedEntry'] as number | undefined,
+      createdEntry: value['createdEntry'] as number,
+      replacedAfter: value['replacedAfter'] as number | undefined,
+      base: value['base'] as JsonValue,
+      state: value['base'] as JsonValue,
+    };
   });
+  // Instances with the same id follow one another: each one before the last was replaced before the next was created.
+  const byId = new Map<string, StoreInstance[]>();
+  for (const store of instances) byId.set(store.id, [...(byId.get(store.id) ?? []), store]);
+  for (const [id, sameId] of byId) {
+    sameId.sort((a, b) => a.createdEntry - b.createdEntry);
+    for (let index = 1; index < sameId.length; index += 1) {
+      const replaced = sameId[index - 1]!.replacedAfter;
+      if (replaced === undefined || replaced >= sameId[index]!.createdEntry) {
+        throw invalid(`the instances of ${id} overlap`);
+      }
+    }
+  }
   const instanceAt = (index: unknown, where: string): StoreInstance => {
     if (!Number.isInteger(index) || instances[index as number] === undefined) throw invalid(`${where} names no instance`);
     return instances[index as number]!;
   };
 
+  // The current instances: exactly those no reload replaced.
   if (!Array.isArray(document['stores'])) throw invalid('stores must be a list');
   const stores = document['stores'].map((index: unknown) => instanceAt(index, 'stores'));
-  if (new Set(stores.map((store) => store.id)).size !== stores.length) throw invalid('stores names a store id twice');
+  const current = instances.filter((store) => store.replacedAfter === undefined);
+  if (new Set(stores).size !== stores.length || stores.length !== current.length || !current.every((store) => stores.includes(store))) {
+    throw invalid('stores must list each instance that was not replaced, once');
+  }
 
   if (!Array.isArray(document['entries'])) throw invalid('entries must be a list');
   const entries: unknown[] = document['entries'];
@@ -664,40 +708,53 @@ function parseExport(document: unknown): ParsedExport {
     if (!isRecord(value) || value['id'] !== id || !isTime(value['time'])) {
       throw invalid(`entry ${index} must have id #${id} and a time`);
     }
-    const entry = value as unknown as ExportedEntry;
-    switch (entry.kind) {
+    const time = value['time'];
+    switch (value['kind']) {
       case 'change': {
-        const store = instanceAt(entry.store, `entry #${id}`);
+        const store = instanceAt(value['store'], `change #${id}`);
+        const { patch, cause, stack, route, state } = value;
         if (
-          !isPatch(entry.patch) ||
-          !isCause(entry.cause) ||
-          typeof entry.stack !== 'string' ||
-          !isOptional(entry.route, isString)
+          !isPatch(patch) ||
+          // A patch into `__proto__` would reach Object.prototype when applied.
+          patch.some((operation) => parsePointer(operation.path).includes('__proto__')) ||
+          !isCause(cause) ||
+          typeof stack !== 'string' ||
+          !isOptional(route, isString) ||
+          // A snapshot is a state; null would read as a snapshot to queries but as none to the replay below.
+          state === null ||
+          id <= store.createdEntry ||
+          id > (store.replacedAfter ?? Infinity)
         ) {
-          throw invalid(`change #${id} is malformed`);
+          throw invalid(`change #${id} is malformed, or its instance did not exist then`);
         }
         try {
-          store.state = entry.state ?? applyPatch(store.state, entry.patch);
+          store.state = (state as JsonValue | undefined) ?? applyPatch(store.state, patch);
         } catch (error) {
           throw invalid(`the patch of change #${id} does not apply: ${error instanceof Error ? error.message : String(error)}`);
         }
-        return { ...entry, store };
+        return { kind: 'change', id, store, time, patch, state: state as JsonValue | undefined, stack, route: route as string | undefined, cause };
       }
       case 'created':
-      case 'destroyed':
-        return { ...entry, store: instanceAt(entry.store, `entry #${id}`) };
+      case 'destroyed': {
+        const kind = value['kind'];
+        const store = instanceAt(value['store'], `entry #${id}`);
+        if ((kind === 'created' ? store.createdEntry : store.destroyedEntry) !== id) {
+          throw invalid(`entry #${id} is not the ${kind} entry of its instance`);
+        }
+        return { kind, id, store, time };
+      }
       case 'navigation':
-        if (typeof entry.route !== 'string') throw invalid(`navigation #${id} must have a route`);
-        return entry;
+        if (typeof value['route'] !== 'string') throw invalid(`navigation #${id} must have a route`);
+        return { kind: 'navigation', id, time, route: value['route'] };
       case 'event':
-        if (typeof entry.event !== 'string') throw invalid(`event #${id} must have its type`);
-        return entry;
+        if (typeof value['event'] !== 'string') throw invalid(`event #${id} must have its type`);
+        return { kind: 'event', id, time, event: value['event'], payload: value['payload'] as JsonValue | undefined };
       default:
         throw invalid(`entry #${id} is of no known kind`);
     }
   });
 
-  return { exportedAt, session: session as unknown as SessionExport['session'], instances, stores, log };
+  return { exportedAt, session: metadata, instances, stores, log };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -708,12 +765,13 @@ function isString(value: unknown): value is string {
   return typeof value === 'string';
 }
 
+/** A time a Date can hold, in milliseconds. */
 function isTime(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value);
+  return typeof value === 'number' && Math.abs(value) <= 8.64e15;
 }
 
 function isEntryId(value: unknown, min = 1): value is number {
-  return Number.isInteger(value) && (value as number) >= min;
+  return Number.isSafeInteger(value) && (value as number) >= min;
 }
 
 function isOptional(value: unknown, check: (value: unknown) => boolean): boolean {
