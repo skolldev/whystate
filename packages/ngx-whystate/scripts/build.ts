@@ -1,4 +1,8 @@
 // Builds ngx-whystate into dist/, the folder that is packed and published.
+// First it builds @whystate/protocol with its own build script: ng build reads
+// the protocol's types from packages/protocol/dist, and without them fails
+// with misleading errors, such as `never` types in connection.ts. So the
+// library builds on its own in a fresh checkout, not only through pnpm -r.
 // The Angular CLI's library build (ng-packagr) leaves every bare import
 // external, so its bundle still imports @whystate/protocol, which is never
 // published (#81). esbuild then bundles the protocol into it from its sources,
@@ -16,7 +20,17 @@ process.chdir(resolve(import.meta.dirname, '..'));
 const bundle = 'dist/fesm2022/ngx-whystate.mjs';
 const types = 'dist/types/ngx-whystate.d.ts';
 
-const ng = spawnSync(join('node_modules', '.bin', 'ng'), ['build', 'ngx-whystate'], { stdio: 'inherit', shell: process.platform === 'win32' });
+const shell = process.platform === 'win32';
+
+const protocol = spawnSync('pnpm', ['--dir', join('..', 'protocol'), 'run', 'build'], { stdio: 'inherit', shell });
+if (protocol.status !== 0) {
+  // No status and an error: pnpm itself couldn't be started, so say why.
+  if (protocol.error) console.error(`build: could not run pnpm: ${protocol.error.message}`);
+  console.error('build: building @whystate/protocol failed, so ngx-whystate was not built.');
+  process.exit(protocol.status ?? 1);
+}
+
+const ng = spawnSync(join('node_modules', '.bin', 'ng'), ['build', 'ngx-whystate'], { stdio: 'inherit', shell });
 if (ng.status !== 0) process.exit(ng.status ?? 1);
 
 const { dependencies, peerDependencies } = JSON.parse(readFileSync('package.json', 'utf8')) as {
