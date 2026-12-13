@@ -14,6 +14,7 @@
   "scripts": {
     "build": "node scripts/build.ts",
     "typecheck": "tsc --noEmit",
+    "test": "vitest run",
     "check:packed": "node scripts/check-packed-install.ts"
   },
   "dependencies": {
@@ -26,6 +27,7 @@
     "@types/ws": "^8.18.2",
     "@whystate/protocol": "workspace:*",
     "esbuild": "^0.28.2",
-    "typescript": "~6.0.3"
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2"
   }
 }

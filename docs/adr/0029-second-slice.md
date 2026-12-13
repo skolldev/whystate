@@ -10,7 +10,7 @@ Answer one question: can an agent find when a value went wrong without paging th
   - `find_first` tests the value at the path after each change, from `since` or the oldest entry. Its conditions: `equals`, `is null`, `is NaN`, `matches` (strings only).
   - `diff` covers one store instance, with an optional path.
 - Session export and import: `export_session`, `import_session` and `whystate import <file>`. An import is a read-only imported session. A file in any other export format version is refused; there are no migrations during 0.x.
-- Seam 3: a recorded session file in, MCP answers out. Its fixtures are checked-in exports, made by a checked-in generator script.
+- Seam 3: a recorded session file in, MCP answers out. Its fixtures are checked-in exports, made by a checked-in generator script. Built in #90: the generator drives seam 1's stores under `ng test` (`pnpm fixtures`), and rewrites the session id, the times and the stacks so that rerunning it with no format change leaves no diff. The harness, `useSeamThree()`, and the fixtures live in `packages/whystate/test/`, run by Vitest without Angular.
 
 ## Order
 1. Publishing to npm (#81) goes first, so that the pilot can start.

@@ -1,0 +1,68 @@
+import { describe, expect, it } from 'vitest';
+import { readFixture, useSeamThree } from './harness.ts';
+
+interface Entry {
+  id: number;
+  kind: string;
+  store?: string;
+}
+
+describe('importing an export', () => {
+  describe('of the shop fixture', () => {
+    const seam = useSeamThree('shop');
+
+    it('lists every store instance, the destroyed one too, in the session tools default to', async () => {
+      expect(await seam.agent.call('list_sessions')).toMatchObject([{ id: seam.session, imported: true }]);
+      expect(await seam.agent.call('list_stores')).toMatchObject([
+        { store: 'cart#1', alive: true },
+        { store: 'note#1', alive: false },
+        { store: 'note#2', alive: true },
+      ]);
+    });
+  });
+
+  describe('of a capped log', () => {
+    const seam = useSeamThree('capped');
+
+    it('answers get_state with `at` at the oldest entry still in the log', async () => {
+      const entries = (await seam.agent.call('list_changes')) as Entry[];
+      const [oldest] = entries;
+      // Its creation, and the changes right after it, were dropped to the cap.
+      expect(entries).not.toContainEqual(expect.objectContaining({ kind: 'created' }));
+      expect(oldest).toMatchObject({ kind: 'change', store: 'cart#1', paths: ['items'] });
+
+      expect(await seam.agent.call('get_state', { store: 'cart', at: oldest!.id })).toMatchObject({
+        items: [
+          { name: 'apple', price: 3 },
+          { name: 'pear', price: 4 },
+        ],
+        total: 3,
+      });
+    });
+  });
+
+  describe('that is refused', () => {
+    const seam = useSeamThree();
+
+    it('refuses an export in another export format version, naming both versions', async () => {
+      const fixture = readFixture('shop');
+      const version = fixture['formatVersion'] as number;
+      const path = seam.file('future.whystate.json', JSON.stringify({ ...fixture, formatVersion: version + 1 }));
+
+      const error = await seam.agent.callError('import_session', { path });
+
+      expect(error).toContain(`export format version ${version + 1}`);
+      expect(error).toContain(`reads only export format version ${version}`);
+      expect(await seam.agent.call('list_sessions')).toEqual([]);
+    });
+
+    it('refuses a file that is not an export', async () => {
+      const json = seam.file('package.json', JSON.stringify({ name: 'some-app' }));
+      const text = seam.file('notes.txt', 'not json');
+
+      expect(await seam.agent.callError('import_session', { path: json })).toContain('not a whystate export');
+      expect(await seam.agent.callError('import_session', { path: text })).toContain('not a whystate export');
+      expect(await seam.agent.call('list_sessions')).toEqual([]);
+    });
+  });
+});
