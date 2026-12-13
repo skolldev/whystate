@@ -68,13 +68,7 @@ function diffInto(before: JsonValue, after: JsonValue, path: string, patch: Json
 function resolve(document: JsonValue, segments: string[]): JsonValue[] | { [key: string]: JsonValue } {
   let current = document;
   for (const segment of segments) {
-    const next = Array.isArray(current)
-      ? isIndex(segment, current)
-        ? current[Number(segment)]
-        : undefined
-      : isObject(current) && Object.hasOwn(current, segment)
-        ? current[segment]
-        : undefined;
+    const next = child(current, segment);
     if (next === undefined) throw new Error(`Path /${segments.join('/')} does not exist`);
     current = next;
   }
@@ -97,9 +91,16 @@ function escape(key: string): string {
   return key.replaceAll('~', '~0').replaceAll('/', '~1');
 }
 
-/** Whether `segment` is the index of an item of `array`, written as JSON pointers write it. */
-function isIndex(segment: string, array: JsonValue[]): boolean {
-  return /^(0|[1-9][0-9]*)$/.test(segment) && Number(segment) < array.length;
+/**
+ * The item of an array at index `segment`, or the own property `segment` of
+ * an object; `undefined` if there is none, an inherited key included.
+ */
+function child(value: JsonValue, segment: string): JsonValue | undefined {
+  if (Array.isArray(value)) {
+    // An index as JSON pointers write it: a whole number without leading zeros.
+    return /^(0|[1-9][0-9]*)$/.test(segment) && Number(segment) < value.length ? value[Number(segment)] : undefined;
+  }
+  return isObject(value) && Object.hasOwn(value, segment) ? value[segment] : undefined;
 }
 
 function isObject(value: JsonValue): value is { [key: string]: JsonValue } {
