@@ -2,7 +2,8 @@
 // Packs it, installs the tarball with npm into a temporary project outside the
 // workspace, starts the daemon from there, connects `whystate mcp` to it and
 // checks the tools it lists. The expected tool list comes from the CLI's
-// sources, so a new tool needs no change here.
+// sources, so a new tool needs no change here. The tarball must also hold
+// LICENSE and README.md at its root.
 // Builds the package first. Run by CI after `pnpm check` (docs/agents/testing.md).
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -149,6 +150,12 @@ async function check(): Promise<void> {
   // pnpm pack, not npm pack: it turns workspace: versions into real ones, as publishing does.
   run('pnpm pack', 'pnpm', ['pack', '--pack-destination', scratch], packageDir);
   const tarball = packedTarball(scratch);
+
+  // The build copies them from the repo root; MIT needs the notice, and npm shows the README.
+  const packedFiles = run('listing the tarball', 'tar', ['-tzf', tarball], scratch).split('\n');
+  for (const file of ['LICENSE', 'README.md']) {
+    if (!packedFiles.includes(`package/${file}`)) fail(`the whystate tarball has no ${file} at its root`);
+  }
 
   const packed = JSON.parse(run('reading the packed package.json', 'tar', ['-xzOf', tarball, 'package/package.json'], scratch)) as Record<
     string,

@@ -3,12 +3,13 @@
 // app outside the workspace that uses withWhyState() and provideWhyState(),
 // with no @whystate/* package installed, and builds that app in development and
 // production. The production build must hold no whystate code, by the demo's
-// own check (scripts/check-production-build.ts).
+// own check (scripts/check-production-build.ts). The tarball must hold LICENSE
+// and README.md.
 // Run by CI after `pnpm check`, through `pnpm check:packed` (docs/agents/testing.md).
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 
 const name = 'check-packed-install';
 const packageDir = resolve(import.meta.dirname, '..');
@@ -143,6 +144,12 @@ function check(): void {
   const tarball = join(scratch, `ngx-whystate-${source.version}.tgz`);
   if (!existsSync(tarball)) fail(`npm pack did not write ${tarball}`);
 
+  // The build copies them from the repo root; MIT needs the notice, and npm shows the README.
+  const packedFiles = run('listing the tarball', 'tar', ['-tzf', tarball], scratch).split('\n');
+  for (const file of ['LICENSE', 'README.md']) {
+    if (!packedFiles.includes(`package/${file}`)) fail(`the ngx-whystate tarball has no ${file} at its root`);
+  }
+
   const project = join(scratch, 'app');
   writeApp(project, tarball, source);
   run('npm install of the tarball and Angular', 'npm', ['install', '--no-audit', '--no-fund'], project);
@@ -158,8 +165,12 @@ function check(): void {
   if (peers(packed) !== peers(source)) {
     fail('the packed peerDependencies differ from ngx-whystate/package.json', `packed: ${JSON.stringify(packed.peerDependencies)}\nsource: ${JSON.stringify(source.peerDependencies)}`);
   }
-  // Source maps hold the sources, imports included; only code and types count.
-  const leaks = files(installed).filter((file) => !file.endsWith('.map') && readFileSync(file, 'utf8').includes('@whystate/'));
+  // Source maps hold the sources, imports included, and the README names workspace
+  // packages for contributors; only code and types count.
+  const docs = new Set(['LICENSE', 'README.md']);
+  const leaks = files(installed).filter(
+    (file) => !file.endsWith('.map') && !docs.has(basename(file)) && readFileSync(file, 'utf8').includes('@whystate/'),
+  );
   if (leaks.length > 0) fail(`the installed package still refers to a @whystate/* package in ${leaks.join(', ')}`);
 
   const ng = join(project, 'node_modules/.bin/ng');
