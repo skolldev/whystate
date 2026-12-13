@@ -11,7 +11,10 @@ const usage = `Usage:
   whystate [--port <port>] [--max-entries <n>]
                                  Start the daemon (default port ${DEFAULT_PORT}), keeping the
                                  last n log entries per session (default ${DEFAULT_MAX_ENTRIES})
-  whystate mcp [--port <port>]   Serve MCP over stdio, starting the daemon if it isn't running
+  whystate mcp [--port <port>] [--max-entries <n>]
+                                 Serve MCP over stdio, starting the daemon if it isn't running;
+                                 a daemon it starts keeps n entries per session. A daemon that
+                                 is already running keeps its own cap
   whystate import <file> [--port <port>]
                                  Load an export into the running daemon as a new imported
                                  session, and print its id`;
@@ -38,7 +41,7 @@ if (values.help) {
 } else if (command === undefined) {
   await runDaemon(port, maxEntries);
 } else if (command === 'mcp') {
-  await serveMcp(port);
+  await serveMcp(port, { maxEntries: values['max-entries'] === undefined ? undefined : maxEntries });
 } else if (command === 'import') {
   const [, file, ...extra] = positionals;
   if (file === undefined) fail('whystate import needs the export file to load.');

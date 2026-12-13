@@ -24,10 +24,13 @@ export function errorMessage(error: unknown): string {
 export class DaemonClient {
   readonly #base: string;
   readonly #port: number;
-  #starting: Promise<void> | undefined;
+  readonly #maxEntries: number | undefined;
+  #starting: Promise<Health | undefined> | undefined;
 
-  constructor(port: number) {
+  /** `maxEntries` is passed as `--max-entries` to a daemon this client starts; without it, the daemon keeps its default. */
+  constructor(port: number, { maxEntries }: { maxEntries?: number } = {}) {
     this.#port = port;
+    this.#maxEntries = maxEntries;
     this.#base = `http://${DAEMON_HOST}:${port}`;
   }
 
@@ -57,36 +60,47 @@ export class DaemonClient {
     return response.result;
   }
 
-  /** Starts the daemon as a detached background process unless one already answers on the port. */
-  ensureRunning(): Promise<void> {
+  /**
+   * Starts the daemon as a detached background process unless one already
+   * answers on the port. Returns that daemon's health if one was already
+   * answering, or `undefined` if this call started it.
+   */
+  ensureRunning(): Promise<Health | undefined> {
     this.#starting ??= this.#ensureRunning().finally(() => (this.#starting = undefined));
     return this.#starting;
   }
 
-  async #ensureRunning(): Promise<void> {
-    if (await this.#isRunning()) return;
+  async #ensureRunning(): Promise<Health | undefined> {
+    const running = await this.#health();
+    if (running) return running;
+    const maxEntriesArgs = this.#maxEntries === undefined ? [] : ['--max-entries', String(this.#maxEntries)];
     // argv[1] is this CLI's entry point; execArgv carries flags such as --conditions.
-    const child = spawn(process.execPath, [...process.execArgv, process.argv[1]!, '--port', String(this.#port)], {
-      detached: true,
-      stdio: 'ignore',
-      windowsHide: true,
-    });
+    const child = spawn(
+      process.execPath,
+      [...process.execArgv, process.argv[1]!, '--port', String(this.#port), ...maxEntriesArgs],
+      { detached: true, stdio: 'ignore', windowsHide: true },
+    );
     child.unref();
 
     const deadline = Date.now() + 10_000;
     while (Date.now() < deadline) {
-      if (await this.#isRunning()) return;
+      if (await this.#isRunning()) return undefined;
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
     throw new Error(`The whystate daemon did not start on port ${this.#port}. Run \`npx whystate\` to see why.`);
   }
 
   async #isRunning(): Promise<boolean> {
+    return (await this.#health()) !== undefined;
+  }
+
+  /** The health of the whystate daemon on the port, `undefined` if nothing answers, or throws if something else does. */
+  async #health(): Promise<Health | undefined> {
     let response: Response;
     try {
       response = await fetch(`${this.#base}/health`);
     } catch {
-      return false;
+      return undefined;
     }
     const health = (await response.json().catch(() => undefined)) as Health | undefined;
     if (health?.app !== 'whystate') {
@@ -97,6 +111,6 @@ export class DaemonClient {
         `The whystate daemon on port ${this.#port} speaks protocol ${health.protocolVersion}, this MCP server ${PROTOCOL_VERSION}. Stop the daemon (pid ${health.pid}) so a matching one can start.`,
       );
     }
-    return true;
+    return health;
   }
 }
