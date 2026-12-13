@@ -27,3 +27,11 @@ jobs:
       - run: pnpm --filter @whystate/demo exec playwright install --with-deps chromium
       # The same command agents and people run locally: lint, typecheck, test, build.
       - run: pnpm check
+      # The packed whystate CLI works where a user installs it: from a tarball,
+      # outside the workspace, without @whystate/protocol. Needs the build above.
+      - run: pnpm --filter whystate check:packed
+      # Packed by pnpm, which turns workspace: versions into real ones, as a release does.
+      - name: npm publish --dry-run (whystate)
+        run: |
+          pnpm --filter whystate pack --pack-destination "$RUNNER_TEMP"
+          npm publish --dry-run "$RUNNER_TEMP"/whystate-*.tgz
