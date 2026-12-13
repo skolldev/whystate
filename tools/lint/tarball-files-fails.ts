@@ -62,7 +62,7 @@ const manifestCases: { label: string; packages: PackedPackage[]; expected: strin
   {
     label: 'different versions',
     packages: [whystate, manifest('ngx-whystate', 'packages/ngx-whystate', '0.3.0')],
-    expected: [['version', 'whystate', 'ngx-whystate', '0.2.0', '0.3.0']],
+    expected: [['version', 'whystate "0.2.0"', 'ngx-whystate "0.3.0"']],
   },
   { label: 'a valid pair', packages: [whystate, ngx], expected: [] },
 ];

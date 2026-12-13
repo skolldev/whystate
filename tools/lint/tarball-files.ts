@@ -45,10 +45,10 @@ export interface PackedPackage {
  */
 export function releaseManifestProblems(packages: readonly PackedPackage[]): string[] {
   const problems: string[] = [];
-  const versions: string[] = [];
+  const versions = new Map<string, unknown>();
   for (const { folder, manifest } of packages) {
     const fields = isRecord(manifest) ? manifest : {};
-    const label = typeof fields.name === 'string' ? fields.name : folder;
+    const label = typeof fields.name === 'string' && fields.name !== '' ? fields.name : folder;
     const repository = isRecord(fields.repository) ? fields.repository : {};
     if (repository.url !== repositoryUrl) {
       problems.push(`${label}: repository.url is ${JSON.stringify(repository.url)}, not "${repositoryUrl}"`);
@@ -56,12 +56,31 @@ export function releaseManifestProblems(packages: readonly PackedPackage[]): str
     if (repository.directory !== folder) {
       problems.push(`${label}: repository.directory is ${JSON.stringify(repository.directory)}, not "${folder}"`);
     }
-    versions.push(`${label} ${JSON.stringify(fields.version)}`);
     if (typeof fields.version !== 'string') problems.push(`${label}: version is ${JSON.stringify(fields.version)}, not a string`);
+    versions.set(label, fields.version);
   }
-  const distinct = new Set(packages.map(({ manifest }) => (isRecord(manifest) ? manifest.version : undefined)));
-  if (distinct.size > 1) problems.push(`version differs between the packages, which are released together: ${versions.join(', ')}`);
+  if (new Set(versions.values()).size > 1) {
+    const listed = [...versions].map(([label, version]) => `${label} ${JSON.stringify(version)}`).join(', ');
+    problems.push(`version differs between the packages, which are released together: ${listed}`);
+  }
   return problems;
+}
+
+/**
+ * releaseManifestProblems() for the package.json packed in `tarball`, built
+ * from `folder`, next to the other published package. Reports a tarball with
+ * no package.json, or one that isn't JSON, as a problem too.
+ */
+export function packedManifestProblems(tarball: string, folder: string, other: PackedPackage): string[] {
+  const text = readPackedFile(tarball, 'package.json');
+  if (text === undefined) return [`${folder}: the tarball has no package.json`];
+  let manifest: unknown;
+  try {
+    manifest = JSON.parse(text);
+  } catch (error) {
+    return [`${folder}: the packed package.json isn't JSON: ${error instanceof Error ? error.message : String(error)}`];
+  }
+  return releaseManifestProblems([{ folder, manifest }, other]);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

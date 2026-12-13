@@ -11,7 +11,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
-import { missingFiles, readPackedFile, releaseManifestProblems } from '../../../tools/lint/tarball-files.ts';
+import { missingFiles, packedManifestProblems } from '../../../tools/lint/tarball-files.ts';
 
 const name = 'check-packed-install';
 const packageDir = resolve(import.meta.dirname, '..');
@@ -152,13 +152,11 @@ function check(): void {
   const missing = missingFiles(tarball, docFiles);
   if (missing.length > 0) fail(`the ngx-whystate tarball has no ${missing.join(' or ')} at its root`);
 
-  const packedJson = readPackedFile(tarball, 'package.json');
-  if (packedJson === undefined) fail('the ngx-whystate tarball has no package.json');
   // whystate is packed by its own half; packing keeps the version, so its source's is the one it publishes.
-  const releaseProblems = releaseManifestProblems([
-    { folder: 'packages/ngx-whystate', manifest: JSON.parse(packedJson) },
-    { folder: 'packages/whystate', manifest: readJson(join(packageDir, '../whystate/package.json')) },
-  ]);
+  const releaseProblems = packedManifestProblems(tarball, 'packages/ngx-whystate', {
+    folder: 'packages/whystate',
+    manifest: readJson(join(packageDir, '../whystate/package.json')),
+  });
   if (releaseProblems.length > 0) fail('the packed package.json would fail the release', releaseProblems.join('\n'));
 
   const project = join(scratch, 'app');
