@@ -154,7 +154,8 @@ function check(): void {
     const leaked = Object.keys(packed[field] ?? {}).filter((dependency) => dependency.startsWith('@whystate/'));
     if (leaked.length > 0) fail(`the packed package.json lists ${leaked.join(', ')} in ${field}; the protocol must be bundled into dist/`);
   }
-  if (JSON.stringify(packed.peerDependencies) !== JSON.stringify(source.peerDependencies)) {
+  const peers = (manifest: Manifest): string => JSON.stringify(Object.entries(manifest.peerDependencies ?? {}).sort());
+  if (peers(packed) !== peers(source)) {
     fail('the packed peerDependencies differ from ngx-whystate/package.json', `packed: ${JSON.stringify(packed.peerDependencies)}\nsource: ${JSON.stringify(source.peerDependencies)}`);
   }
   // Source maps hold the sources, imports included; only code and types count.

@@ -17,6 +17,8 @@ export interface WithWhyStateOptions {
    * Written as in `get_state` (`cache`, `items[0].blob`); `*` matches any key
    * or index (`items[*].blob`). The agent sees `{ $type: 'Excluded' }` there.
    */
+  // Not `SerializeOptions['exclude']`: the published types can't name the
+  // protocol, which isn't published. Passing it to `serialize()` keeps it in step.
   exclude?: readonly string[];
 }
 

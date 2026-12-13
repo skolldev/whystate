@@ -14,7 +14,7 @@ process.chdir(resolve(import.meta.dirname, '..'));
 const bundle = 'dist/fesm2022/ngx-whystate.mjs';
 const types = 'dist/types/ngx-whystate.d.ts';
 
-const ng = spawnSync('ng', ['build', 'ngx-whystate'], { stdio: 'inherit', shell: process.platform === 'win32' });
+const ng = spawnSync(join('node_modules', '.bin', 'ng'), ['build', 'ngx-whystate'], { stdio: 'inherit', shell: process.platform === 'win32' });
 if (ng.status !== 0) process.exit(ng.status ?? 1);
 
 const { dependencies, peerDependencies } = JSON.parse(readFileSync('package.json', 'utf8')) as {
