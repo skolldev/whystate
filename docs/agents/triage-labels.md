@@ -20,6 +20,8 @@ Check the ticket's readiness when you apply `ready-for-agent`, not later. Every 
 
 When the ticket, or an ADR it relies on, prescribes a mechanism that depends on a library's internals, confirm that the mechanism exists in the installed source, and cite in the ticket the function you checked. For NgRx, read `packages/ngx-whystate/node_modules/@ngrx/signals/fesm2022/ngrx-signals.mjs`. If the mechanism isn't there, settle a different one in the ticket before applying the label.
 
+When an acceptance criterion says an existing test passes unchanged (or stays green, or needs no edits) and the ticket also changes behaviour, name that test's fixture or fake in the ticket. Read it against the planned change and confirm it still reaches the code the test asserts on, as #60's `dropWrappers` fake did not, because replacing `methods` also removed the probe. If the fixture or fake no longer does, the ticket says which gives way: the test, or the behaviour change.
+
 Then check for overlap. The orchestrator runs up to three tickets at once and does not check whether they edit the same code, so triage keeps overlapping tickets apart. Compare the ticket with every other open `ready-for-agent` ticket, including claimed (assigned) ones. Do this each time the label is applied, also when a ticket comes back from `needs-info`. Ticket B is blocked by ticket A when:
 
 1. B needs code that A introduces.
