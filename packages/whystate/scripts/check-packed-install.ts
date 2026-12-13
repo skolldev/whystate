@@ -3,7 +3,7 @@
 // workspace, starts the daemon from there, connects `whystate mcp` to it and
 // checks the tools it lists. The expected tool list comes from the CLI's
 // sources, so a new tool needs no change here.
-// Run by CI after `pnpm check`, which builds dist/ (docs/agents/testing.md).
+// Builds the package first. Run by CI after `pnpm check` (docs/agents/testing.md).
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -23,6 +23,7 @@ function fail(step: string, detail = ''): never {
 /** Runs a command to completion, failing the check with its output if it fails. */
 function run(step: string, command: string, args: string[], cwd: string): string {
   const result = spawnSync(command, args, { cwd, encoding: 'utf8' });
+  if (result.error) fail(`${step} failed: ${command} did not run: ${result.error.message}`);
   if (result.status !== 0) {
     fail(`${step} failed (${command} ${args.join(' ')}, exit ${result.status ?? result.signal})`, `${result.stdout}\n${result.stderr}`);
   }
@@ -59,72 +60,91 @@ async function startDaemon(bin: string, cwd: string): Promise<number> {
   });
 }
 
-interface McpAnswer {
-  tools: string[];
-  /** The text of a `list_sessions` call: answered by the daemon, so it proves the connection. */
-  sessions: string;
-}
-
 /**
  * Speaks MCP over stdio to a `whystate mcp` process, by hand, so the check
- * needs nothing installed beyond the package under test.
+ * needs nothing installed beyond the package under test. Returns the names of
+ * the tools it lists, after a `list_sessions` call proves it reaches the daemon.
  */
-async function askMcp(label: string, command: string, args: string[], cwd: string): Promise<McpAnswer> {
+async function listTools(label: string, command: string, args: string[], cwd: string): Promise<string[]> {
   const { child, stderr } = start(command, args, cwd);
-  const pending = new Map<number, (result: unknown) => void>();
+  const pending = new Map<number, { answer: (message: JsonRpcAnswer) => void; abort: (why: string) => void }>();
+  const abortAll = (why: string): void => {
+    for (const { abort } of pending.values()) abort(why);
+    pending.clear();
+  };
+  child.on('exit', (code, signal) => abortAll(`the process exited (${code ?? signal})`));
   let buffer = '';
-  let exited: number | null | undefined;
-  child.on('exit', (code) => (exited = code));
   child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
     buffer += chunk;
     let newline: number;
     while ((newline = buffer.indexOf('\n')) >= 0) {
       const line = buffer.slice(0, newline);
       buffer = buffer.slice(newline + 1);
-      const message = JSON.parse(line) as { id?: number; result?: unknown; error?: { message: string } };
+      let message: JsonRpcAnswer;
+      try {
+        message = JSON.parse(line) as JsonRpcAnswer;
+      } catch {
+        abortAll(`it wrote a line to stdout that isn't JSON-RPC: ${line}`);
+        continue;
+      }
       if (message.id === undefined) continue;
-      pending.get(message.id)?.(message.error ? { error: message.error.message } : message.result);
+      pending.get(message.id)?.answer(message);
+      pending.delete(message.id);
     }
   });
 
   let nextId = 1;
   const request = (method: string, params: object): Promise<unknown> => {
     const id = nextId++;
-    child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
     return new Promise((resolveResult, reject) => {
-      const timer = setTimeout(() => {
-        const why = exited === undefined ? 'no answer within 10 s' : `the process exited with code ${exited}`;
-        reject(new CheckFailed(`${name}: ${label} did not answer ${method}: ${why}\n${stderr()}`));
-      }, 10_000);
-      pending.set(id, (result) => {
+      const failWith = (why: string): void => {
         clearTimeout(timer);
-        if (result !== null && typeof result === 'object' && 'error' in result) {
-          reject(new CheckFailed(`${name}: ${label} answered ${method} with an error: ${String(result.error)}\n${stderr()}`));
-        }
-        resolveResult(result);
+        reject(new CheckFailed(`${name}: ${label} did not answer ${method}: ${why}\n${stderr()}`));
+      };
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        failWith('no answer within 10 s');
+      }, 10_000);
+      pending.set(id, {
+        abort: failWith,
+        answer: (message) => {
+          if (message.error) return failWith(`it answered with an error: ${message.error.message}`);
+          clearTimeout(timer);
+          resolveResult(message.result);
+        },
       });
+      child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
     });
   };
 
   await request('initialize', {
+    // An MCP protocol revision the SDK speaks; the server answers with the one it picks.
     protocolVersion: '2025-06-18',
     capabilities: {},
     clientInfo: { name, version: '0.0.0' },
   });
   child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`);
-  const { tools } = (await request('tools/list', {})) as { tools: { name: string }[] };
+  const { tools } = (await request('tools/list', {})) as { tools?: { name: string }[] };
   const call = (await request('tools/call', { name: 'list_sessions', arguments: {} })) as {
     isError?: boolean;
-    content: { text: string }[];
+    content?: { text?: string }[];
   };
-  const sessions = call.content.map((part) => part.text).join('\n');
-  if (call.isError) fail(`${label}'s list_sessions failed, so it did not reach the daemon`, sessions);
+  if (call.isError || !call.content) {
+    fail(`${label}'s list_sessions failed, so it did not reach the daemon`, JSON.stringify(call));
+  }
   child.kill();
-  return { tools: tools.map((tool) => tool.name).sort(), sessions };
+  return (tools ?? []).map((tool) => tool.name).sort();
+}
+
+interface JsonRpcAnswer {
+  id?: number;
+  result?: unknown;
+  error?: { message: string };
 }
 
 async function check(): Promise<void> {
-  if (!existsSync(join(packageDir, 'dist/cli.js'))) fail('no dist/cli.js. Run `pnpm --filter whystate build` first.');
+  // Build first, so the tarball holds what the sources say, even after a local edit.
+  run('pnpm build', 'pnpm', ['run', 'build'], packageDir);
 
   // pnpm pack, not npm pack: it turns workspace: versions into real ones, as publishing does.
   run('pnpm pack', 'pnpm', ['pack', '--pack-destination', scratch], packageDir);
@@ -151,18 +171,18 @@ async function check(): Promise<void> {
   const port = await startDaemon(bin, project);
   console.log(`${name}: the installed daemon started on port ${port}`);
 
-  const installed = await askMcp('the installed whystate mcp', bin, ['mcp', '--port', String(port)], project);
-  const source = await askMcp(
+  const installedTools = await listTools('the installed whystate mcp', bin, ['mcp', '--port', String(port)], project);
+  const sourceTools = await listTools(
     'whystate mcp from source',
     process.execPath,
     ['--conditions=source', join(packageDir, 'src/cli.ts'), 'mcp', '--port', String(port)],
     packageDir,
   );
-  if (installed.tools.length === 0) fail('the installed whystate mcp lists no tools');
-  if (installed.tools.join() !== source.tools.join()) {
-    fail('the installed whystate mcp lists other tools than the sources', `installed: ${installed.tools.join(', ')}\nsource:    ${source.tools.join(', ')}`);
+  if (installedTools.length === 0) fail('the installed whystate mcp lists no tools');
+  if (installedTools.join() !== sourceTools.join()) {
+    fail('the installed whystate mcp lists other tools than the sources', `installed: ${installedTools.join(', ')}\nsource:    ${sourceTools.join(', ')}`);
   }
-  console.log(`${name}: the installed whystate mcp reached the daemon and lists ${installed.tools.join(', ')}`);
+  console.log(`${name}: the installed whystate mcp reached the daemon and lists ${installedTools.join(', ')}`);
 }
 
 function packedTarball(dir: string): string {

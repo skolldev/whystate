@@ -4,6 +4,9 @@
   "description": "The whystate daemon and MCP server: npx whystate, npx whystate mcp",
   "license": "MIT",
   "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
   "bin": {
     "whystate": "./dist/cli.js"
   },
