@@ -1,12 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readFixture, useSeamThree } from './harness.ts';
 
-interface Entry {
-  id: number;
-  kind: string;
-  store?: string;
-}
-
 describe('importing an export', () => {
   describe('of the shop fixture', () => {
     const seam = useSeamThree('shop');
@@ -25,7 +19,7 @@ describe('importing an export', () => {
     const seam = useSeamThree('capped');
 
     it('answers get_state with `at` at the oldest entry still in the log', async () => {
-      const entries = (await seam.agent.call('list_changes')) as Entry[];
+      const entries = await seam.entries();
       const [oldest] = entries;
       // Its creation, and the changes right after it, were dropped to the cap.
       expect(entries).not.toContainEqual(expect.objectContaining({ kind: 'created' }));

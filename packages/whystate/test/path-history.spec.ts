@@ -1,32 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { useSeamThree } from './harness.ts';
-
-interface Entry {
-  id: number;
-  kind: string;
-  store?: string;
-  time: string;
-  paths?: string[];
-}
+import { ids, useSeamThree } from './harness.ts';
 
 interface Item {
   id: number;
   kind: string;
 }
 
-const ids = (items: unknown) => (items as Item[]).map((item) => item.id);
-
 describe('path_history', () => {
   describe('on the shop fixture', () => {
     const seam = useSeamThree('shop');
 
-    /** The entries of the shop log, oldest first, to take ids from. */
-    const log = async () => (await seam.agent.call('list_changes', { limit: 1000 })) as Entry[];
-
     it('starts from the value when the instance was created, then gives the value after each change to a parent or a child', async () => {
-      const entries = await log();
+      const entries = await seam.entries();
       const created = entries.find((entry) => entry.kind === 'created' && entry.store === 'cart#1')!;
-      const customer = (await seam.agent.call('list_changes', { store: 'cart#1', path: 'customer' })) as Entry[];
+      const customer = await seam.changes('cart#1', 'customer');
       const [setBerlin, moveToParis, clear, setRome] = customer;
       expect(customer.map((entry) => entry.paths)).toEqual([['customer'], ['customer.address.city'], ['customer'], ['customer']]);
 
@@ -79,7 +66,7 @@ describe('path_history', () => {
     });
 
     it('gives the history of a destroyed instance by its id, up to its last change', async () => {
-      const entries = await log();
+      const entries = await seam.entries();
       const created = entries.find((entry) => entry.kind === 'created' && entry.store === 'note#1')!;
       const write = entries.find((entry) => entry.kind === 'change' && entry.store === 'note#1')!;
 
@@ -121,7 +108,7 @@ describe('path_history', () => {
     const seam = useSeamThree('capped');
 
     it('starts at the oldest entry still in the log when the creation was dropped', async () => {
-      const entries = (await seam.agent.call('list_changes')) as Entry[];
+      const entries = await seam.entries();
       const [oldest] = entries;
       expect(entries).not.toContainEqual(expect.objectContaining({ kind: 'created' }));
       const totals = entries.filter((entry) => entry.paths?.includes('total'));

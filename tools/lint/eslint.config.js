@@ -25,4 +25,20 @@ export default defineConfig(
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
     },
   },
+  {
+    // An entry id passed to a tool as a number literal breaks when a new kind of
+    // entry shifts the ids after it. `docs/agents/testing.md` says to take it
+    // from an entry the test matched; this moves that rule from review to lint.
+    files: ['**/*.spec.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ...['Literal.value[value=type(number)]', "UnaryExpression.value[operator='-'] > Literal.argument[value=type(number)]"].map((literal) => ({
+          selector: `CallExpression[callee.property.name=/^(call|callError)$/] > ObjectExpression > Property:matches([key.name=/^(at|at1|at2|since|id)$/], [key.value=/^(at|at1|at2|since|id)$/]) > ${literal}`,
+          message:
+            'Take an entry id passed to a tool from an entry the test matched, never a number literal (docs/agents/testing.md). For an id no entry has, compute it from one, or disable this line with a comment saying why.',
+        })),
+      ],
+    },
+  },
 );

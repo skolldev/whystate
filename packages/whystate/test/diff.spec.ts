@@ -1,26 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { useSeamThree } from './harness.ts';
 
-interface Entry {
-  id: number;
-  kind: string;
-  store?: string;
-  time: string;
-  paths?: string[];
-}
-
 describe('diff', () => {
   describe('on the shop fixture', () => {
     const seam = useSeamThree('shop');
 
     /** The changes of cart#1 that touched `path`, oldest first, to take ids from. */
-    const changesTo = async (path: string) => (await seam.agent.call('list_changes', { store: 'cart#1', path, limit: 1000 })) as Entry[];
-    /** Every entry of the log, oldest first. */
-    const log = async () => (await seam.agent.call('list_changes', { limit: 1000 })) as Entry[];
+    const changesTo = (path: string) => seam.changes('cart#1', path);
 
     it('gives an empty diff when nothing in the instance changed', async () => {
       const [, seven] = await changesTo('total');
-      const notes = ((await seam.agent.call('list_changes', { store: 'note' })) as Entry[]).filter((entry) => entry.kind === 'change');
+      const notes = await seam.changes('note');
 
       expect(await seam.agent.call('diff', { store: 'cart', at1: seven!.id, at2: seven!.id })).toEqual({ store: 'cart#1', diff: [] });
       // Other instances changed in between, cart#1 did not.
@@ -28,7 +18,7 @@ describe('diff', () => {
     });
 
     it('gives each changed path with its value before and after, nested values and whole arrays', async () => {
-      const created = (await log()).find((entry) => entry.kind === 'created' && entry.store === 'cart#1')!;
+      const created = (await seam.entries()).find((entry) => entry.kind === 'created' && entry.store === 'cart#1')!;
       const [, pear, ripe] = await changesTo('items');
       const [berlin, paris] = await changesTo('customer');
 
@@ -59,7 +49,7 @@ describe('diff', () => {
     });
 
     it('limits the diff to a path and what is inside it', async () => {
-      const created = (await log()).find((entry) => entry.kind === 'created' && entry.store === 'cart#1')!;
+      const created = (await seam.entries()).find((entry) => entry.kind === 'created' && entry.store === 'cart#1')!;
       const [berlin, , clear, rome] = await changesTo('customer');
       const [placed] = await changesTo('placedAt');
 
@@ -96,13 +86,13 @@ describe('diff', () => {
         diff: [{ op: 'replace', path: 'shipping', before: 7, after: 0 }],
       });
       // A destroyed instance's current state is its state when it was destroyed.
-      const [write] = ((await seam.agent.call('list_changes', { store: 'note#1' })) as Entry[]).filter((entry) => entry.kind === 'change');
+      const [write] = await seam.changes('note#1');
       expect(await seam.agent.call('diff', { store: 'note#1', at1: write!.id })).toEqual({ store: 'note#1', diff: [] });
     });
 
     it('refuses an instance that did not exist at an entry, with get_state\'s errors', async () => {
-      const [first] = ((await seam.agent.call('list_changes', { store: 'note#1' })) as Entry[]).filter((entry) => entry.kind === 'change');
-      const [second] = ((await seam.agent.call('list_changes', { store: 'note#2' })) as Entry[]).filter((entry) => entry.kind === 'change');
+      const [first] = await seam.changes('note#1');
+      const [second] = await seam.changes('note#2');
 
       expect(await seam.agent.callError('diff', { store: 'note#2', at1: first!.id, at2: second!.id })).toBe(
         await seam.agent.callError('get_state', { store: 'note#2', at: first!.id }),
@@ -113,7 +103,7 @@ describe('diff', () => {
       // A name that picks a different instance at each end is refused: diff compares one instance.
       expect(await seam.agent.callError('diff', { store: 'note', at1: first!.id })).toContain('note#1');
       expect(await seam.agent.callError('diff', { store: 'note', at1: first!.id })).toContain('note#2');
-      const entries = await log();
+      const entries = await seam.entries();
       const created = entries.find((entry) => entry.kind === 'created' && entry.store === 'cart#1')!;
       const newest = entries.at(-1)!.id;
       expect(await seam.agent.callError('diff', { store: 'cart', at1: created.id, at2: newest + 1 })).toBe(
@@ -126,7 +116,7 @@ describe('diff', () => {
     const seam = useSeamThree('capped');
 
     it('refuses an entry dropped from the log, with get_state\'s error', async () => {
-      const all = (await seam.agent.call('list_changes', { limit: 1000 })) as Entry[];
+      const all = await seam.entries();
       const oldest = all[0]!;
       const newest = all.at(-1)!;
       const dropped = oldest.id - 1;

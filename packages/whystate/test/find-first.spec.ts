@@ -1,20 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { useSeamThree } from './harness.ts';
 
-interface Entry {
-  id: number;
-  kind: string;
-  store?: string;
-  time: string;
-  paths?: string[];
-}
-
 describe('find_first', () => {
   describe('on the shop fixture', () => {
     const seam = useSeamThree('shop');
 
     /** The changes of cart#1 that touched `path`, oldest first, to take ids from. */
-    const changesTo = async (path: string) => (await seam.agent.call('list_changes', { store: 'cart#1', path, limit: 1000 })) as Entry[];
+    const changesTo = (path: string) => seam.changes('cart#1', path);
 
     it('finds the first change after which the value equals a given one', async () => {
       const [, seven] = await changesTo('total');
@@ -93,7 +85,7 @@ describe('find_first', () => {
     });
 
     it('labels a value that already meets the condition at the start as already true, not a change', async () => {
-      const created = ((await seam.agent.call('list_changes', { limit: 1000 })) as Entry[]).find(
+      const created = (await seam.entries()).find(
         (entry) => entry.kind === 'created' && entry.store === 'cart#1',
       )!;
 
@@ -129,7 +121,7 @@ describe('find_first', () => {
     });
 
     it('says plainly that nothing matched, without an error', async () => {
-      const created = ((await seam.agent.call('list_changes', { limit: 1000 })) as Entry[]).find(
+      const created = (await seam.entries()).find(
         (entry) => entry.kind === 'created' && entry.store === 'cart#1',
       )!;
       const totals = await changesTo('total');
@@ -149,11 +141,11 @@ describe('find_first', () => {
     });
 
     it('searches a destroyed instance by its id, up to its last change', async () => {
-      const write = ((await seam.agent.call('list_changes', { store: 'note#1' })) as Entry[]).find((entry) => entry.kind === 'change')!;
+      const [write] = await seam.changes('note#1');
 
       expect(await seam.agent.call('find_first', { store: 'note#1', path: 'text', condition: { type: 'equals', value: 'ring twice' } })).toMatchObject({
         found: 'change',
-        id: write.id,
+        id: write!.id,
         cause: { chain: 'write' },
       });
       // note#2, alive, is the one that says this.
@@ -191,7 +183,7 @@ describe('find_first', () => {
     const seam = useSeamThree('capped');
 
     it('starts at the oldest entry still in the log when the creation was dropped', async () => {
-      const [oldest] = (await seam.agent.call('list_changes')) as Entry[];
+      const [oldest] = await seam.entries();
 
       expect(await seam.agent.call('find_first', { store: 'cart', path: 'total', condition: { type: 'equals', value: 3 } })).toEqual({
         found: 'already true',

@@ -40,6 +40,21 @@ export interface Agent {
   callError(tool: string, args?: Record<string, unknown>): Promise<string>;
 }
 
+/** A `list_changes` entry, as far as tests read it. */
+export interface Entry {
+  id: number;
+  kind: string;
+  store?: string;
+  time: string;
+  paths?: string[];
+  [field: string]: unknown;
+}
+
+/** The ids of a `list_changes` or `path_history` result, to compare with the ids of entries a test took. */
+export function ids(entries: unknown): number[] {
+  return (entries as { id: number }[]).map((entry) => entry.id);
+}
+
 export interface SeamThree {
   /** This test's agent, a real MCP client of a real `whystate mcp`. Read it inside a test or hook. */
   readonly agent: Agent;
@@ -50,6 +65,18 @@ export interface SeamThree {
   readonly session: string;
   /** Writes `contents` to a file in a folder of this test's own, and returns its path. */
   file(name: string, contents: string): string;
+  /**
+   * The entries `list_changes` gives for `filter` (its inputs: `store`, `path`,
+   * `method`, `since`), oldest first, up to 1000 of them: with no filter, the
+   * whole log of a fixture. Take the ids for `at`, `since` and `get_change`
+   * from what this returns, never a hard-coded number.
+   */
+  entries(filter?: Record<string, unknown>): Promise<Entry[]>;
+  /**
+   * The `change` entries of `store` (an instance id such as `cart#1`, or a
+   * name), oldest first: those that touched `path`, or all of them without one.
+   */
+  changes(store: string, path?: string): Promise<Entry[]>;
 }
 
 /**
@@ -89,9 +116,17 @@ export function useSeamThree(fixture?: Fixture): SeamThree {
     if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
   });
 
+  const entries = async (filter: Record<string, unknown> = {}) =>
+    (await started().agent.call('list_changes', { limit: 1000, ...filter })) as Entry[];
+
   return {
     get agent() {
       return started().agent;
+    },
+    entries,
+    async changes(store, path) {
+      const changes = await entries(path === undefined ? { store } : { store, path });
+      return changes.filter((entry) => entry.kind === 'change');
     },
     get session() {
       const { session } = started();
