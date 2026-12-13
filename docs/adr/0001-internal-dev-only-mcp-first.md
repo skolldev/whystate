@@ -4,6 +4,7 @@ Status: accepted (2026-12-12)
 
 ## Decision
 - Built for our own team's apps first, kept clean enough to open-source later.
+  - Revised in #81: published to public npm as 0.x (`ngx-whystate` and `whystate`), with no stability promise, so the first pilot, a customer project, can install it normally. Our own use still comes first; issues from outside the team are lower priority.
 - Runs in local development only and is stripped from production builds. Where events are sent is swappable, so staging/QA can be added later.
 - The MCP server ships before the sidecar UI.
 

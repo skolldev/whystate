@@ -13,6 +13,8 @@ Status: accepted (2026-12-12)
 - `find_first(store, path, condition)`
 - `get_computed(store)` (live)
 - `export_session`
+- Revised in #82: `import_session` is added, so an agent can load an export someone attached to a bug report.
 
 ## Decision
 `find_first` takes only a fixed set of conditions: `equals`, `is null`, `is NaN`, `changed`, `matches`. No arbitrary JavaScript runs in the daemon.
+- Revised in #82: `changed` is dropped. `list_changes` with `path` and `limit: 1` already answers it.

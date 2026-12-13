@@ -5,7 +5,7 @@ A dev tool for Angular NgRx SignalStore. It records every state change together 
 - **MCP server**: agents can look at state and investigate changes ("when and why did `cart.total` become NaN?").
 - **Sidecar**: a separate browser tab that shows every state and every change, and replays history, animated, without touching the app.
 
-Status: first slice in progress. An agent can see connected sessions, stores, their state now and as of any change, the history of changes, and the route each change happened on.
+Status: first slice done; the npm release (#81) and the second slice (#82) are next. An agent can see connected sessions, stores, their state now and as of any change, the history of changes with the cause of each and how sure it is, and the route each change happened on.
 
 ## Use
 
