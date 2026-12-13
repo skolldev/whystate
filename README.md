@@ -32,7 +32,7 @@ Needs Angular 22+, `@ngrx/signals` 22+, `@angular/router` 22+, RxJS 7.4+ and Nod
    };
    ```
 
-   Both do nothing outside dev mode. If the app uses the router (`provideRouter()`), navigations are recorded too, and each change carries the route it happened on. If it uses the NgRx events plugin, every event dispatched to the global dispatcher is recorded too, and a change made by a `withReducer` handler has its event as its cause.
+   Both do nothing outside dev mode. If the app uses the router (`provideRouter()`), navigations are recorded too, and each change carries the route it happened on. If it uses the NgRx events plugin, every event dispatched to the global dispatcher is recorded too, and a change made by a `withReducer` or `withEventHandlers` handler has its event as its cause.
 
 3. Add the MCP server to your agent's MCP config. It starts the daemon in the background if none is running:
 
