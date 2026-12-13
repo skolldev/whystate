@@ -1,4 +1,4 @@
-import { Injector, inject } from '@angular/core';
+import { Injector, effect, inject, untracked } from '@angular/core';
 import {
   getState,
   watchState,
@@ -7,7 +7,7 @@ import {
   type SignalStoreFeature,
   type SignalStoreFeatureResult,
 } from '@ngrx/signals';
-import { diff, serialize, storeId } from '@whystate/protocol';
+import { diff, serialize, storeId, type Cause } from '@whystate/protocol';
 import { TrackedInstance, callTracked, currentCause } from './cause-stack';
 import { WhyStateConnection } from './connection';
 
@@ -36,6 +36,10 @@ export interface WithWhyStateOptions {
  * A change made later by a method's async work, after an `await` or inside an
  * `rxMethod` pipeline, is put down to the method calls of this instance still
  * in flight: `likely` with one, `ambiguous` with several.
+ *
+ * State that changes without a `patchState`, such as `withLinkedState`
+ * following another store's state, is recorded on its own when effects next
+ * run, as `unknown`.
  */
 export function withWhyState<Input extends SignalStoreFeatureResult>(
   name: string,
@@ -108,24 +112,17 @@ function recordStore<Input extends SignalStoreFeatureResult>(
         state: previous,
         time: Date.now(),
       });
-      // watchState runs synchronously inside every patchState, so each call is
-      // its own change, and the cause stack and the call stack below still
-      // show who made it.
-      watchState(wrapped, (state) => {
+      // The state's raw values as last recorded, key by key, so the effect
+      // below can tell cheaply that nothing changed since.
+      let seen: Record<string | symbol, unknown> = {};
+      const record = (state: object, cause: () => Cause): Cause | undefined => {
+        seen = state as Record<string | symbol, unknown>;
         const next = serializeState(state);
         const patch = diff(previous, next);
         previous = next;
-        if (patch.length === 0) return;
+        if (patch.length === 0) return undefined;
         changes += 1;
-        const cause = currentCause(tracked);
-        if (cause.confidence === 'unknown' && !wrappersDropped) {
-          // ADR 15: the usual reason is a method defined after withWhyState().
-          connection.warnOnce(
-            `uncaused:${name}`,
-            `whystate: ${id} changed outside any of its methods, so the change's cause is unknown. ` +
-              `If the store defines methods after withWhyState(), move withWhyState() to the end of the store.`,
-          );
-        }
+        const recorded = cause();
         connection.changed(
           {
             type: 'change',
@@ -134,11 +131,40 @@ function recordStore<Input extends SignalStoreFeatureResult>(
             ...(changes % connection.snapshotEvery === 0 ? { state: next } : {}),
             stack: captureStack(),
             ...(connection.route === undefined ? {} : { route: connection.route }),
-            cause,
+            cause: recorded,
             time: Date.now(),
           },
           next,
         );
+        return recorded;
+      };
+      // watchState runs synchronously inside every patchState, so each call is
+      // its own change, and the cause stack and the call stack below still
+      // show who made it.
+      watchState(wrapped, (state) => {
+        const cause = record(state, () => currentCause(tracked));
+        if (cause?.confidence === 'unknown' && !wrappersDropped) {
+          // ADR 15: the usual reason is a method defined after withWhyState().
+          connection.warnOnce(
+            `uncaused:${name}`,
+            `whystate: ${id} changed outside any of its methods, so the change's cause is unknown. ` +
+              `If the store defines methods after withWhyState(), move withWhyState() to the end of the store.`,
+          );
+        }
+      });
+      // State can change without a patchState, which alone notifies watchers:
+      // withLinkedState's linkedSignal recomputing because a signal outside the
+      // store changed, or a WritableSignal of its own set directly (ADR 14).
+      // getState() reads, so tracks, every state signal, linked ones included.
+      // Effects run later, so a patchState before this one runs still takes
+      // the change in its own. Nothing tells what changed the source, so the
+      // cause is unknown, whatever method is in flight. Destroyed with the
+      // store's injector, as the watcher is.
+      effect(() => {
+        const state = getState(wrapped) as Record<string | symbol, unknown>;
+        // The common case: rerun after a patchState the watcher recorded.
+        if (Reflect.ownKeys(state).every((key) => Object.is(state[key], seen[key]))) return;
+        untracked(() => record(state, () => ({ confidence: 'unknown' })));
       });
     },
     onDestroy() {

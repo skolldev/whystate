@@ -110,7 +110,9 @@ export interface EventMessage extends EventDispatch {
  *   started that method.
  * - `ambiguous`: as `likely`, but several were in flight; `candidates` holds
  *   two or more chains, one per method in flight, in the order they started.
- * - `unknown`: made outside any wrapped method with none in flight.
+ * - `unknown`: made outside any wrapped method with none in flight, or made
+ *   without a `patchState` at all, such as `withLinkedState` following another
+ *   store's state; such a change is recorded on its own when effects next run.
  *
  * An async method is one that returned a promise, in flight until it settles,
  * or an `rxMethod` call with a plain value, in flight until the work it started
@@ -134,7 +136,8 @@ export const CAUSE_GUIDE =
   '`likely` when it was made later, after an `await` or inside an `rxMethod` pipeline, while exactly one async method of that store instance was still running, ' +
   'with the chain that started that method (a guess: the change came from no method directly); ' +
   '`ambiguous` when several were running, with each candidate\'s chain and no way to tell which one made the change; ' +
-  '`unknown` when it was made outside any method with none running. ' +
+  '`unknown` when it was made outside any method with none running, ' +
+  'or when the state changed without a `patchState` at all, such as `withLinkedState` following another store\'s state: such a change is recorded on its own soon after, whatever method is running, and a `patchState` made before then includes it in its own change. ' +
   'An async method is one that returned a promise, running until it settles, or an `rxMethod` call with a plain value, running until the work it started then completes, errors or is cancelled. ' +
   'Work an `rxMethod` starts later (after `debounceTime`, queued by `concatMap`, or from a signal or observable input) belongs to no running call, so its changes are `unknown`.';
 
