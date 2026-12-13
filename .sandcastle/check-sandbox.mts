@@ -10,7 +10,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createSandbox } from "@ai-hero/sandcastle";
-import { sandboxProvider } from "./lib/sandbox.mts";
+import { SECRET_PREFIX, sandboxProvider } from "./lib/sandbox.mts";
 import { sh } from "./lib/shell.mts";
 
 const REPO = join(import.meta.dirname, "..");
@@ -51,21 +51,23 @@ try {
   failed ||= !token;
 
   const leaks = (cmdlines: string[]) =>
-    cmdlines.filter((line) => line.includes("sk-ant-") || (token !== "" && line.includes(token))).length;
+    cmdlines.filter((line) => line.includes(SECRET_PREFIX) || (token !== "" && line.includes(token))).length;
 
   // Keep a sandboxed process alive while the host's process list is read, so
   // bwrap's own command line is in it.
   const sleeping = sandbox.exec("sleep 3");
   await new Promise((resolve) => setTimeout(resolve, 1000));
-  const onHost = leaks(hostCmdlines());
+  const host = hostCmdlines();
   await sleeping;
-  console.log(`${onHost ? "FAIL" : "ok  "} cmdline on host: ${onHost ? `${onHost} process command line(s) hold the token` : "no command line holds the token"}`);
+  const sawBwrap = host.some((line) => line.startsWith("bwrap "));
+  const onHost = leaks(host);
+  console.log(`${onHost || !sawBwrap ? "FAIL" : "ok  "} cmdline on host: ${!sawBwrap ? "no bwrap process was running to check, rerun" : onHost ? `${onHost} process command line(s) hold the token` : "no command line holds the token"}`);
 
   const listed = await sandbox.exec(`for f in /proc/[0-9]*/cmdline; do tr '\\000' ' ' < "$f" 2>/dev/null; echo; done`);
   const inside = leaks(listed.stdout.split("\n"));
   const listedOk = listed.exitCode === 0 && listed.stdout.trim() !== "";
   console.log(`${inside || !listedOk ? "FAIL" : "ok  "} cmdline in sandbox: ${!listedOk ? "couldn't read /proc/*/cmdline" : inside ? `${inside} process command line(s) hold the token` : "no command line holds the token"}`);
-  failed ||= onHost > 0 || inside > 0 || !listedOk;
+  failed ||= onHost > 0 || !sawBwrap || inside > 0 || !listedOk;
 } finally {
   await sandbox.close();
   await sh("git", ["branch", "-D", BRANCH], { cwd: REPO, allowFailure: true });

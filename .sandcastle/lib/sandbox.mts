@@ -38,8 +38,7 @@ export function sandboxProvider() {
     env.PLAYWRIGHT_BROWSERS_PATH = playwright;
   }
 
-  const secrets = mkdtempSync(join(tmpdir(), "whystate-sandbox-secrets-")); // mode 0700
-  process.once("exit", () => rmSync(secrets, { recursive: true, force: true }));
+  const secrets = secretsDir();
   mounts.push({ hostPath: secrets, sandboxPath: secrets, readonly: true });
 
   return withSecretsInFile(bwrap({ mounts, env }), secrets);
@@ -54,7 +53,21 @@ export function sandboxProvider() {
 // This keeps the token out of process lists, not away from the agent: `claude`
 // needs it in its environment, where any process of the same uid can read it.
 
-const isSecret = (key: string, value: string) => key === "CLAUDE_CODE_OAUTH_TOKEN" || value.startsWith("sk-ant-");
+export const SECRET_PREFIX = "sk-ant-";
+const isSecret = (key: string, value: string) => key === "CLAUDE_CODE_OAUTH_TOKEN" || value.startsWith(SECRET_PREFIX);
+const SHELL_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+// One mode-0700 directory per orchestrator process, however many providers it
+// makes. A crash can leave secret files in it; they are mode 0600.
+let secrets: string | undefined;
+function secretsDir(): string {
+  if (secrets === undefined) {
+    const dir = mkdtempSync(join(tmpdir(), "whystate-sandbox-secrets-"));
+    process.once("exit", () => rmSync(dir, { recursive: true, force: true }));
+    secrets = dir;
+  }
+  return secrets;
+}
 const shellQuote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
 
 // What bwrap()'s provider has at runtime; its public type hides `create`.
@@ -71,8 +84,13 @@ function withSecretsInFile<P extends object>(provider: P, dir: string): P {
     const env: Record<string, string> = {};
     const lines: string[] = [];
     for (const [key, value] of Object.entries(options.env)) {
-      if (isSecret(key, value)) lines.push(`${key}=${shellQuote(value)}`);
-      else env[key] = value;
+      if (!isSecret(key, value)) {
+        env[key] = value;
+        continue;
+      }
+      // Never name the value: sh would print it in a "not found" error on every exec.
+      if (!SHELL_NAME.test(key)) throw new Error(`sandboxProvider: secret env key ${JSON.stringify(key)} isn't a shell variable name`);
+      lines.push(`${key}=${shellQuote(value)}`);
     }
     const file = join(dir, `${randomUUID()}.env`);
     writeFileSync(file, lines.map((line) => `${line}\n`).join(""), { mode: 0o600, flag: "wx" });
