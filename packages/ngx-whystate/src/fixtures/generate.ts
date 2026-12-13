@@ -1,0 +1,240 @@
+/**
+ * Writes seam 3's fixtures: drives seam 1 stores, exports each session with
+ * `export_session`, and saves the export under `packages/whystate/test/fixtures/`.
+ * Run it with `pnpm fixtures` from the repo root, then review the fixtures' diff.
+ *
+ * It isn't a spec: it runs under `ng test` only because seam 1's stores need
+ * Angular, and `pnpm test` skips it, as it matches no `*.spec.ts`.
+ */
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { Component, Injectable, inject } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { patchState, signalStore, withMethods, withState } from '@ngrx/signals';
+import { provideWhyState, withWhyState } from '../public-api';
+import { connectAgent, startDaemon, type Agent, type Daemon } from '../testing/harness';
+
+const fixtures = join(dirname(createRequire(import.meta.url).resolve('whystate/package.json')), 'test', 'fixtures');
+
+/** A fake backend whose replies the generator sends, so it decides when async work finishes. */
+@Injectable({ providedIn: 'root' })
+class Api {
+  readonly #pending = new Map<string, (value: number) => void>();
+
+  get(key: string): Promise<number> {
+    return new Promise((resolve) => this.#pending.set(key, resolve));
+  }
+
+  reply(key: string, value: number): void {
+    this.#pending.get(key)!(value);
+    this.#pending.delete(key);
+  }
+}
+
+interface Item {
+  name: string;
+  price: number;
+  tags: Set<string>;
+}
+
+interface Customer {
+  name: string;
+  address: { city: string; zip: string };
+}
+
+const CartStore = signalStore(
+  { providedIn: 'root', protectedState: false },
+  withState({
+    items: [] as Item[],
+    total: 0,
+    customer: null as Customer | null,
+    discounts: new Map<string, number>(),
+    placedAt: null as Date | null,
+    shipping: 0,
+    handling: 0,
+  }),
+  withMethods((store, api = inject(Api)) => ({
+    addItem(name: string, price: number, tags: string[] = []): void {
+      patchState(store, (state) => ({ items: [...state.items, { name, price, tags: new Set(tags) }] }));
+      patchState(store, (state) => ({ total: state.total + price }));
+    },
+    tagItem(index: number, tag: string): void {
+      patchState(store, (state) => ({
+        items: state.items.map((item, at) => (at === index ? { ...item, tags: new Set(item.tags).add(tag) } : item)),
+      }));
+    },
+    setCustomer(customer: Customer): void {
+      patchState(store, { customer });
+    },
+    moveTo(city: string): void {
+      patchState(store, (state) => ({ customer: { ...state.customer!, address: { ...state.customer!.address, city } } }));
+    },
+    clearCustomer(): void {
+      patchState(store, { customer: null });
+    },
+    applyDiscount(code: string, rate: number): void {
+      patchState(store, (state) => ({ discounts: new Map(state.discounts).set(code, rate) }));
+      patchState(store, (state) => ({ total: state.total * (1 - rate) }));
+    },
+    place(at: Date): void {
+      patchState(store, { placedAt: at });
+    },
+    async quoteShipping(city: string): Promise<void> {
+      patchState(store, { shipping: await api.get(city) });
+    },
+    async quoteHandling(city: string): Promise<void> {
+      patchState(store, { handling: await api.get(`handling ${city}`) });
+    },
+  })),
+  withWhyState('cart'),
+);
+
+const NoteStore = signalStore(
+  withState({ text: '', pinned: false }),
+  withMethods((store) => ({
+    write(text: string): void {
+      patchState(store, { text });
+    },
+    pin(): void {
+      patchState(store, { pinned: true });
+    },
+  })),
+  withWhyState('note'),
+);
+
+@Component({ selector: 'app-note', template: '', providers: [NoteStore] })
+class NoteComponent {
+  readonly note = inject(NoteStore);
+}
+
+/** Lets pending promise callbacks and the app's messages run. */
+const settle = () => new Promise((resolve) => setTimeout(resolve));
+
+describe('seam 3 fixtures', () => {
+  let daemon: Daemon;
+  let agent: Agent;
+  let dir: string;
+
+  async function open(options: { maxEntries?: number; snapshotEvery?: number } = {}) {
+    sessionStorage.clear();
+    daemon = await startDaemon({ maxEntries: options.maxEntries });
+    agent = await connectAgent(daemon.port);
+    TestBed.configureTestingModule({
+      providers: [provideWhyState({ url: daemon.url, snapshotEvery: options.snapshotEvery })],
+    });
+  }
+
+  /** Exports the session once the log holds `count` entries, and saves it as the fixture `name`, made stable. */
+  async function save(name: string, lastEntryId: number) {
+    await expect
+      .poll(async () => ((await agent.call('list_changes', { limit: 1 })) as { id: number }[]).at(-1)?.id)
+      .toBe(lastEntryId);
+    const { path } = (await agent.call('export_session', { path: join(dir, `${name}.json`) })) as { path: string };
+    const document = stabilize(JSON.parse(readFileSync(path, 'utf8')) as Export, name);
+    writeFileSync(join(fixtures, `${name}.whystate.json`), `${JSON.stringify(document, null, 2)}\n`);
+  }
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'whystate-fixtures-'));
+  });
+
+  afterEach(async () => {
+    TestBed.resetTestingModule();
+    await agent?.close();
+    await daemon?.stop();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('shop: every kind of value and cause, several store instances, the whole log', async () => {
+    await open();
+    const cart = TestBed.inject(CartStore);
+    const api = TestBed.inject(Api);
+
+    // Arrays, and Sets inside them.
+    cart.addItem('apple', 3, ['fruit']);
+    cart.addItem('pear', 4);
+    cart.tagItem(1, 'ripe');
+    // Nested paths, and null.
+    cart.setCustomer({ name: 'Ada', address: { city: 'Berlin', zip: '10115' } });
+    cart.moveTo('Paris');
+    cart.clearCustomer();
+    cart.setCustomer({ name: 'Ada', address: { city: 'Rome', zip: '00118' } });
+    // A Map, and NaN.
+    cart.applyDiscount('WELCOME', 0.5);
+    cart.applyDiscount('BROKEN', Number('n/a'));
+    // A Date.
+    cart.place(new Date('2026-12-13T10:00:00.000Z'));
+
+    // Several instances of one store: note#1 is destroyed, note#2 is alive.
+    const first = TestBed.createComponent(NoteComponent);
+    first.componentInstance.note.write('ring twice');
+    first.destroy();
+    const second = TestBed.createComponent(NoteComponent);
+    second.componentInstance.note.write('leave at the door');
+    second.componentInstance.note.pin();
+
+    // likely: one async method in flight.
+    const shipping = cart.quoteShipping('Rome');
+    await settle();
+    api.reply('Rome', 5);
+    await shipping;
+    // ambiguous: two async methods in flight.
+    const shippingAgain = cart.quoteShipping('Milan');
+    const handling = cart.quoteHandling('Milan');
+    await settle();
+    api.reply('handling Milan', 2);
+    await handling;
+    api.reply('Milan', 7);
+    await shippingAgain;
+    // unknown: a change made outside any store method.
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    patchState(cart, { shipping: 0 });
+    warn.mockRestore();
+
+    await save('shop', 25);
+  });
+
+  it('capped: a log that has dropped its oldest entries to the cap', async () => {
+    await open({ maxEntries: 6, snapshotEvery: 3 });
+    const cart = TestBed.inject(CartStore);
+    for (const [name, price] of [['apple', 3], ['pear', 4], ['plum', 5], ['fig', 6]] as const) cart.addItem(name, price);
+
+    await save('capped', 9);
+  });
+});
+
+/** The parts of an export the generator rewrites. */
+interface Export {
+  exportedAt: string;
+  session: { id: string; url?: string; firstSeenAt: number; lastActiveAt: number; lastEntryId: number };
+  instances: { createdAt: number; createdEntry: number; destroyedAt?: number; destroyedEntry?: number }[];
+  entries: { id: number; time: number; stack?: string }[];
+}
+
+/**
+ * Rewrites what changes on every run, so that regenerating unchanged fixtures
+ * leaves no diff: the session id, the times (entry `n` happens `n` seconds
+ * after the session starts), and the stacks, which name the paths of this
+ * checkout.
+ */
+function stabilize(document: Export, name: string): Export {
+  const start = Date.parse('2026-12-13T09:00:00.000Z');
+  const timeOf = (entry: number) => start + entry * 1000;
+  return {
+    ...document,
+    exportedAt: new Date(timeOf(document.session.lastEntryId + 1)).toISOString(),
+    session: { ...document.session, id: `fixture-${name}`, firstSeenAt: start, lastActiveAt: timeOf(document.session.lastEntryId) },
+    instances: document.instances.map((instance) => ({
+      ...instance,
+      createdAt: timeOf(instance.createdEntry),
+      ...(instance.destroyedEntry === undefined ? {} : { destroyedAt: timeOf(instance.destroyedEntry) }),
+    })),
+    entries: document.entries.map((entry) => ({
+      ...entry,
+      time: timeOf(entry.id),
+      ...(entry.stack === undefined ? {} : { stack: 'Error\n    at fixture' }),
+    })),
+  };
+}

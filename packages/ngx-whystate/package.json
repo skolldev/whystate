@@ -10,7 +10,8 @@
   "scripts": {
     "build": "ng build ngx-whystate",
     "typecheck": "tsc --noEmit -p tsconfig.spec.json",
-    "test": "ng test --watch=false"
+    "test": "ng test --watch=false",
+    "fixtures": "ng test --watch=false --include src/fixtures/generate.ts"
   },
   "peerDependencies": {
     "@angular/core": "^22.0.0",

@@ -1,0 +1,351 @@
+{
+  "format": "whystate-export",
+  "formatVersion": 1,
+  "whystateVersion": "0.0.0",
+  "exportedAt": "2026-12-13T09:00:10.000Z",
+  "session": {
+    "id": "fixture-capped",
+    "url": "http://localhost:3000/",
+    "firstSeenAt": 1797152400000,
+    "lastActiveAt": 1797152409000,
+    "lastEntryId": 9
+  },
+  "instances": [
+    {
+      "id": "cart#1",
+      "name": "cart",
+      "instance": 1,
+      "createdAt": 1797152401000,
+      "createdEntry": 1,
+      "base": {
+        "items": [
+          {
+            "name": "apple",
+            "price": 3,
+            "tags": {
+              "$type": "Set",
+              "values": []
+            }
+          }
+        ],
+        "total": 3,
+        "customer": null,
+        "discounts": {
+          "$type": "Map",
+          "entries": []
+        },
+        "placedAt": null,
+        "shipping": 0,
+        "handling": 0
+      }
+    }
+  ],
+  "stores": [
+    0
+  ],
+  "entries": [
+    {
+      "kind": "change",
+      "id": 4,
+      "store": 0,
+      "time": 1797152404000,
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/items",
+          "value": [
+            {
+              "name": "apple",
+              "price": 3,
+              "tags": {
+                "$type": "Set",
+                "values": []
+              }
+            },
+            {
+              "name": "pear",
+              "price": 4,
+              "tags": {
+                "$type": "Set",
+                "values": []
+              }
+            }
+          ]
+        }
+      ],
+      "state": {
+        "items": [
+          {
+            "name": "apple",
+            "price": 3,
+            "tags": {
+              "$type": "Set",
+              "values": []
+            }
+          },
+          {
+            "name": "pear",
+            "price": 4,
+            "tags": {
+              "$type": "Set",
+              "values": []
+            }
+          }
+        ],
+        "total": 3,
+        "customer": null,
+        "discounts": {
+          "$type": "Map",
+          "entries": []
+        },
+        "placedAt": null,
+        "shipping": 0,
+        "handling": 0
+      },
+      "stack": "Error\n    at fixture",
+      "cause": {
+        "confidence": "exact",
+        "calls": [
+          {
+            "storeId": "cart#1",
+            "method": "addItem",
+            "args": [
+              "pear",
+              4
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "kind": "change",
+      "id": 5,
+      "store": 0,
+      "time": 1797152405000,
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/total",
+          "value": 7
+        }
+      ],
+      "stack": "Error\n    at fixture",
+      "cause": {
+        "confidence": "exact",
+        "calls": [
+          {
+            "storeId": "cart#1",
+            "method": "addItem",
+            "args": [
+              "pear",
+              4
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "kind": "change",
+      "id": 6,
+      "store": 0,
+      "time": 1797152406000,
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/items",
+          "value": [
+            {
+              "name": "apple",
+              "price": 3,
+              "tags": {
+                "$type": "Set",
+                "values": []
+              }
+            },
+            {
+              "name": "pear",
+              "price": 4,
+              "tags": {
+                "$type": "Set",
+                "values": []
+              }
+            },
+            {
+              "name": "plum",
+              "price": 5,
+              "tags": {
+                "$type": "Set",
+                "values": []
+              }
+            }
+          ]
+        }
+      ],
+      "stack": "Error\n    at fixture",
+      "cause": {
+        "confidence": "exact",
+        "calls": [
+          {
+            "storeId": "cart#1",
+            "method": "addItem",
+            "args": [
+              "plum",
+              5
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "kind": "change",
+      "id": 7,
+      "store": 0,
+      "time": 1797152407000,
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/total",
+          "value": 12
+        }
+      ],
+      "state": {
+        "items": [
+          {
+            "name": "apple",
+            "price": 3,
+            "tags": {
+              "$type": "Set",
+              "values": []
+            }
+          },
+          {
+            "name": "pear",
+            "price": 4,
+            "tags": {
+              "$type": "Set",
+              "values": []
+            }
+          },
+          {
+            "name": "plum",
+            "price": 5,
+            "tags": {
+              "$type": "Set",
+              "values": []
+            }
+          }
+        ],
+        "total": 12,
+        "customer": null,
+        "discounts": {
+          "$type": "Map",
+          "entries": []
+        },
+        "placedAt": null,
+        "shipping": 0,
+        "handling": 0
+      },
+      "stack": "Error\n    at fixture",
+      "cause": {
+        "confidence": "exact",
+        "calls": [
+          {
+            "storeId": "cart#1",
+            "method": "addItem",
+            "args": [
+              "plum",
+              5
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "kind": "change",
+      "id": 8,
+      "store": 0,
+      "time": 1797152408000,
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/items",
+          "value": [
+            {
+              "name": "apple",
+              "price": 3,
+              "tags": {
+                "$type": "Set",
+                "values": []
+              }
+            },
+            {
+              "name": "pear",
+              "price": 4,
+              "tags": {
+                "$type": "Set",
+                "values": []
+              }
+            },
+            {
+              "name": "plum",
+              "price": 5,
+              "tags": {
+                "$type": "Set",
+                "values": []
+              }
+            },
+            {
+              "name": "fig",
+              "price": 6,
+              "tags": {
+                "$type": "Set",
+                "values": []
+              }
+            }
+          ]
+        }
+      ],
+      "stack": "Error\n    at fixture",
+      "cause": {
+        "confidence": "exact",
+        "calls": [
+          {
+            "storeId": "cart#1",
+            "method": "addItem",
+            "args": [
+              "fig",
+              6
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "kind": "change",
+      "id": 9,
+      "store": 0,
+      "time": 1797152409000,
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/total",
+          "value": 18
+        }
+      ],
+      "stack": "Error\n    at fixture",
+      "cause": {
+        "confidence": "exact",
+        "calls": [
+          {
+            "storeId": "cart#1",
+            "method": "addItem",
+            "args": [
+              "fig",
+              6
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

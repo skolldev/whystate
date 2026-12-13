@@ -1,0 +1,757 @@
+{
+  "format": "whystate-export",
+  "formatVersion": 1,
+  "whystateVersion": "0.0.0",
+  "exportedAt": "2026-12-13T09:00:26.000Z",
+  "session": {
+    "id": "fixture-shop",
+    "url": "http://localhost:3000/",
+    "firstSeenAt": 1797152400000,
+    "lastActiveAt": 1797152425000,
+    "lastEntryId": 25
+  },
+  "instances": [
+    {
+      "id": "cart#1",
+      "name": "cart",
+      "instance": 1,
+      "createdAt": 1797152401000,
+      "createdEntry": 1,
+      "base": {
+        "items": [],
+        "total": 0,
+        "customer": null,
+        "discounts": {
+          "$type": "Map",
+          "entries": []
+        },
+        "placedAt": null,
+        "shipping": 0,
+        "handling": 0
+      }
+    },
+    {
+      "id": "note#1",
+      "name": "note",
+      "instance": 1,
+      "component": "NoteComponent",
+      "createdAt": 1797152416000,
+      "destroyedAt": 1797152418000,
+      "destroyedEntry": 18,
+      "createdEntry": 16,
+      "base": {
+        "text": "",
+        "pinned": false
+      }
+    },
+    {
+      "id": "note#2",
+      "name": "note",
+      "instance": 2,
+      "component": "NoteComponent",
+      "createdAt": 1797152419000,
+      "createdEntry": 19,
+      "base": {
+        "text": "",
+        "pinned": false
+      }
+    }
+  ],
+  "stores": [
+    0,
+    1,
+    2
+  ],
+  "entries": [
+    {
+      "kind": "created",
+      "id": 1,
+      "store": 0,
+      "time": 1797152401000
+    },
+    {
+      "kind": "change",
+      "id": 2,
+      "store": 0,
+      "time": 1797152402000,
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/items",
+          "value": [
+            {
+              "name": "apple",
+              "price": 3,
+              "tags": {
+                "$type": "Set",
+                "values": [
+                  "fruit"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "stack": "Error\n    at fixture",
+      "cause": {
+        "confidence": "exact",
+        "calls": [
+          {
+            "storeId": "cart#1",
+            "method": "addItem",
+            "args": [
+              "apple",
+              3,
+              [
+                "fruit"
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "kind": "change",
+      "id": 3,
+      "store": 0,
+      "time": 1797152403000,
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/total",
+          "value": 3
+        }
+      ],
+      "stack": "Error\n    at fixture",
+      "cause": {
+        "confidence": "exact",
+        "calls": [
+          {
+            "storeId": "cart#1",
+            "method": "addItem",
+            "args": [
+              "apple",
+              3,
+              [
+                "fruit"
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "kind": "change",
+      "id": 4,
+      "store": 0,
+      "time": 1797152404000,
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/items",
+          "value": [
+            {
+              "name": "apple",
+              "price": 3,
+              "tags": {
+                "$type": "Set",
+                "values": [
+                  "fruit"
+                ]
+              }
+            },
+            {
+              "name": "pear",
+              "price": 4,
+              "tags": {
+                "$type": "Set",
+                "values": []
+              }
+            }
+          ]
+        }
+      ],
+      "stack": "Error\n    at fixture",
+      "cause": {
+        "confidence": "exact",
+        "calls": [
+          {
+            "storeId": "cart#1",
+            "method": "addItem",
+            "args": [
+              "pear",
+              4
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "kind": "change",
+      "id": 5,
+      "store": 0,
+      "time": 1797152405000,
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/total",
+          "value": 7
+        }
+      ],
+      "stack": "Error\n    at fixture",
+      "cause": {
+        "confidence": "exact",
+        "calls": [
+          {
+            "storeId": "cart#1",
+            "method": "addItem",
+            "args": [
+              "pear",
+              4
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "kind": "change",
+      "id": 6,
+      "store": 0,
+      "time": 1797152406000,
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/items",
+          "value": [
+            {
+              "name": "apple",
+              "price": 3,
+              "tags": {
+                "$type": "Set",
+                "values": [
+                  "fruit"
+                ]
+              }
+            },
+            {
+              "name": "pear",
+              "price": 4,
+              "tags": {
+                "$type": "Set",
+                "values": [
+                  "ripe"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "stack": "Error\n    at fixture",
+      "cause": {
+        "confidence": "exact",
+        "calls": [
+          {
+            "storeId": "cart#1",
+            "method": "tagItem",
+            "args": [
+              1,
+              "ripe"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "kind": "change",
+      "id": 7,
+      "store": 0,
+      "time": 1797152407000,
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/customer",
+          "value": {
+            "name": "Ada",
+            "address": {
+              "city": "Berlin",
+              "zip": "10115"
+            }
+          }
+        }
+      ],
+      "stack": "Error\n    at fixture",
+      "cause": {
+        "confidence": "exact",
+        "calls": [
+          {
+            "storeId": "cart#1",
+            "method": "setCustomer",
+            "args": [
+              {
+                "name": "Ada",
+                "address": {
+                  "city": "Berlin",
+                  "zip": "10115"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "kind": "change",
+      "id": 8,
+      "store": 0,
+      "time": 1797152408000,
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/customer/address/city",
+          "value": "Paris"
+        }
+      ],
+      "stack": "Error\n    at fixture",
+      "cause": {
+        "confidence": "exact",
+        "calls": [
+          {
+            "storeId": "cart#1",
+            "method": "moveTo",
+            "args": [
+              "Paris"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "kind": "change",
+      "id": 9,
+      "store": 0,
+      "time": 1797152409000,
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/customer",
+          "value": null
+        }
+      ],
+      "stack": "Error\n    at fixture",
+      "cause": {
+        "confidence": "exact",
+        "calls": [
+          {
+            "storeId": "cart#1",
+            "method": "clearCustomer",
+            "args": []
+          }
+        ]
+      }
+    },
+    {
+      "kind": "change",
+      "id": 10,
+      "store": 0,
+      "time": 1797152410000,
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/customer",
+          "value": {
+            "name": "Ada",
+            "address": {
+              "city": "Rome",
+              "zip": "00118"
+            }
+          }
+        }
+      ],
+      "stack": "Error\n    at fixture",
+      "cause": {
+        "confidence": "exact",
+        "calls": [
+          {
+            "storeId": "cart#1",
+            "method": "setCustomer",
+            "args": [
+              {
+                "name": "Ada",
+                "address": {
+                  "city": "Rome",
+                  "zip": "00118"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "kind": "change",
+      "id": 11,
+      "store": 0,
+      "time": 1797152411000,
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/discounts/entries",
+          "value": [
+            [
+              "WELCOME",
+              0.5
+            ]
+          ]
+        }
+      ],
+      "stack": "Error\n    at fixture",
+      "cause": {
+        "confidence": "exact",
+        "calls": [
+          {
+            "storeId": "cart#1",
+            "method": "applyDiscount",
+            "args": [
+              "WELCOME",
+              0.5
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "kind": "change",
+      "id": 12,
+      "store": 0,
+      "time": 1797152412000,
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/total",
+          "value": 3.5
+        }
+      ],
+      "stack": "Error\n    at fixture",
+      "cause": {
+        "confidence": "exact",
+        "calls": [
+          {
+            "storeId": "cart#1",
+            "method": "applyDiscount",
+            "args": [
+              "WELCOME",
+              0.5
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "kind": "change",
+      "id": 13,
+      "store": 0,
+      "time": 1797152413000,
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/discounts/entries",
+          "value": [
+            [
+              "WELCOME",
+              0.5
+            ],
+            [
+              "BROKEN",
+              {
+                "$type": "Number",
+                "value": "NaN"
+              }
+            ]
+          ]
+        }
+      ],
+      "stack": "Error\n    at fixture",
+      "cause": {
+        "confidence": "exact",
+        "calls": [
+          {
+            "storeId": "cart#1",
+            "method": "applyDiscount",
+            "args": [
+              "BROKEN",
+              {
+                "$type": "Number",
+                "value": "NaN"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "kind": "change",
+      "id": 14,
+      "store": 0,
+      "time": 1797152414000,
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/total",
+          "value": {
+            "$type": "Number",
+            "value": "NaN"
+          }
+        }
+      ],
+      "stack": "Error\n    at fixture",
+      "cause": {
+        "confidence": "exact",
+        "calls": [
+          {
+            "storeId": "cart#1",
+            "method": "applyDiscount",
+            "args": [
+              "BROKEN",
+              {
+                "$type": "Number",
+                "value": "NaN"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "kind": "change",
+      "id": 15,
+      "store": 0,
+      "time": 1797152415000,
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/placedAt",
+          "value": {
+            "$type": "Date",
+            "value": "2026-12-13T10:00:00.000Z"
+          }
+        }
+      ],
+      "stack": "Error\n    at fixture",
+      "cause": {
+        "confidence": "exact",
+        "calls": [
+          {
+            "storeId": "cart#1",
+            "method": "place",
+            "args": [
+              {
+                "$type": "Date",
+                "value": "2026-12-13T10:00:00.000Z"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "kind": "created",
+      "id": 16,
+      "store": 1,
+      "time": 1797152416000
+    },
+    {
+      "kind": "change",
+      "id": 17,
+      "store": 1,
+      "time": 1797152417000,
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/text",
+          "value": "ring twice"
+        }
+      ],
+      "stack": "Error\n    at fixture",
+      "cause": {
+        "confidence": "exact",
+        "calls": [
+          {
+            "storeId": "note#1",
+            "method": "write",
+            "args": [
+              "ring twice"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "kind": "destroyed",
+      "id": 18,
+      "store": 1,
+      "time": 1797152418000
+    },
+    {
+      "kind": "created",
+      "id": 19,
+      "store": 2,
+      "time": 1797152419000
+    },
+    {
+      "kind": "change",
+      "id": 20,
+      "store": 2,
+      "time": 1797152420000,
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/text",
+          "value": "leave at the door"
+        }
+      ],
+      "stack": "Error\n    at fixture",
+      "cause": {
+        "confidence": "exact",
+        "calls": [
+          {
+            "storeId": "note#2",
+            "method": "write",
+            "args": [
+              "leave at the door"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "kind": "change",
+      "id": 21,
+      "store": 2,
+      "time": 1797152421000,
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/pinned",
+          "value": true
+        }
+      ],
+      "stack": "Error\n    at fixture",
+      "cause": {
+        "confidence": "exact",
+        "calls": [
+          {
+            "storeId": "note#2",
+            "method": "pin",
+            "args": []
+          }
+        ]
+      }
+    },
+    {
+      "kind": "change",
+      "id": 22,
+      "store": 0,
+      "time": 1797152422000,
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/shipping",
+          "value": 5
+        }
+      ],
+      "stack": "Error\n    at fixture",
+      "cause": {
+        "confidence": "likely",
+        "calls": [
+          {
+            "storeId": "cart#1",
+            "method": "quoteShipping",
+            "args": [
+              "Rome"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "kind": "change",
+      "id": 23,
+      "store": 0,
+      "time": 1797152423000,
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/handling",
+          "value": 2
+        }
+      ],
+      "stack": "Error\n    at fixture",
+      "cause": {
+        "confidence": "ambiguous",
+        "candidates": [
+          [
+            {
+              "storeId": "cart#1",
+              "method": "quoteShipping",
+              "args": [
+                "Milan"
+              ]
+            }
+          ],
+          [
+            {
+              "storeId": "cart#1",
+              "method": "quoteHandling",
+              "args": [
+                "Milan"
+              ]
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "kind": "change",
+      "id": 24,
+      "store": 0,
+      "time": 1797152424000,
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/shipping",
+          "value": 7
+        }
+      ],
+      "stack": "Error\n    at fixture",
+      "cause": {
+        "confidence": "likely",
+        "calls": [
+          {
+            "storeId": "cart#1",
+            "method": "quoteShipping",
+            "args": [
+              "Milan"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "kind": "change",
+      "id": 25,
+      "store": 0,
+      "time": 1797152425000,
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/shipping",
+          "value": 0
+        }
+      ],
+      "stack": "Error\n    at fixture",
+      "cause": {
+        "confidence": "unknown"
+      }
+    }
+  ]
+}

@@ -1,0 +1,148 @@
+import { spawn, type ChildProcess } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { afterEach, beforeEach } from 'vitest';
+
+/**
+ * The `whystate` CLI, run from its TypeScript source. `--conditions=source`
+ * makes workspace packages resolve to their sources too, so no build is needed.
+ */
+const cli = [process.execPath, '--conditions=source', join(import.meta.dirname, '..', 'src', 'cli.ts')] as const;
+
+/**
+ * The checked-in fixtures, exports written by the generator in
+ * `packages/ngx-whystate/src/fixtures/generate.ts` (`pnpm fixtures`):
+ * - `shop`: the whole log of a session with a `cart` store whose state has
+ *   arrays, nested objects, a Date, a Map, Sets, `null` and `NaN`, changed with
+ *   every cause confidence, and two `note` instances, the first destroyed.
+ * - `capped`: a `cart` whose log has dropped its oldest entries to the cap.
+ */
+export type Fixture = 'shop' | 'capped';
+
+/** Where the fixture `name` is checked in. */
+export function fixturePath(name: Fixture): string {
+  return join(import.meta.dirname, 'fixtures', `${name}.whystate.json`);
+}
+
+/** The fixture `name`, parsed, for a test that writes a variant of it. */
+export function readFixture(name: Fixture): Record<string, unknown> {
+  return JSON.parse(readFileSync(fixturePath(name), 'utf8')) as Record<string, unknown>;
+}
+
+export interface Agent {
+  /** Calls an MCP tool and returns its JSON result. Throws if the tool reports an error. */
+  call(tool: string, args?: Record<string, unknown>): Promise<unknown>;
+  /** Calls an MCP tool that is expected to fail and returns its error text. */
+  callError(tool: string, args?: Record<string, unknown>): Promise<string>;
+}
+
+export interface SeamThree {
+  /** This test's agent, a real MCP client of a real `whystate mcp`. Read it inside a test or hook. */
+  readonly agent: Agent;
+  /**
+   * The id of the session the fixture was imported as. With no live session,
+   * it is also the session tools default to.
+   */
+  readonly session: string;
+  /** Writes `contents` to a file in a folder of this test's own, and returns its path. */
+  file(name: string, contents: string): string;
+}
+
+/**
+ * The seam 3 setup for a spec file: call it at the top of a `describe`. Before
+ * each test it starts a real daemon (`whystate --port 0`) and a real
+ * `whystate mcp` connected to it, and, given a `fixture`, imports it with
+ * `import_session`. After each test it stops both. No app ever connects, so
+ * the imported fixture is the only session, and the default one.
+ */
+export function useSeamThree(fixture?: Fixture): SeamThree {
+  let current: { daemon: ChildProcess; client: Client; agent: Agent; session?: string; dir?: string } | undefined;
+  const started = () => {
+    if (!current) throw new Error('useSeamThree: the daemon and agent exist only inside a test');
+    return current;
+  };
+
+  beforeEach(async () => {
+    const daemon = spawn(cli[0], [...cli.slice(1), '--port', '0'], { stdio: ['ignore', 'pipe', 'inherit'] });
+    const port = await readPort(daemon);
+    const client = new Client({ name: 'whystate-test-agent', version: '0.0.0' });
+    current = { daemon, client, agent: agentFor(client) };
+    await client.connect(
+      new StdioClientTransport({ command: cli[0], args: [...cli.slice(1), 'mcp', '--port', String(port)], stderr: 'inherit' }),
+    );
+    if (fixture !== undefined) {
+      const imported = (await current.agent.call('import_session', { path: fixturePath(fixture) })) as { session: string };
+      current.session = imported.session;
+    }
+  });
+
+  afterEach(async () => {
+    if (!current) return;
+    const { daemon, client, dir } = current;
+    current = undefined;
+    await client.close();
+    await stopProcess(daemon);
+    if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
+  });
+
+  return {
+    get agent() {
+      return started().agent;
+    },
+    get session() {
+      const { session } = started();
+      if (session === undefined) throw new Error('useSeamThree: no fixture was imported');
+      return session;
+    },
+    file(name, contents) {
+      const state = started();
+      state.dir ??= mkdtempSync(join(tmpdir(), 'whystate-seam3-'));
+      const path = join(state.dir, name);
+      writeFileSync(path, contents);
+      return path;
+    },
+  };
+}
+
+function agentFor(client: Client): Agent {
+  const callTool = async (tool: string, args: Record<string, unknown>) => {
+    const result = await client.callTool({ name: tool, arguments: args });
+    const content = result.content as { type: string; text: string }[];
+    return { isError: result.isError === true, text: content.map((part) => part.text).join('\n') };
+  };
+  return {
+    async call(tool, args = {}) {
+      const { isError, text } = await callTool(tool, args);
+      if (isError) throw new Error(`${tool} failed: ${text}`);
+      return JSON.parse(text) as unknown;
+    },
+    async callError(tool, args = {}) {
+      const { isError, text } = await callTool(tool, args);
+      if (!isError) throw new Error(`${tool} succeeded unexpectedly: ${text}`);
+      return text;
+    },
+  };
+}
+
+function readPort(child: ChildProcess): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const lines = createInterface({ input: child.stdout! });
+    lines.on('line', (line) => {
+      const match = /listening on http:\/\/127\.0\.0\.1:(\d+)/.exec(line);
+      if (match) resolve(Number(match[1]));
+    });
+    child.once('exit', (code) => reject(new Error(`whystate exited with code ${code} before listening`)));
+  });
+}
+
+function stopProcess(child: ChildProcess): Promise<void> {
+  if (child.exitCode !== null) return Promise.resolve();
+  return new Promise((resolve) => {
+    child.once('exit', () => resolve());
+    child.kill();
+  });
+}

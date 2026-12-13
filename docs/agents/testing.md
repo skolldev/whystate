@@ -1,6 +1,6 @@
 # Testing
 
-Read this before writing or changing a test. The seams themselves are defined in the parent spec's Testing Decisions (#1). They are pre-agreed: test only at them.
+Read this before writing or changing a test. The seams themselves are defined in the parent specs' Testing Decisions: #1 for seams 1 and 2, #82 for seam 3. They are pre-agreed: test only at them.
 
 ## Seam 1: store method calls in, MCP answers out
 
@@ -32,6 +32,17 @@ One Playwright test, `packages/demo/e2e/smoke.spec.ts`, drives the demo app in a
 - **Take the page fixture last** in the test's arguments, so the page closes before the daemon stops; otherwise the app warns that it lost the daemon.
 - **The production build check is not a test**: `pnpm --filter @whystate/demo build` runs `scripts/check-production-build.ts` after `ng build`, which fails if the bundle holds whystate code or a `WebSocket`.
 - **The packed-install check is not a test either**: `pnpm --filter whystate check:packed` runs `packages/whystate/scripts/check-packed-install.ts`, which packs `whystate`, installs the tarball with npm into a temporary project outside the workspace, starts the installed daemon, and connects the installed `whystate mcp` to it. It fails if the packed `package.json` lists a `@whystate/*` package, if installing it pulls one in, if the daemon doesn't start, if `list_sessions` doesn't reach the daemon, or if the tools listed differ from those `whystate mcp` lists from source. It builds the package first, and needs network for `npm install`, so it isn't part of `pnpm check`: CI runs it after `pnpm check`, then `npm publish --dry-run` on the packed tarball. The CLI's build (`packages/whystate/scripts/build.ts`) bundles workspace packages into `dist/cli.js` from their sources and keeps everything in `dependencies` external, so a workspace package the CLI imports goes in `devDependencies`.
+
+## Seam 3: a recorded session file in, MCP answers out
+
+Vitest without Angular, in `packages/whystate/test/`. Example: `import.spec.ts`. Helpers: `harness.ts`; `useSeamThree(fixture)` there is how a new spec starts. This is ADR 20's contract-test seam (ADR 29).
+
+- **Use it for a query tool's edge cases**, such as `path_history`, `find_first` and `diff` on parent and child paths, tagged values, `NaN`, destroyed instances or dropped entries, and for refusing bad imports. The log is fixed, so a test needs no polling and no store. Use seam 1 instead when the test is about recording: what a store call puts in the log, causes, sessions, reconnects, or export from a live session.
+- **A fresh daemon per test: start each `describe` with `const seam = useSeamThree('shop')`.** Before each test it starts a real `whystate --port 0` and a real `whystate mcp`, both from source, and imports the named fixture with `import_session`. No app connects, so the fixture is the session tools default to; `seam.session` is its id. `useSeamThree()` with no fixture imports nothing, for tests that import a file of their own: `seam.file(name, contents)` writes one to a folder of the test's own, and `readFixture(name)` gives a fixture to write a variant of. `seam.agent.call` and `callError` work as in seam 1.
+- **Run it** with `pnpm --filter whystate test`, or one file with `pnpm --filter whystate exec vitest run test/import.spec.ts`. `pnpm test` runs it.
+- **The fixtures** are `packages/whystate/test/fixtures/*.whystate.json`, exports described on `Fixture` in `harness.ts`. Read a fixture's entries to know what to expect, but still take ids for `at`, `since` and `get_change` from entries the test matched, as at seam 1.
+- **Regenerate them with `pnpm fixtures`** from the repo root. It runs the generator, `packages/ngx-whystate/src/fixtures/generate.ts`, under `ng test`: it drives seam 1's stores, exports each session with `export_session`, and overwrites the fixtures. It rewrites the session id, the times and the stacks, so rerunning it unchanged leaves no diff. To add a case, change the generator, not a fixture by hand.
+- **A change to the export format, or to what the app records, means regenerating the fixtures and reviewing their diff** in the same change: bump the export format version in `packages/whystate/src/sessions.ts` if the format changed, rerun `pnpm fixtures`, and check that the diff holds only what you meant to change. If the format moved a field the generator rewrites, update `stabilize()` in the generator.
 
 ## Orchestrator
 
