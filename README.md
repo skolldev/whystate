@@ -1,17 +1,26 @@
 # whystate
 
-A dev tool for Angular NgRx SignalStore. It records every state change together with its cause, and answers the question "why is the state like this?" in two ways:
+A dev tool for Angular NgRx SignalStore. It records every state change together with its cause, and lets an agent answer the question "why is the state like this?" through an MCP server ("when and why did `cart.total` become NaN?").
 
-- **MCP server**: agents can look at state and investigate changes ("when and why did `cart.total` become NaN?").
-- **Sidecar**: a separate browser tab that shows every state and every change, and replays history, animated, without touching the app.
+An agent can see connected sessions, stores, their state now and as of any change, the history of changes with the cause of each and how sure it is, and the route each change happened on. Session export is coming in the second slice (#82).
 
-Status: first slice done; the npm release (#81) and the second slice (#82) are next. An agent can see connected sessions, stores, their state now and as of any change, the history of changes with the cause of each and how sure it is, and the route each change happened on.
+**whystate is 0.x.** There is no stability promise: any minor release (0.1 to 0.2, say) may break the API, the MCP tools or the export format.
 
-## Use
+## Install
 
-1. Add `withWhyState('cart')` as the last feature of each store, and `provideWhyState()` to the app config:
+Needs Angular 22+, `@ngrx/signals` 22+, `@angular/router` 22+, RxJS 7.4+ and Node 24.
+
+1. Install the Angular library:
+
+   ```sh
+   npm install -D ngx-whystate
+   ```
+
+2. Add `withWhyState('cart')` as the last feature of each store, and `provideWhyState()` to the app config:
 
    ```ts
+   import { provideWhyState, withWhyState } from 'ngx-whystate';
+
    export const CartStore = signalStore(
      withState({ items: [], total: 0 }),
      withMethods((store) => ({ /* … */ })),
@@ -23,11 +32,50 @@ Status: first slice done; the npm release (#81) and the second slice (#82) are n
    };
    ```
 
-   Both do nothing outside dev mode. If the app uses the router (`provideRouter()`), navigations are recorded too, and each change carries the route it happened on. If it uses the NgRx events plugin, every event dispatched to the global dispatcher is recorded too, and a change made by a `withReducer` handler has its event as its cause.
-2. Add `npx whystate mcp` to your agent's MCP config. It starts the daemon in the background if none is running.
-   Or run `npx whystate` to start just the daemon. Both take `--port` (default 4747).
+   Both do nothing outside dev mode, and a production build leaves them out. If the app uses the router (`provideRouter()`), navigations are recorded too, and each change carries the route it happened on. If it uses the NgRx events plugin, every event dispatched to the global dispatcher is recorded too, and a change made by a `withReducer` handler has its event as its cause.
+
+3. Add the MCP server to your agent's MCP config. It starts the daemon in the background if none is running:
+
+   ```json
+   {
+     "mcpServers": {
+       "whystate": {
+         "command": "npx",
+         "args": ["whystate", "mcp"]
+       }
+     }
+   }
+   ```
+
+   With Claude Code: `claude mcp add whystate -- npx whystate mcp`.
+
+   Or run `npx whystate` to start just the daemon. Both take `--port` (default 4747). To pin the CLI to the library's version, `npm install -D whystate` too: the two packages are always released with the same version number.
+
+4. Start the app in dev mode, use it, then ask your agent what happened.
 
 MCP tools so far: `list_sessions`, `list_stores`, `get_state(store, path?, at?)`, `list_changes(store?, path?, since?, limit?)` (the event log: changes, store creation and destruction, navigations, NgRx events) and `get_change(id)`. All are read-only.
+
+## What the event log holds
+
+Each session's event log holds:
+
+- **store state**: every store's state, as it was after each change;
+- **method arguments**: the arguments of every store method call that caused a change;
+- **event payloads**: the payload of every NgRx event dispatched to the global dispatcher;
+- **routes**: the URL of every navigation, with its query string, and the route each change happened on;
+- **stack traces**: the call stack taken when each change happened.
+
+It is kept only in the daemon's memory, on the developer's machine: the daemon listens on 127.0.0.1, keeps the last 10,000 entries per session (`--max-entries`), and loses them all when it stops. Nothing is sent anywhere else. Your agent sees whatever its MCP tools return.
+
+To keep a path of a store's state out of the log, list it in `exclude`:
+
+```ts
+withWhyState('account', { exclude: ['token', 'cards[*].number'] }),
+```
+
+Paths are written as in `get_state` (`cache`, `items[0].blob`); `*` matches any key or index. The log, and the agent, see `{ $type: 'Excluded' }` there instead. `exclude` covers store state only: method arguments and event payloads are recorded in full.
+
+Exclude sensitive data, such as tokens, passwords or personal details, before you share a session. Once export arrives (#82), an exported session holds everything above, and is meant to be attached to bug reports.
 
 ## Demo
 
@@ -68,3 +116,4 @@ pnpm workspace, Node 24:
 - Terms: [GLOSSARY.md](GLOSSARY.md)
 - Decisions: [docs/adr/](docs/adr/)
 - First slice: [ADR 23](docs/adr/0023-first-slice.md)
+- License: [MIT](LICENSE)
