@@ -13,7 +13,7 @@ Judgement rules for reviewing whystate code. Anything a linter or CI can check b
   - a `Built in #N:` note, added by ticket #N itself, saying how it was built;
   - an update to a line that names `#N` as follow-up work (such as "To be set up in #N"), saying what #N did. Ticket #N makes it, or a later ticket if #N closed without making it;
   - a one-line pointer to a newer ADR that records part of this decision;
-  - a correction that leaves the decision's meaning unchanged, such as a typo, a broken link or a moved path (ADR 27 cites a `node_modules` path to `ngrx-signals.mjs`). The diff replaces each line one for one: no line is added or deleted.
+  - a correction that leaves the decision's meaning unchanged, such as a typo, a broken link or a moved path. The diff replaces each line one for one: no line is added or deleted.
 
   Anything else, such as rewritten or deleted decision text, is a hard violation. A new ADR file is not an edit.
 - **A diff that comes to depend on behaviour of `@ngrx/signals`, rxjs or Angular that isn't documented adds an ADR, or a revision note on an existing one, that names the dependency and the test that fails if it changes.** PRs merge on green CI, so the ADR and its test are the guard. Ask, for each library API the diff uses, whether its documentation promises the behaviour the diff relies on, such as when a subscription opens, how members are copied, or the shape of an object NgRx passes in. If not, check that an ADR names it and that the named test exists and would fail if the behaviour changed. ADRs 27 and 28 are examples.
