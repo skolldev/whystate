@@ -42,8 +42,21 @@ jobs:
       # The browser for the Playwright smoke test (seam 2), at the version the
       # demo's exact @playwright/test pin expects.
       - run: pnpm --filter @whystate/demo exec playwright install --with-deps chromium
+      # Real bwrap for .sandcastle/lib/sandbox.test.mts, the guard that keeps the
+      # agents' OAuth token off every process command line (#102). Ubuntu 24.04
+      # blocks unprivileged user namespaces with AppArmor; the sysctl lifts that.
+      # WHYSTATE_REQUIRE_BWRAP=1 below turns the test's skip into a failure here.
+      - name: Install bubblewrap and allow unprivileged user namespaces
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+          if sysctl -n kernel.apparmor_restrict_unprivileged_userns >/dev/null 2>&1; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
       # The same command agents and people run locally: lint, typecheck, test, build.
       - run: pnpm check
+        env:
+          WHYSTATE_REQUIRE_BWRAP: "1"
       # The packed whystate CLI and ngx-whystate work where a user installs them:
       # from a tarball, outside the workspace, without @whystate/protocol.
       - run: pnpm check:packed

@@ -1,0 +1,157 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+import type { BindMountCreateOptions, BindMountSandboxHandle } from "@ai-hero/sandcastle";
+import { sandboxProvider } from "./sandbox.mts";
+
+// sandboxProvider()'s secret handling (#102), against real bwrap: the token
+// reaches a sandboxed shell, but no process command line, on the host or in the
+// sandbox, holds it. The wrapper relies on Sandcastle internals, so this is
+// what catches a Sandcastle upgrade that puts the token back on bwrap's argv.
+// See "Orchestrator" in docs/agents/testing.md.
+//
+// Never print the token in a failure message: name the process or file instead.
+
+// Whether real bwrap can run here. CI sets WHYSTATE_REQUIRE_BWRAP=1, which turns
+// a skip into a failure: a regression guard that skips where it matters guards nothing.
+function bwrapUnavailable(): string | undefined {
+  if (process.platform !== "linux") return `the platform is ${process.platform}, not linux`;
+  const which = spawnSync("sh", ["-c", "command -v bwrap"], { encoding: "utf8" });
+  if (which.status !== 0) return "bwrap isn't on PATH";
+  const trial = spawnSync("bwrap", ["--ro-bind", "/", "/", "--unshare-all", "true"], { encoding: "utf8" });
+  if (trial.status !== 0) {
+    const reason = trial.error?.message ?? (trial.stderr.trim() || `exit code ${trial.status}`);
+    return `\`bwrap --ro-bind / / --unshare-all true\` failed: ${reason}`;
+  }
+  return undefined;
+}
+
+const unavailable = bwrapUnavailable();
+const required = process.env.WHYSTATE_REQUIRE_BWRAP === "1";
+const skip = unavailable !== undefined && !required ? `skipped: ${unavailable}` : false;
+
+// An sk-ant- value, unique to this run, with both kinds of quote and a space in it.
+// The secrets file holds it shell-quoted, so files are found by RUN_ID alone.
+const RUN_ID = randomUUID();
+const TOKEN = `sk-ant-oat01-whystate-test-${RUN_ID}-it's "quoted" $HOME`;
+
+let root: string;
+let worktree: string;
+let handle: BindMountSandboxHandle | undefined;
+
+before(async () => {
+  if (skip) return;
+  if (unavailable !== undefined) throw new Error(`WHYSTATE_REQUIRE_BWRAP=1, but ${unavailable}`);
+  // realpath: the host's /tmp may be a symlink, and bwrap's argv names the real path.
+  root = realpathSync(mkdtempSync(join(tmpdir(), "whystate-sandbox-test-")));
+  worktree = join(root, "worktree");
+  mkdirSync(worktree);
+  // create() directly, not createSandbox(): no git branch, no install hook.
+  // bwrap()'s provider has a create() its public type hides.
+  const provider = sandboxProvider() as unknown as {
+    create: (options: BindMountCreateOptions) => Promise<BindMountSandboxHandle>;
+  };
+  handle = await provider.create({
+    worktreePath: worktree,
+    hostRepoPath: worktree,
+    mounts: [{ hostPath: worktree, sandboxPath: worktree }],
+    env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN },
+  });
+});
+
+after(async () => {
+  await handle?.close();
+  if (root !== undefined) rmSync(root, { recursive: true, force: true });
+});
+
+function sandbox(): BindMountSandboxHandle {
+  assert.ok(handle, "the sandbox wasn't created");
+  return handle;
+}
+
+// Every process's command line on the host, keyed by pid, as space-joined argv.
+function hostCmdlines(): Map<string, string> {
+  const lines = new Map<string, string>();
+  for (const pid of readdirSync("/proc").filter((name) => /^\d+$/.test(name))) {
+    try {
+      lines.set(pid, readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").join(" ").trim());
+    } catch {
+      // The process exited between readdir and read.
+    }
+  }
+  return lines;
+}
+
+// The secret files sandboxProvider() wrote: files in whystate-sandbox-secrets-*
+// dirs under tmpdir() that hold this run's RUN_ID. Other orchestrators' files
+// don't, so they never match.
+function filesHoldingToken(): string[] {
+  const found: string[] = [];
+  for (const dir of readdirSync(tmpdir()).filter((name) => name.startsWith("whystate-sandbox-secrets-"))) {
+    let files: string[];
+    try {
+      files = readdirSync(join(tmpdir(), dir));
+    } catch {
+      continue;
+    }
+    for (const file of files) {
+      const path = join(tmpdir(), dir, file);
+      try {
+        if (readFileSync(path, "utf8").includes(RUN_ID)) found.push(path);
+      } catch {
+        // Another process's file, or removed since the readdir.
+      }
+    }
+  }
+  return found;
+}
+
+test("$CLAUDE_CODE_OAUTH_TOKEN in a sandboxed sh is the value exactly", { skip }, async () => {
+  const result = await sandbox().exec(`printf %s "\${CLAUDE_CODE_OAUTH_TOKEN-}"`);
+  assert.equal(result.exitCode, 0, `the sandboxed sh exited ${result.exitCode}: ${result.stderr}`);
+  assert.ok(result.stdout !== "", "CLAUDE_CODE_OAUTH_TOKEN isn't set in a sandboxed sh");
+  assert.ok(result.stdout === TOKEN, "CLAUDE_CODE_OAUTH_TOKEN in a sandboxed sh differs from the value passed to create()");
+});
+
+test("while a sandboxed sleep runs, no process command line holds the token", { skip }, async () => {
+  const marker = `${30 + Math.random()}`.slice(0, 8);
+  const sleeping = sandbox().exec(`sleep ${marker}`);
+  try {
+    // Wait for the sleep's bwrap, so its command line is among those read.
+    let host = hostCmdlines();
+    const ours = () => [...host.values()].some((line) => line.startsWith("bwrap ") && line.includes(worktree) && line.includes(`sleep ${marker}`));
+    for (let tries = 0; !ours() && tries < 100; tries++) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      host = hostCmdlines();
+    }
+    assert.ok(ours(), "the sandboxed sleep's bwrap process never showed up in the host's /proc");
+    const onHost = [...host].filter(([, line]) => line.includes(TOKEN)).map(([pid, line]) => `pid ${pid} (${line.split(" ")[0]})`);
+    assert.deepEqual(onHost, [], `host process command lines hold the token: ${onHost.join(", ")}`);
+
+    // Read from a second sandboxed process: its own bwrap and sh are among those it lists.
+    const listed = await sandbox().exec(
+      `for f in /proc/[0-9]*/cmdline; do p=\${f#/proc/}; printf '%s ' "\${p%/cmdline}"; tr '\\000' ' ' < "$f" 2>/dev/null; echo; done`,
+    );
+    assert.equal(listed.exitCode, 0, `listing /proc/*/cmdline in the sandbox exited ${listed.exitCode}: ${listed.stderr}`);
+    const lines = listed.stdout.split("\n").filter((line) => line.trim() !== "");
+    assert.ok(lines.length > 0, "listing /proc/*/cmdline in the sandbox printed nothing");
+    const inside = lines.filter((line) => line.includes(TOKEN)).map((line) => `pid ${line.split(" ").slice(0, 2).join(" (")})`);
+    assert.deepEqual(inside, [], `sandbox process command lines hold the token: ${inside.join(", ")}`);
+  } finally {
+    // close() kills it; until then, keep the rejection from going unhandled.
+    sleeping.catch(() => undefined);
+  }
+});
+
+test("after close(), the secrets file is gone", { skip }, async () => {
+  const files = filesHoldingToken();
+  assert.equal(files.length, 1, `expected one secrets file holding the token before close(), found ${files.length}`);
+  await sandbox().close();
+  handle = undefined;
+  const left = filesHoldingToken();
+  assert.deepEqual(left, [], `secrets files still hold the token after close(): ${left.join(", ")}`);
+});

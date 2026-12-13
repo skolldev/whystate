@@ -48,11 +48,14 @@ Vitest without Angular, in `packages/whystate/test/`. Example: `import.spec.ts`.
 
 ## Orchestrator
 
-The orchestrator (`.sandcastle/`) is not product code, so the parent spec's seams don't cover it. Its one seam is its host-side git helpers, `updateFromMain` and `containsMain` in `.sandcastle/lib/rerun.mts`, run against real temporary git repos. Orchestrator tickets without a parent spec test there and nowhere else; its GitHub calls, agent turns and the Sandcastle sandbox are not tested.
+The orchestrator (`.sandcastle/`) is not product code, so the parent spec's seams don't cover it. It has two seams, and orchestrator tickets without a parent spec test there and nowhere else; its GitHub calls and agent turns are not tested.
+
+1. **Its host-side git helpers**, `updateFromMain` and `containsMain` in `.sandcastle/lib/rerun.mts`, run against real temporary git repos.
+2. **`sandboxProvider()`'s secret handling** in `.sandcastle/lib/sandbox.mts`, tested in `.sandcastle/lib/sandbox.test.mts` against real bwrap. The test calls the provider's `create()` directly, with a fake `sk-ant-` token and a temporary directory as worktree, so it makes no git branch. It asserts that a sandboxed `sh` gets the token exactly, that no process command line on the host or in the sandbox holds it, and that `close()` removes the secrets file. Failure messages name the process or file, never the value. The wrapper relies on Sandcastle internals, so this test is what catches an upgrade that puts the token back on bwrap's command line. Nested bwrap works inside the agents' sandbox, so the test runs there. It skips with a message where bwrap can't run: not Linux, no `bwrap` on `PATH`, or a trial `bwrap --ro-bind / / --unshare-all true` fails, as on the Windows host. `WHYSTATE_REQUIRE_BWRAP=1` turns that skip into a failure; CI sets it, after installing `bubblewrap` and lifting Ubuntu's AppArmor limit on unprivileged user namespaces. Only `pnpm sandcastle:check`'s WSL interop check needs the host.
 
 - **`node:test`, not Vitest**, in `.sandcastle/lib/*.test.mts`. Example: `.sandcastle/lib/rerun.test.mts`. `pnpm test:orchestrator` runs them, and `pnpm test` runs that.
-- **Each test builds its own repos** under a temporary directory: a bare `origin`, a clone that pushes to `main`, and a clone on the ticket's branch. The helpers take a `BranchWorktree` (the branch, its path and an `exec`), so a test passes that clone with an `exec` that records the commands instead of running `pnpm install`.
-- **The host's git config is kept out**: the test points `GIT_CONFIG_GLOBAL` at a file of its own and sets `GIT_CONFIG_NOSYSTEM`.
+- **Each git helper test builds its own repos** under a temporary directory: a bare `origin`, a clone that pushes to `main`, and a clone on the ticket's branch. The helpers take a `BranchWorktree` (the branch, its path and an `exec`), so a test passes that clone with an `exec` that records the commands instead of running `pnpm install`.
+- **The host's git config is kept out**: a git helper test points `GIT_CONFIG_GLOBAL` at a file of its own and sets `GIT_CONFIG_NOSYSTEM`.
 - **Assert on the repo afterwards**, not only on the returned result: `HEAD`, the files, whether a merge is still in progress. The bugs these tests guard against left the result looking right and the branch wrong.
 
 ## Repo tooling
