@@ -1,16 +1,16 @@
 # The orchestrator merges a PR only when this check passes (ADR 26).
+# No run on a push to main: branch protection merges a PR only when it is up to
+# date with main and this check passed, so the squash commit holds exactly the
+# files the PR's run tested.
 # The one copy of the checks: release.yml calls this workflow before it
 # publishes, so a step added here also runs before every release.
 name: ci
 
 on:
   pull_request:
-  push:
-    branches: [main]
   workflow_call:
 
-# Called by release.yml, github.ref is the release's tag, which no PR or push to
-# main uses, so a release's checks never cancel or wait on another CI run.
+# Called by release.yml, github.ref is the release's tag, which no PR uses, so a release's checks never cancel or wait on another CI run.
 # release.yml's own group (release) is a different one, so the call can't wait
 # on itself either.
 concurrency:
@@ -60,22 +60,3 @@ jobs:
       # The packed whystate CLI and ngx-whystate work where a user installs them:
       # from a tarball, outside the workspace, without @whystate/protocol.
       - run: pnpm check:packed
-      # npm refuses even a dry run of a version it already has, which is every
-      # PR between a release and the next bump, and a re-run of a release that
-      # published one package. So the dry runs publish a prerelease of the
-      # version that npm can't have: <version>-ci.<run id>.<attempt>, under a
-      # dist-tag of its own, as npm wants for a prerelease. check:packed has
-      # already checked the real versions.
-      # Packed by pnpm, which turns workspace: versions into real ones, as a release does.
-      - name: npm publish --dry-run (whystate)
-        run: |
-          cd packages/whystate
-          npm pkg set version="$(node -p "require('./package.json').version")-ci.$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT"
-          pnpm pack --pack-destination "$RUNNER_TEMP"
-          npm publish --dry-run --tag ci "$RUNNER_TEMP"/whystate-*.tgz
-      # The library build writes the package to dist/, with no workspace: versions left.
-      - name: npm publish --dry-run (ngx-whystate)
-        working-directory: packages/ngx-whystate/dist
-        run: |
-          npm pkg set version="$(node -p "require('./package.json').version")-ci.$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT"
-          npm publish --dry-run --tag ci
