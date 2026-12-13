@@ -279,7 +279,7 @@ export async function serveMcp(port: number): Promise<void> {
     'get_change',
     {
       description:
-        'Returns one log entry in full. For a change: its diff (each changed path with its value before and after), its cause, the route it happened on and the stack trace captured when it happened. For a `created` or `destroyed` entry: its store instance, time and providing component. For a `navigation`: its time and route. ' +
+        'Returns one log entry in full. For a change: its diff (each changed path with its value before and after), its cause, the route it happened on and the stack trace captured when it happened (for a change made without a `patchState`, which is recorded later, the stack of the check whystate runs rather than of the code that changed it). For a `created` or `destroyed` entry: its store instance, time and providing component. For a `navigation`: its time and route. ' +
         'For an `event`: its time, its type in `event` and its `payload`, tagged like state, left out for an event without one. ' +
         CAUSE_GUIDE +
         " An `exact` or `likely` cause has its `chain` and lists its `calls`, outermost first: each method call's `store` instance, `method` name and `args`, and each dispatched event's type in `event` and its `payload`, all tagged like state. " +

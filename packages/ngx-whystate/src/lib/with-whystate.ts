@@ -114,15 +114,15 @@ function recordStore<Input extends SignalStoreFeatureResult>(
       });
       // The state's raw values as last recorded, key by key, so the effect
       // below can tell cheaply that nothing changed since.
-      let seen: Record<string | symbol, unknown> = {};
-      const record = (state: object, cause: () => Cause): Cause | undefined => {
-        seen = state as Record<string | symbol, unknown>;
+      let lastRecorded: Record<string | symbol, unknown> = {};
+      const record = (state: object, causeOf: () => Cause): Cause | undefined => {
         const next = serializeState(state);
+        lastRecorded = state as Record<string | symbol, unknown>;
         const patch = diff(previous, next);
         previous = next;
         if (patch.length === 0) return undefined;
         changes += 1;
-        const recorded = cause();
+        const recorded = causeOf();
         connection.changed(
           {
             type: 'change',
@@ -163,7 +163,7 @@ function recordStore<Input extends SignalStoreFeatureResult>(
       effect(() => {
         const state = getState(wrapped) as Record<string | symbol, unknown>;
         // The common case: rerun after a patchState the watcher recorded.
-        if (Reflect.ownKeys(state).every((key) => Object.is(state[key], seen[key]))) return;
+        if (Reflect.ownKeys(state).every((key) => Object.is(state[key], lastRecorded[key]))) return;
         untracked(() => record(state, () => ({ confidence: 'unknown' })));
       });
     },

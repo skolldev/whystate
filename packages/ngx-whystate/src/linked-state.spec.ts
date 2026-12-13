@@ -68,6 +68,7 @@ describe('linked state', () => {
       assignments: [],
       picked: 'ship-1',
     });
+    expect(await seam.agent.call('get_state', { store: 'planner#1' })).toEqual({ assignments: [], picked: 'ship-1' });
 
     planner.plan('c-1');
     TestBed.tick();
