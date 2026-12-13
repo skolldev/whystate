@@ -123,6 +123,31 @@ describe('change history', () => {
     });
   });
 
+  it('diffs a store instance between an entry and the current state', async () => {
+    const cart = setUp();
+    cart.addItem('apple', 3);
+    cart.applyCoupon('SAVE10');
+    cart.addItem('pear', 4);
+
+    const [, , appleTotal] = await seam.agent.entries([
+      { kind: 'created' },
+      { kind: 'change', paths: ['items'] },
+      { kind: 'change', paths: ['total'] },
+      { kind: 'change', paths: ['coupon'] },
+      { kind: 'change', paths: ['items'] },
+      { kind: 'change', paths: ['total'] },
+    ]);
+
+    expect(await seam.agent.call('diff', { store: 'cart', at1: appleTotal!.id })).toEqual({
+      store: 'cart#1',
+      diff: [
+        { op: 'replace', path: 'items', before: [{ name: 'apple', price: 3 }], after: [{ name: 'apple', price: 3 }, { name: 'pear', price: 4 }] },
+        { op: 'replace', path: 'total', before: 3, after: 7 },
+        { op: 'replace', path: 'coupon', before: null, after: 'SAVE10' },
+      ],
+    });
+  });
+
   it('returns one change with its diff, its stack trace and its cause', async () => {
     const cart = setUp();
     cart.addItem('apple', 3);

@@ -143,6 +143,14 @@ function answer(sessions: Sessions, tool: string, args: Record<string, unknown>)
         requiredCondition(args),
         optionalSince(args),
       );
+    case 'diff':
+      return sessions.diff(
+        session,
+        requiredString(args, 'store'),
+        requiredInteger(args, 'at1'),
+        optionalInteger(args, 'at2'),
+        optionalString(args, 'path'),
+      );
     case 'get_change':
       return sessions.getEntry(session, requiredInteger(args, 'id'));
     // The MCP process writes the export to a file, and reads the file to import: the daemon never touches disk (ADR 6).
