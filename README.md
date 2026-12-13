@@ -60,7 +60,7 @@ pnpm workspace, Node 24:
 - `packages/ngx-whystate`: the Angular library (built with the Angular CLI). Holds the seam 1 tests.
 - `packages/whystate`: the CLI, daemon and MCP server.
 - `packages/demo`: the demo app and the Playwright smoke test.
-- `tools/lint`: the ESLint config.
+- `tools/lint`: the ESLint config, and the repo's own lint scripts with the fixtures that prove they can fail.
 
 `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`. Tests run the CLI from source (`node --conditions=source`), so they need no build.
 

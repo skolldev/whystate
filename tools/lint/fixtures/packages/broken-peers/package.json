@@ -1,0 +1,13 @@
+{
+  "name": "broken-peers",
+  "description": "A fixture that breaks both peer rules. tools/lint/optional-peers-fails.ts expects the peer lint to fail on it.",
+  "version": "0.0.0",
+  "peerDependencies": {
+    "@angular/core": "*",
+    "optional-peer": "*",
+    "disallowed-peer": "*"
+  },
+  "peerDependenciesMeta": {
+    "optional-peer": { "optional": true }
+  }
+}
