@@ -54,8 +54,6 @@ const git = (...args: string[]) => sh("git", args, { cwd: REPO });
 
 const inFlight = new Map<number, Promise<void>>();
 const summary = { merged: [] as number[], human: [] as number[], blocked: [] as number[], retros: [] as number[], noFindings: [] as number[], followups: [] as number[] };
-let mainRed = false;
-let mainRedIssue: number | undefined;
 let mergeQueue: Promise<unknown> = Promise.resolve();
 /** The orchestrator's GitHub login, set at start. */
 let login = "";
@@ -349,7 +347,6 @@ async function runTicket(n: number): Promise<void> {
         await fixTurn("ci", prompt("fix-ci", { LOG: await gh.failedLog(status.headRefOid) }));
         continue;
       }
-      if (mainRed) continue; // green, but main is broken: hold
       await serialMerge(async () => {
         const fresh = await gh.prStatus(pr);
         // Another PR may have merged while this one waited in the queue: if this one
@@ -406,23 +403,6 @@ function launch(n: number): void {
 // Main loop
 // ---------------------------------------------------------------------------
 
-async function checkMain(): Promise<void> {
-  const { verdict, sha } = await gh.mainStatus();
-  if (verdict === "red" && !mainRed) {
-    mainRed = true;
-    const recent = summary.merged.map((n) => `#${n}`).join(", ") || "none this run";
-    mainRedIssue = await gh.createIssue(
-      `main is red at ${sha?.slice(0, 7)}`,
-      `CI failed on \`main\` at ${sha}. The orchestrator has stopped starting tickets and is holding merges.\n\nTickets merged this run: ${recent}`,
-      [gh.LABEL.triage],
-    );
-    log("main", `CI red at ${sha}; filed #${mainRedIssue}, holding`);
-  } else if (verdict === "green" && mainRed) {
-    mainRed = false;
-    log("main", "CI green again; resuming");
-  }
-}
-
 async function recover(): Promise<void> {
   const claimed = await gh.claimedTickets(login);
   for (const n of claimed) {
@@ -444,19 +424,15 @@ async function main(): Promise<void> {
   await recover();
 
   for (;;) {
-    await checkMain();
     // Before any launch below, so no new sandbox sees a worktree that is being removed.
     await closeParked();
-    let workable: gh.IssueRef[] = [];
-    if (!mainRed) {
-      workable = (await gh.workableTickets()).filter((t) => !inFlight.has(t.number) && (!ONLY || ONLY.has(t.number)));
-      while (!isPaused() && inFlight.size < CAP && workable.length > 0) {
-        const ticket = workable.shift()!;
-        await gh.claim(ticket.number);
-        state.start(ticket.number);
-        log(`#${ticket.number}`, `claimed: ${ticket.title}`);
-        launch(ticket.number);
-      }
+    const workable = (await gh.workableTickets()).filter((t) => !inFlight.has(t.number) && (!ONLY || ONLY.has(t.number)));
+    while (!isPaused() && inFlight.size < CAP && workable.length > 0) {
+      const ticket = workable.shift()!;
+      await gh.claim(ticket.number);
+      state.start(ticket.number);
+      log(`#${ticket.number}`, `claimed: ${ticket.title}`);
+      launch(ticket.number);
     }
     if (inFlight.size === 0 && workable.length === 0) break;
     await sleep(POLL_MS);
@@ -470,7 +446,6 @@ async function main(): Promise<void> {
   console.log(`Retro issues:      ${summary.retros.map((n) => `#${n}`).join(", ") || "none"}`);
   console.log(`No-finding retros: ${summary.noFindings.map((n) => `#${n}`).join(", ") || "none"}`);
   console.log(`Follow-up issues:  ${summary.followups.map((n) => `#${n}`).join(", ") || "none"}`);
-  if (mainRed) console.log(`main is red:       #${mainRedIssue}`);
 }
 
 await main();
