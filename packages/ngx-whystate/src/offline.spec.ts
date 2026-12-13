@@ -17,7 +17,18 @@ const CartStore = signalStore(
   withWhyState('cart'),
 );
 
-describe('while the daemon is down', () => {
+/**
+ * Options for a wait on the app's reconnect. The app retries with a backoff
+ * that doubles up to 10 s (`MAX_RETRY_DELAY` in `lib/connection.ts`), so on a
+ * loaded machine, where the daemon takes longer to start, its next attempt can
+ * come up to 10 s after the daemon is up: longer than `expect.poll`'s default
+ * 5 s. Each wait allows the longest backoff, with room for the work after it.
+ */
+const reconnect = { timeout: 20_000 };
+
+// Room for two reconnect waits that run out, so a test that fails reports the
+// poll's error rather than its own timeout, plus a daemon start or two.
+describe('while the daemon is down', { timeout: 2 * reconnect.timeout + 5_000 }, () => {
   let port: number;
   let daemon: Daemon | undefined;
   let agent: Agent | undefined;
@@ -62,7 +73,7 @@ describe('while the daemon is down', () => {
 
     const agent = await startDaemonAndAgent();
 
-    const [, first] = await agent.entries([{ kind: 'created' }, { kind: 'change' }, { kind: 'change' }]);
+    const [, first] = await agent.entries([{ kind: 'created' }, { kind: 'change' }, { kind: 'change' }], {}, reconnect);
     expect(await agent.call('get_state', { store: 'cart', path: 'total' })).toBe(3);
     expect(await agent.call('get_state', { store: 'cart', path: 'total', at: first!.id })).toBe(1);
     expect(warn).toHaveBeenCalledTimes(1);
@@ -84,7 +95,11 @@ describe('while the daemon is down', () => {
     agent = await startDaemonAndAgent();
 
     // The new daemon's history starts at the restart, from the state the old one last had.
-    const [created, first] = await agent.entries([{ kind: 'created' }, { kind: 'change' }, { kind: 'change' }]);
+    const [created, first] = await agent.entries(
+      [{ kind: 'created' }, { kind: 'change' }, { kind: 'change' }],
+      {},
+      reconnect,
+    );
     expect(await agent.call('get_state', { store: 'cart', path: 'total', at: created!.id })).toBe(1);
     expect(await agent.call('get_state', { store: 'cart', path: 'total', at: first!.id })).toBe(3);
     expect(await agent.call('get_state', { store: 'cart', path: 'total' })).toBe(6);
@@ -98,7 +113,7 @@ describe('while the daemon is down', () => {
 
     const agent = await startDaemonAndAgent();
 
-    await expect.poll(() => agent.call('get_state', { store: 'cart', path: 'total' })).toBe(1_500);
+    await expect.poll(() => agent.call('get_state', { store: 'cart', path: 'total' }), reconnect).toBe(1_500);
     const entries = (await agent.call('list_changes', { limit: 1_000 })) as Entry[];
     const [created, first] = entries;
     expect(created).toMatchObject({ kind: 'created' });
@@ -124,7 +139,7 @@ describe('while the daemon is down', () => {
     cart.add(2);
     link.restore();
 
-    await expect.poll(() => agent.call('get_state', { store: 'cart', path: 'total' })).toBe(3);
+    await expect.poll(() => agent.call('get_state', { store: 'cart', path: 'total' }), reconnect).toBe(3);
     // The store's announcement on reconnect matches what the daemon has, so it adds no entry.
     expect(await agent.call('list_changes')).toMatchObject([{ kind: 'created' }, { kind: 'change' }, { kind: 'change' }]);
     expect(warn).toHaveBeenCalledTimes(1);
@@ -145,7 +160,7 @@ describe('while the daemon is down', () => {
     for (let change = 0; change < 1_500; change += 1) cart.add(1);
     link.restore();
 
-    await expect.poll(() => agent.call('get_state', { store: 'cart' })).toEqual({ total: 1_501, coupon: 'SAVE10' });
+    await expect.poll(() => agent.call('get_state', { store: 'cart' }), reconnect).toEqual({ total: 1_501, coupon: 'SAVE10' });
     expect(await agent.call('get_state', { store: 'cart', path: 'total', at: first!.id })).toBe(1);
     expect(await agent.call('list_stores')).toMatchObject([{ store: 'cart#1', alive: true }]);
     expect(warn).toHaveBeenCalledTimes(1);
