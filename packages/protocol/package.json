@@ -1,5 +1,6 @@
 {
   "name": "@whystate/protocol",
+  "private": true,
   "version": "0.0.0",
   "description": "Messages between apps and the whystate daemon",
   "license": "MIT",

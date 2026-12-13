@@ -7,6 +7,7 @@ You are running unattended in a sandbox. No person will answer questions, so the
 - Branch `{{BRANCH}}` is checked out. Commit to it. Don't push, fetch, open PRs or call `gh`: you have no GitHub credentials, and the orchestrator does all of that. Never rebase or rewrite commits that are already on the branch: to take in `origin/main`, merge it.
 - For the `code-review` step, the fixed point is `origin/main` and the spec is `.sandcastle/context/issue.md`. It reviews only committed changes: commit before running it, and commit its fixes as a follow-up commit.
 - The skills in `.claude/skills/` are vendored. Read `.claude/skills/VENDORED.md` before editing one: an edit must be listed there as a local addition.
+- Releasing is the maintainer's job: they push the `v*` tag that publishes (`docs/releasing.md`). Leave git tags alone, and run `npm publish` only with `--dry-run`.
 - End every commit message with the line `Co-Authored-By: Claude <noreply@anthropic.com>`.
 - Don't edit or commit `.sandcastle/context/`.
 - The seams in the parent spec's Testing Decisions are pre-agreed; test only at those.

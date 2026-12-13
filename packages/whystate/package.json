@@ -1,8 +1,13 @@
 {
   "name": "whystate",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "The whystate daemon and MCP server: npx whystate, npx whystate mcp",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/skolldev/whystate.git",
+    "directory": "packages/whystate"
+  },
   "type": "module",
   "engines": {
     "node": ">=24"

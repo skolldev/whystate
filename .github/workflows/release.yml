@@ -1,0 +1,82 @@
+# Publishes ngx-whystate and whystate to npm. Only a pushed v* tag runs it, and
+# nothing else publishes: agents never push tags (docs/releasing.md, #81).
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+# One release at a time; a running one is never cancelled halfway through publishing.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  # npm provenance: the OIDC token that signs where each package was built.
+  id-token: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # The whole history, to check that the tagged commit is on main.
+          fetch-depth: 0
+      # Fails before anything is installed or published unless the tag is
+      # v<version> for both packages, and the tagged commit is on main.
+      - name: Check the tag
+        run: |
+          tag="$GITHUB_REF_NAME"
+          status=0
+          for pkg in whystate ngx-whystate; do
+            version=$(node -p "require('./packages/$pkg/package.json').version")
+            if [ "$tag" != "v$version" ]; then
+              echo "::error::Tag $tag does not match $pkg's version $version: expected v$version."
+              status=1
+            fi
+          done
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Tag $tag points at $GITHUB_SHA, which is not on main. Tag a commit on main."
+            status=1
+          fi
+          exit $status
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+          # Writes an .npmrc that reads the token from NODE_AUTH_TOKEN.
+          registry-url: https://registry.npmjs.org
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @whystate/demo exec playwright install --with-deps chromium
+      # The same checks as a PR's CI: lint, typecheck, test, build, then the packed install.
+      - run: pnpm check
+      - run: pnpm check:packed
+      # Builds both packages last, so the publish steps read a fresh build
+      # whatever the checks left in dist/.
+      - run: pnpm build
+      - name: Pack whystate
+        run: pnpm --filter whystate pack --pack-destination "$RUNNER_TEMP"
+      # Each publish skips a version npm already has, so re-running a release
+      # that published one package and failed on the other finishes the job.
+      - name: Publish whystate
+        run: |
+          if npm view "whystate@${GITHUB_REF_NAME#v}" version >/dev/null 2>&1; then
+            echo "whystate@${GITHUB_REF_NAME#v} is already on npm; skipping."
+          else
+            npm publish "$RUNNER_TEMP"/whystate-*.tgz --provenance --access public
+          fi
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Publish ngx-whystate
+        run: |
+          if npm view "ngx-whystate@${GITHUB_REF_NAME#v}" version >/dev/null 2>&1; then
+            echo "ngx-whystate@${GITHUB_REF_NAME#v} is already on npm; skipping."
+          else
+            npm publish ./packages/ngx-whystate/dist --provenance --access public
+          fi
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
