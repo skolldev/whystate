@@ -6,16 +6,17 @@
 // LICENSE and README.md at its root, and its package.json the repository npm's
 // provenance needs and the same version as ngx-whystate.
 // Builds the package first. Run by CI after `pnpm check` (docs/agents/testing.md).
-import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { spawn, spawnSync, stop } from '../../../tools/lint/commands.ts';
 import { missingFiles, packedManifestProblems, readPackedFile } from '../../../tools/lint/tarball-files.ts';
 
 const name = 'check-packed-install';
 const packageDir = resolve(import.meta.dirname, '..');
 const scratch = mkdtempSync(join(tmpdir(), 'whystate-packed-'));
-const children: ChildProcessWithoutNullStreams[] = [];
+const children: ChildProcess[] = [];
 
 class CheckFailed extends Error {}
 
@@ -33,7 +34,7 @@ function run(step: string, command: string, args: string[], cwd: string): string
   return result.stdout;
 }
 
-function start(command: string, args: string[], cwd: string): { child: ChildProcessWithoutNullStreams; stderr: () => string } {
+function start(command: string, args: string[], cwd: string): { child: ReturnType<typeof spawn>; stderr: () => string } {
   const child = spawn(command, args, { cwd });
   children.push(child);
   let stderr = '';
@@ -135,7 +136,7 @@ async function listTools(label: string, command: string, args: string[], cwd: st
   if (call.isError || !call.content) {
     fail(`${label}'s list_sessions failed, so it did not reach the daemon`, JSON.stringify(call));
   }
-  child.kill();
+  stop(child);
   return (tools ?? []).map((tool) => tool.name).sort();
 }
 
@@ -208,6 +209,6 @@ try {
   console.error(error instanceof CheckFailed ? error.message : error);
   process.exitCode = 1;
 } finally {
-  for (const child of children) child.kill();
+  for (const child of children) stop(child);
   rmSync(scratch, { recursive: true, force: true });
 }
