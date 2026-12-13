@@ -1,0 +1,260 @@
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Component, inject } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { patchState, signalStore, withMethods, withState } from '@ngrx/signals';
+import { provideWhyState, withWhyState } from './public-api';
+import { connectAgent, type Agent, type Entry, useSeamOne } from './testing/harness';
+
+const CartStore = signalStore(
+  { providedIn: 'root' },
+  withState({ items: [] as { name: string; price: number }[], total: 0, placedAt: null as Date | null }),
+  withMethods((store) => ({
+    addItem(name: string, price: number): void {
+      patchState(store, (state) => ({ items: [...state.items, { name, price }] }));
+      patchState(store, (state) => ({ total: state.total + price }));
+    },
+    place(): void {
+      patchState(store, { placedAt: new Date('2026-12-13T10:00:00Z') });
+    },
+  })),
+  withWhyState('cart'),
+);
+
+const NoteStore = signalStore(
+  withState({ text: '' }),
+  withMethods((store) => ({
+    write(text: string): void {
+      patchState(store, { text });
+    },
+  })),
+  withWhyState('note'),
+);
+
+@Component({ selector: 'app-note', template: '', providers: [NoteStore] })
+class NoteComponent {
+  readonly note = inject(NoteStore);
+}
+
+interface Session {
+  id: string;
+  connected: boolean;
+  mostRecentlyActive: boolean;
+  imported: boolean;
+  exportedAt?: string;
+}
+
+/**
+ * Everything the log tools say about a session: its stores, its whole log,
+ * each entry in full, and each store instance's state now and at every entry
+ * (or that there is none). Without `session`, the tools' default session.
+ */
+async function answers(agent: Agent, session?: string) {
+  const inSession = session === undefined ? {} : { session };
+  const stores = (await agent.call('list_stores', inSession)) as { store: string; alive: boolean }[];
+  const entries = (await agent.call('list_changes', { limit: 1000, ...inSession })) as Entry[];
+  const changes = [];
+  const states: Record<string, unknown> = {};
+  for (const entry of entries) {
+    changes.push(await agent.call('get_change', { id: entry.id, ...inSession }));
+    for (const { store } of stores) {
+      states[`${store} at #${entry.id}`] = await agent
+        .call('get_state', { store, at: entry.id, ...inSession })
+        .catch(() => 'no state');
+    }
+  }
+  for (const { store, alive } of stores) {
+    if (alive) states[`${store} now`] = await agent.call('get_state', { store, ...inSession });
+  }
+  return { stores, entries, changes, states };
+}
+
+describe('export and import', () => {
+  const seam = useSeamOne({ provide: false });
+  let dir: string;
+
+  beforeEach(() => {
+    sessionStorage.clear();
+    dir = realpathSync(mkdtempSync(join(tmpdir(), 'whystate-export-')));
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  function openApp(options: { snapshotEvery?: number } = {}) {
+    TestBed.configureTestingModule({ providers: [provideWhyState({ url: seam.daemon.url, ...options })] });
+    return TestBed.inject(CartStore);
+  }
+
+  async function sessions(): Promise<Session[]> {
+    return (await seam.agent.call('list_sessions')) as Session[];
+  }
+
+  async function exportTo(name: string, args: Record<string, unknown> = {}) {
+    return (await seam.agent.call('export_session', { path: join(dir, name), ...args })) as {
+      path: string;
+      entries: number;
+      session: string;
+    };
+  }
+
+  async function importFrom(path: string) {
+    return (await seam.agent.call('import_session', { path })) as { session: string; entries: number; exportedAt: string };
+  }
+
+  it('imports a session that answers every log tool as the live one did, with the same entry ids', async () => {
+    // A short log, so the oldest entries are dropped before the export and its oldest entry has a state before it.
+    await seam.restart({ maxEntries: 8 });
+    const cart = openApp({ snapshotEvery: 2 });
+    cart.addItem('apple', 3);
+    const noteComponent = TestBed.createComponent(NoteComponent);
+    noteComponent.componentInstance.note.write('ring twice');
+    cart.addItem('pear', 4);
+    noteComponent.destroy();
+    cart.place();
+    cart.addItem('plum', 5);
+    await seam.agent.entries([
+      { store: 'cart#1', kind: 'change', paths: ['total'] },
+      { store: 'note#1', kind: 'destroyed' },
+      { store: 'cart#1', kind: 'change', paths: ['placedAt'] },
+      { store: 'cart#1', kind: 'change', paths: ['items'] },
+      { store: 'cart#1', kind: 'change', paths: ['total'] },
+    ], { limit: 5 });
+
+    const live = await answers(seam.agent);
+    expect(live.entries).toHaveLength(8);
+    const [oldest] = live.entries;
+    expect(live.states[`cart#1 at #${oldest!.id}`]).not.toBe('no state');
+
+    const exported = await exportTo('bug.whystate.json');
+    expect(exported).toEqual({ path: join(dir, 'bug.whystate.json'), entries: 8, session: (await sessions())[0]!.id });
+
+    const imported = await importFrom(exported.path);
+    expect(imported).toEqual({ session: expect.any(String), entries: 8, exportedAt: expect.any(String) });
+    expect(imported.session).not.toBe(exported.session);
+    expect(await answers(seam.agent, imported.session)).toEqual(live);
+
+    // A daemon with no live session answers from the most recently imported one by default.
+    await seam.restart({});
+    await importFrom(exported.path);
+    expect(await answers(seam.agent)).toEqual(live);
+    expect(await sessions()).toMatchObject([{ imported: true, mostRecentlyActive: false, connected: false }]);
+  });
+
+  it('lists each import as a new imported session, never the most recently active one', async () => {
+    const cart = openApp();
+    cart.addItem('apple', 3);
+    await expect.poll(() => seam.agent.call('get_state', { store: 'cart', path: 'total' })).toBe(3);
+    const [live] = await sessions();
+    const { path } = await exportTo('cart.json');
+
+    const first = await importFrom(path);
+    const second = await importFrom(path);
+
+    expect(second.session).not.toBe(first.session);
+    const exportedAt = first.exportedAt;
+    expect(await sessions()).toEqual([
+      expect.objectContaining({ id: live!.id, imported: false, connected: true, mostRecentlyActive: true }),
+      expect.objectContaining({ id: second.session, imported: true, exportedAt, connected: false, mostRecentlyActive: false }),
+      expect.objectContaining({ id: first.session, imported: true, exportedAt, connected: false, mostRecentlyActive: false }),
+    ]);
+    // With a live session, tools still default to it.
+    cart.addItem('pear', 4);
+    await expect.poll(() => seam.agent.call('get_state', { store: 'cart', path: 'total' })).toBe(7);
+  });
+
+  it('copies the log as it stands when exporting a live session, while the app keeps recording', async () => {
+    const cart = openApp();
+    cart.addItem('apple', 3);
+    const before = await seam.agent.entries([{ kind: 'created' }, { kind: 'change' }, { kind: 'change' }]);
+
+    const exported = await exportTo('during.json');
+    cart.addItem('pear', 4);
+
+    expect(exported.entries).toBe(before.length);
+    const after = await seam.agent.entries([...before.map(({ id, kind }) => ({ id, kind })), { kind: 'change' }, { kind: 'change' }]);
+    const { session } = await importFrom(exported.path);
+    expect(await seam.agent.call('list_changes', { session })).toEqual(before);
+    expect(await seam.agent.call('get_state', { store: 'cart', path: 'total', session })).toBe(3);
+    expect(await seam.agent.call('list_changes')).toEqual(after);
+    expect(await seam.agent.call('get_state', { store: 'cart', path: 'total' })).toBe(7);
+  });
+
+  it('never overwrites an existing file', async () => {
+    openApp().addItem('apple', 3);
+    await seam.agent.entries([{ kind: 'created' }, { kind: 'change' }, { kind: 'change' }]);
+    const existing = join(dir, 'existing.json');
+    writeFileSync(existing, 'keep me');
+
+    expect(await seam.agent.callError('export_session', { path: existing })).toContain(`${existing} already exists`);
+    expect(readFileSync(existing, 'utf8')).toBe('keep me');
+
+    const { path } = await exportTo('once.json');
+    const written = readFileSync(path, 'utf8');
+    expect(await seam.agent.callError('export_session', { path })).toContain('already exists');
+    expect(readFileSync(path, 'utf8')).toBe(written);
+  });
+
+  it('resolves a relative path against the working directory of the MCP server', async () => {
+    openApp().addItem('apple', 3);
+    await seam.agent.entries([{ kind: 'created' }, { kind: 'change' }, { kind: 'change' }]);
+    const agent = await connectAgent(seam.daemon.port, { cwd: dir });
+    try {
+      const exported = (await agent.call('export_session', { path: 'relative.json' })) as { path: string };
+      expect(exported.path).toBe(join(dir, 'relative.json'));
+      const { session } = (await agent.call('import_session', { path: 'relative.json' })) as { session: string };
+      expect(await agent.call('get_state', { store: 'cart', path: 'total', session })).toBe(3);
+    } finally {
+      await agent.close();
+    }
+  });
+
+  it('refuses a file in another export format version, naming both versions, and a file that is not an export', async () => {
+    openApp().addItem('apple', 3);
+    await seam.agent.entries([{ kind: 'created' }, { kind: 'change' }, { kind: 'change' }]);
+    const { path } = await exportTo('current.json');
+    const current = JSON.parse(readFileSync(path, 'utf8')) as { formatVersion: number };
+    const future = join(dir, 'future.json');
+    writeFileSync(future, JSON.stringify({ ...current, formatVersion: current.formatVersion + 1 }));
+    const notExport = join(dir, 'package.json');
+    writeFileSync(notExport, JSON.stringify({ name: 'some-app' }));
+    const notJson = join(dir, 'notes.txt');
+    writeFileSync(notJson, 'not json');
+    const sessionsBefore = await sessions();
+
+    expect(await seam.agent.callError('import_session', { path: future })).toContain(
+      `export format version ${current.formatVersion + 1}`,
+    );
+    expect(await seam.agent.callError('import_session', { path: future })).toContain(
+      `reads only export format version ${current.formatVersion}`,
+    );
+    expect(await seam.agent.callError('import_session', { path: notExport })).toContain('not a whystate export');
+    expect(await seam.agent.callError('import_session', { path: notJson })).toContain('not a whystate export');
+    expect(await seam.agent.callError('import_session', { path: join(dir, 'missing.json') })).toContain("Can't read");
+    expect(await sessions()).toEqual(sessionsBefore);
+  });
+
+  it('lets no app connect to an imported session', async () => {
+    openApp().addItem('apple', 3);
+    await seam.agent.entries([{ kind: 'created' }, { kind: 'change' }, { kind: 'change' }]);
+    const { path } = await exportTo('cart.json');
+    const { session } = await importFrom(path);
+    const before = await seam.agent.call('list_changes', { session });
+    TestBed.resetTestingModule();
+
+    // A tab that somehow carries the imported session's id.
+    sessionStorage.setItem('whystate.sessionId', session);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      openApp().addItem('pear', 4);
+      await expect.poll(() => warn.mock.calls.some(([message]) => String(message).includes("can't reach the daemon"))).toBe(true);
+    } finally {
+      warn.mockRestore();
+    }
+
+    expect(await seam.agent.call('list_changes', { session })).toEqual(before);
+    expect(await sessions()).toMatchObject([{ connected: false, imported: false }, { id: session, imported: true, connected: false }]);
+  });
+});

@@ -1,34 +1,49 @@
+import { readFile, writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import { z } from 'zod';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { CAUSE_GUIDE, TAGGED_VALUES_GUIDE } from '@whystate/protocol';
 import { DaemonClient, errorMessage } from './daemon-api.ts';
+import type { SessionExport } from './sessions.ts';
+import { WHYSTATE_VERSION } from './version.ts';
 
 /**
  * Serves MCP over stdio. Holds no data: every tool call is forwarded to the
  * daemon, which is started in the background if it isn't running (ADR 21).
- * All tools are read-only (ADR 4).
+ * No tool changes the app (ADR 4). Export files are read and written here,
+ * in this process's working directory, never by the daemon (ADR 6).
  */
 export async function serveMcp(port: number): Promise<void> {
   const daemon = new DaemonClient(port);
-  const server = new McpServer({ name: 'whystate', version: '0.0.0' });
+  const server = new McpServer({ name: 'whystate', version: WHYSTATE_VERSION });
 
-  const forward = async (tool: string, args: Record<string, unknown>): Promise<CallToolResult> => {
+  /** Runs a query on the daemon, throwing the daemon's error if it refuses. */
+  const ask = async (tool: string, args: Record<string, unknown>): Promise<unknown> => {
+    const response = await daemon.query(tool, args);
+    if ('error' in response) throw new Error(response.error);
+    return response.result;
+  };
+
+  /** Shows a tool's result, or its error, to the agent. */
+  const answer = async (run: () => Promise<unknown>): Promise<CallToolResult> => {
     try {
-      const response = await daemon.query(tool, args);
-      if ('error' in response) return { isError: true, content: [{ type: 'text', text: response.error }] };
-      return { content: [{ type: 'text', text: JSON.stringify(response.result, null, 2) }] };
+      return { content: [{ type: 'text', text: JSON.stringify(await run(), null, 2) }] };
     } catch (error) {
       return { isError: true, content: [{ type: 'text', text: errorMessage(error) }] };
     }
   };
 
+  const forward = (tool: string, args: Record<string, unknown>) => answer(() => ask(tool, args));
+
   server.registerTool(
     'list_sessions',
     {
       description:
-        'Lists the app sessions (one per browser tab) the whystate daemon knows about, newest activity first. Other tools default to the one marked mostRecentlyActive.',
+        'Lists the sessions the whystate daemon knows about. Live sessions come first, one per app instance (browser tab), newest activity first, each `connected` or not. ' +
+        'Imported sessions, loaded from an export with import_session, come after them, most recently imported first: each has `imported: true` and `exportedAt`, the time it was exported, keeps the `url`, `firstSeenAt` and `lastActiveAt` of the session that was exported, and is never connected. ' +
+        'Other tools default to the live session marked mostRecentlyActive; when there is no live session, to the most recently imported one. An imported session is never mostRecentlyActive.',
       annotations: { readOnlyHint: true },
     },
     () => forward('list_sessions', {}),
@@ -37,7 +52,9 @@ export async function serveMcp(port: number): Promise<void> {
   const session = z
     .string()
     .optional()
-    .describe('A session id from list_sessions. Defaults to the most recently active session.');
+    .describe(
+      'A session id from list_sessions. Defaults to the most recently active live session, or, when there is no live session, the most recently imported one.',
+    );
 
   server.registerTool(
     'list_stores',
@@ -135,6 +152,87 @@ export async function serveMcp(port: number): Promise<void> {
       annotations: { readOnlyHint: true },
     },
     (args) => forward('get_change', args),
+  );
+
+  /** Where a path an agent passed points: a relative one resolves against this process's working directory. */
+  const filePath = (description: string) =>
+    z
+      .string()
+      .min(1)
+      .describe(
+        `${description} A relative path resolves against the working directory of this MCP server, which is normally the project you are working in.`,
+      );
+
+  server.registerTool(
+    'export_session',
+    {
+      description:
+        'Saves a session to a new JSON file, an export, so that it can be loaded again with import_session, here or on another machine, such as from a bug report. ' +
+        'The file holds the export format version, the whystate version that wrote it, the time of the export, the session\'s metadata, and the entries still in its log with the state snapshots they carry: enough for get_state with `at` to work on every entry after import, including the oldest. ' +
+        'Exporting a live session copies its log as it stands at that moment; the app keeps recording, and later entries are not in the file. An imported session can be exported again. ' +
+        'This MCP server writes the file; the daemon never touches disk. ' +
+        'Returns the absolute `path` of the file, the number of `entries` it holds and the id of the `session` exported. ' +
+        'The file\'s layout is internal and may change in any 0.x release: only a whystate that reads the same export format version can import it.',
+      inputSchema: {
+        path: filePath(
+          'Where to write the export, such as `bug-42.whystate.json`. Its folder must exist. An existing file is never overwritten: the call fails instead.',
+        ),
+        session,
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+    },
+    ({ path, session }) =>
+      answer(async () => {
+        const file = resolve(path);
+        const document = (await ask('export_session', { session })) as SessionExport;
+        try {
+          await writeFile(file, `${JSON.stringify(document, null, 2)}\n`, { flag: 'wx' });
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+            throw new Error(`${file} already exists, and export_session never overwrites a file. Pass another path.`, { cause: error });
+          }
+          throw new Error(`Can't write ${file}: ${errorMessage(error)}`, { cause: error });
+        }
+        return { path: file, entries: document.entries.length, session: document.session.id };
+      }),
+  );
+
+  server.registerTool(
+    'import_session',
+    {
+      description:
+        'Loads an export written by export_session into the daemon as a new imported session, and returns its `session` id, the number of `entries` it holds and when it was exported (`exportedAt`). ' +
+        'Each import creates a new session with a new id, so importing the same file twice gives two sessions. ' +
+        'An imported session is read-only: no app ever connects to it, and it stays until the daemon stops. It keeps the exported entry ids, so ids in a bug report still point at the right entries, ' +
+        'and list_stores, get_state, list_changes and get_change answer on it as they did on the session that was exported; an entry that had already been dropped from the log is not in the export. Pass its id as `session`, or use the default when there is no live session. ' +
+        'This MCP server reads the file; the daemon never touches disk. ' +
+        'A file in another export format version is refused with an error naming both versions, and a file that is not a whystate export is refused before anything is loaded.',
+      inputSchema: {
+        path: filePath('The export file to load.'),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+    },
+    ({ path }) =>
+      answer(async () => {
+        const file = resolve(path);
+        let text: string;
+        try {
+          text = await readFile(file, 'utf8');
+        } catch (error) {
+          throw new Error(`Can't read ${file}: ${errorMessage(error)}`, { cause: error });
+        }
+        let document: unknown;
+        try {
+          document = JSON.parse(text);
+        } catch {
+          throw new Error(`Can't import ${file}: This file is not a whystate export: it isn't JSON.`);
+        }
+        try {
+          return await ask('import_session', { export: document });
+        } catch (error) {
+          throw new Error(`Can't import ${file}: ${errorMessage(error)}`, { cause: error });
+        }
+      }),
   );
 
   await server.connect(new StdioServerTransport());
