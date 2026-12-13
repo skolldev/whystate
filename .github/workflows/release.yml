@@ -1,5 +1,7 @@
-# Publishes ngx-whystate and whystate to npm. Only a pushed v* tag runs it, and
-# nothing else publishes: agents never push tags (docs/releasing.md, #81).
+# Stages ngx-whystate and whystate on npm. Only a pushed v* tag runs it, and
+# nothing else publishes: agents never push tags (docs/releasing.md, #81). A
+# staged version can't be installed until the maintainer approves it on npm
+# with two-factor auth, which no CI token can do.
 # The checks are ci.yml's, called as a job, so PRs and releases run one copy.
 name: release
 
@@ -59,7 +61,8 @@ jobs:
       contents: read
       # npm trusted publishing: npm takes GitHub's OIDC token for this workflow
       # in place of an access token, and signs the provenance with it. Each
-      # package's trusted publisher on npmjs.com names this repo and release.yml.
+      # package's trusted publisher on npmjs.com names this repo and release.yml,
+      # and allows npm stage publish only: never a direct npm publish.
       id-token: write
     steps:
       - uses: actions/checkout@v5
@@ -74,19 +77,21 @@ jobs:
       - run: pnpm build
       - name: Pack whystate
         run: pnpm --filter whystate pack --pack-destination "$RUNNER_TEMP"
-      # Each publish skips a version npm already has, so re-running a release
-      # that published one package and failed on the other finishes the job.
-      - name: Publish whystate
+      # Each step skips a version npm has already published, so re-running a
+      # release that published one package and failed on the other finishes the
+      # job. npm view doesn't see a staged version, so approve or reject one
+      # before a re-run (docs/releasing.md).
+      - name: Stage whystate
         run: |
           if npm view "whystate@${GITHUB_REF_NAME#v}" version >/dev/null 2>&1; then
             echo "whystate@${GITHUB_REF_NAME#v} is already on npm; skipping."
           else
-            npm publish "$RUNNER_TEMP"/whystate-*.tgz --provenance --access public
+            npm stage publish "$RUNNER_TEMP"/whystate-*.tgz --provenance --access public
           fi
-      - name: Publish ngx-whystate
+      - name: Stage ngx-whystate
         run: |
           if npm view "ngx-whystate@${GITHUB_REF_NAME#v}" version >/dev/null 2>&1; then
             echo "ngx-whystate@${GITHUB_REF_NAME#v} is already on npm; skipping."
           else
-            npm publish ./packages/ngx-whystate/dist --provenance --access public
+            npm stage publish ./packages/ngx-whystate/dist --provenance --access public
           fi
