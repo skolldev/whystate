@@ -82,7 +82,7 @@ The builder's behaviour behind them lives in `@angular/build`, under `src/builde
 | `No app has connected yet` after restarting the daemon in a test | The agent is still connected to the old daemon's port. | Use `seam.restart(options)`, which replaces the daemon and reconnects the agent together. |
 | `File '…/ngx-whystate/src/…' not found in TypeScript compilation`, building the demo | The demo reads `ngx-whystate` and `@whystate/protocol` from their sources, and the Angular compiler only accepts sources in its program. | The demo's `tsconfig.app.json` `include`s them and sets `rootDir: ".."`. |
 | `Error during dependency optimization: Could not resolve './lib/…'` from Vite, serving the demo | Vite's prebundling tries to bundle the workspace packages. | The demo's `angular.json` sets `prebundle.exclude` to `ngx-whystate` and `@whystate/protocol`. JSON can't hold a comment, so this row is its explanation. |
-| `expect.poll` times out on reconnect tests | Its default 1 s timeout is shorter than the app's reconnect backoff. | `vitest-base.config.ts` sets `expect.poll.timeout` to 5 s. |
+| `expect.poll` times out on reconnect tests | Its default 1 s timeout is shorter than the app's reconnect backoff, which doubles up to 10 s. Under load the daemon can come up just after an attempt, so the next one is up to 10 s away. | `vitest-base.config.ts` sets `expect.poll.timeout` to 5 s. A wait on a reconnect after an outage passes a timeout above 10 s (`agent.entries(expected, args, { timeout })` or `expect.poll(fn, { timeout })`), as `src/offline.spec.ts` does. |
 
 ## Components and decorators
 

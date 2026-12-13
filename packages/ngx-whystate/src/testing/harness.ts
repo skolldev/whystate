@@ -139,8 +139,14 @@ export interface Agent {
    * Polls `list_changes` (with `args`) until its entries match `expected`, then
    * returns them. Match each entry on `kind` and what it changed, not on its id,
    * and take the ids for `at`, `since` and `get_change` from what this returns.
+   * `poll` overrides `expect.poll`'s options, such as a longer `timeout` for a
+   * wait on the app's reconnect.
    */
-  entries(expected: Record<string, unknown>[], args?: Record<string, unknown>): Promise<Entry[]>;
+  entries(
+    expected: Record<string, unknown>[],
+    args?: Record<string, unknown>,
+    poll?: { timeout?: number },
+  ): Promise<Entry[]>;
   close(): Promise<void>;
 }
 
@@ -198,10 +204,10 @@ export async function connectAgent(port: number, options: { cwd?: string } = {})
       if (!Object.hasOwn(properties, input)) throw new Error(`${tool} has no input named ${input}`);
       return (properties[input] as { description?: string }).description ?? '';
     },
-    async entries(expected, args = {}) {
+    async entries(expected, args = {}, poll = {}) {
       let entries: Entry[] = [];
       await expect
-        .poll(async () => (entries = (await call('list_changes', args)) as Entry[]))
+        .poll(async () => (entries = (await call('list_changes', args)) as Entry[]), poll)
         .toMatchObject(expected);
       return entries;
     },
