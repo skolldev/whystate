@@ -7,10 +7,10 @@
 // and README.md, and its package.json the repository npm's provenance needs and
 // the same version as whystate.
 // Run by CI after `pnpm check`, through `pnpm check:packed` (docs/agents/testing.md).
-import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
+import { spawnSync } from '../../../tools/lint/commands.ts';
 import { missingFiles, packedManifestProblems } from '../../../tools/lint/tarball-files.ts';
 
 const name = 'check-packed-install';
@@ -32,7 +32,6 @@ function run(step: string, command: string, args: string[], cwd: string): string
     cwd,
     encoding: 'utf8',
     env: { ...process.env, NG_CLI_ANALYTICS: 'false' },
-    shell: process.platform === 'win32',
   });
   if (result.error) fail(`${step} failed: ${command} did not run: ${result.error.message}`);
   if (result.status !== 0) {

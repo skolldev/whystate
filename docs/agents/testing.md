@@ -37,6 +37,7 @@ One Playwright test, `packages/demo/e2e/smoke.spec.ts`, drives the demo app in a
 - **The packed-install check**: `pnpm check:packed`, or one package's half with `pnpm --filter <package> check:packed`. Each half packs a published package, installs the tarball outside the workspace and checks it works there; the header comment of `packages/<package>/scripts/check-packed-install.ts` says what it checks. It needs network, so it isn't part of `pnpm check`: CI runs it after.
   - Each half rebuilds its package first, so a "prove it fails" step changes the script or the build. Deleting a build output doesn't work: the rebuild puts it back.
   - Both builds (`packages/<package>/scripts/build.ts`) bundle `@whystate/protocol` from its sources, so a workspace package a published package imports goes in `devDependencies`. Types aren't bundled: a protocol type in `ngx-whystate`'s public API is declared in the library.
+  - It runs on Windows too. Both halves start commands with `tools/lint/commands.ts`, never `node:child_process` directly: on Windows `pnpm`, `npm` and `node_modules/.bin` commands are `.cmd` shims, which it runs through `cmd.exe` with escaped arguments, never `shell: true`.
   - Both builds copy the repo root's `LICENSE` and `README.md` into the package. The copies are gitignored: edit the root files.
 - **`release.yml` calls `ci.yml`**, so a step added to `ci.yml` also runs before every release.
 
