@@ -12,6 +12,7 @@
     "typecheck": "pnpm -r typecheck && pnpm typecheck:orchestrator",
     "test": "pnpm -r test && pnpm test:orchestrator",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build",
+    "check:packed": "pnpm -r --workspace-concurrency=1 run check:packed",
     "fixtures": "pnpm --filter ngx-whystate fixtures",
     "orchestrate": "node .sandcastle/main.mts",
     "sandcastle:check": "node .sandcastle/check-sandbox.mts",

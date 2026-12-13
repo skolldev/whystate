@@ -87,9 +87,6 @@ importers:
 
   packages/ngx-whystate:
     dependencies:
-      '@whystate/protocol':
-        specifier: workspace:*
-        version: link:../protocol
       tslib:
         specifier: ^2.8.1
         version: 2.9.1
@@ -130,6 +127,12 @@ importers:
       '@types/ws':
         specifier: ^8.18.2
         version: 8.18.2
+      '@whystate/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
       jsdom:
         specifier: ^31.2.0
         version: 31.2.0

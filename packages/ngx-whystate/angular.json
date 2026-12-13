@@ -16,10 +16,7 @@
           "builder": "@angular/build:library",
           "options": {
             "tsConfig": "tsconfig.lib.json",
-            "outputPath": "dist",
-            "allowedNonPeerDependencies": [
-              "@whystate/protocol"
-            ]
+            "outputPath": "dist"
           }
         },
         "test": {

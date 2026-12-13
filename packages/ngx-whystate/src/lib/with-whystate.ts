@@ -7,7 +7,7 @@ import {
   type SignalStoreFeature,
   type SignalStoreFeatureResult,
 } from '@ngrx/signals';
-import { diff, serialize, storeId, type SerializeOptions } from '@whystate/protocol';
+import { diff, serialize, storeId } from '@whystate/protocol';
 import { TrackedInstance, callTracked, currentCause } from './cause-stack';
 import { WhyStateConnection } from './connection';
 
@@ -17,7 +17,9 @@ export interface WithWhyStateOptions {
    * Written as in `get_state` (`cache`, `items[0].blob`); `*` matches any key
    * or index (`items[*].blob`). The agent sees `{ $type: 'Excluded' }` there.
    */
-  exclude?: SerializeOptions['exclude'];
+  // Not `SerializeOptions['exclude']`: the published types can't name the
+  // protocol, which isn't published. Passing it to `serialize()` keeps it in step.
+  exclude?: readonly string[];
 }
 
 /**
