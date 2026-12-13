@@ -52,7 +52,7 @@ describe('linked state', () => {
   const seam = useSeamOne();
 
   it('records a change of linked state that follows another store on its own, as unknown', async () => {
-    const warn = vi.spyOn(console, 'warn');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const planner = TestBed.inject(PlannerStore);
     const fleet = TestBed.inject(FleetStore);
     TestBed.tick();

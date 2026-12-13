@@ -31,7 +31,7 @@ export interface WithWhyStateOptions {
  * Only calls through the store instance are seen: from outside, through
  * `this`, or from another store that injected it. A method calling another
  * through the `store` a `withMethods()` factory received calls the original,
- * so the chain shows only the outer method. Calls from the store's own hooks,
+ * so the chain shows only the outer method. Calls from hooks before withWhyState(),
  * and a `signalMethod` bound to a signal, aren't seen: their changes are
  * `unknown` (README, "When the cause is unknown").
  *
