@@ -15,6 +15,8 @@ const name = 'check-packed-install';
 const packageDir = resolve(import.meta.dirname, '..');
 const productionCheck = resolve(packageDir, '../demo/scripts/check-production-build.ts');
 const scratch = mkdtempSync(join(tmpdir(), 'ngx-whystate-packed-'));
+/** Copied from the repo root by the build; the tarball must hold them at its root. */
+const docFiles = ['LICENSE', 'README.md'];
 
 class CheckFailed extends Error {}
 
@@ -145,10 +147,9 @@ function check(): void {
   if (!existsSync(tarball)) fail(`npm pack did not write ${tarball}`);
 
   // The build copies them from the repo root; MIT needs the notice, and npm shows the README.
-  const packedFiles = run('listing the tarball', 'tar', ['-tzf', tarball], scratch).split('\n');
-  for (const file of ['LICENSE', 'README.md']) {
-    if (!packedFiles.includes(`package/${file}`)) fail(`the ngx-whystate tarball has no ${file} at its root`);
-  }
+  const packedFiles = run('listing the tarball', 'tar', ['-tzf', tarball], scratch).split(/\r?\n/);
+  const missing = docFiles.filter((file) => !packedFiles.includes(`package/${file}`));
+  if (missing.length > 0) fail(`the ngx-whystate tarball has no ${missing.join(' or ')} at its root`);
 
   const project = join(scratch, 'app');
   writeApp(project, tarball, source);
@@ -167,9 +168,8 @@ function check(): void {
   }
   // Source maps hold the sources, imports included, and the README names workspace
   // packages for contributors; only code and types count.
-  const docs = new Set(['LICENSE', 'README.md']);
   const leaks = files(installed).filter(
-    (file) => !file.endsWith('.map') && !docs.has(basename(file)) && readFileSync(file, 'utf8').includes('@whystate/'),
+    (file) => !file.endsWith('.map') && !docFiles.includes(basename(file)) && readFileSync(file, 'utf8').includes('@whystate/'),
   );
   if (leaks.length > 0) fail(`the installed package still refers to a @whystate/* package in ${leaks.join(', ')}`);
 

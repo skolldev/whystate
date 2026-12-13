@@ -15,8 +15,6 @@ const { dependencies } = JSON.parse(readFileSync('package.json', 'utf8')) as {
   dependencies: Record<string, string>;
 };
 
-for (const file of ['LICENSE', 'README.md']) copyFileSync(join('..', '..', file), file);
-
 rmSync('dist', { recursive: true, force: true });
 await build({
   entryPoints: ['src/cli.ts'],
@@ -30,3 +28,5 @@ await build({
   external: Object.keys(dependencies).flatMap((name) => [name, `${name}/*`]),
   logLevel: 'warning',
 });
+
+for (const file of ['LICENSE', 'README.md']) copyFileSync(join('..', '..', file), file);
