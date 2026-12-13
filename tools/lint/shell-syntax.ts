@@ -2,7 +2,8 @@
 // directory, `scripts` by default, and exits 1 naming each one that doesn't.
 // Agents edit these scripts without being able to run them (the WSL wizard needs
 // sudo on the host), so a syntax error would otherwise reach a person first.
-// Run by `pnpm lint`. Without `bash` on PATH, as on a Windows host, it says it
+// Run by `pnpm lint`. Without a working `bash` on PATH, as on a Windows host
+// (where WSL's bash.exe may be there with no distro behind it), it says it
 // skipped and exits 0. Takes the directory as its argument;
 // `shell-syntax-fails.ts` runs it on a fixture to prove it can fail, and matches
 // the start of each problem message, so keep the two in step.
@@ -12,8 +13,8 @@ import { join } from 'node:path';
 
 const scriptsDir = process.argv[2] || 'scripts';
 
-if (spawnSync('bash', ['-c', 'true']).error) {
-  console.log(`shell-syntax: skipped, no bash on PATH`);
+if (spawnSync('bash', ['-c', 'true']).status !== 0) {
+  console.log(`shell-syntax: skipped, no working bash on PATH`);
   process.exit(0);
 }
 
