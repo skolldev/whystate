@@ -172,6 +172,63 @@ export async function serveMcp(port: number): Promise<void> {
   );
 
   server.registerTool(
+    'find_first',
+    {
+      description:
+        'Finds when the value at a path in one store instance first met a condition, such as when `total` became NaN or `user` became null, in one call. ' +
+        'It walks the same items path_history gives, with no paging: the value at the start of the search, then the value right after each change of that instance that touched the path. ' +
+        'The search starts at `since`, or else where path_history starts: when the instance was created, or at the oldest entry still in the log if its creation has been dropped. ' +
+        'It returns one of three answers. ' +
+        '`found: "already true"` when the value already meets the condition at the start, so no change in the search made it so: the start\'s `id`, `from` (`"created"`, `"oldest"` or `"since"`), `time` and `value`. ' +
+        'Use list_changes or path_history to see what made it so before then, or pass a later `since`. ' +
+        '`found: "change"` for the first change after which the value meets it: its entry `id`, `time`, the `value` after it, and its `cause`: its `confidence`, and the `chain` of an `exact` or `likely` cause, method names and event types joined by ` > `, or each candidate\'s chain in `candidates` for an `ambiguous` one. ' +
+        CAUSE_GUIDE +
+        ' `found: "none"` when nothing meets it, which is an answer, not an error: the `start` entry id and `changesTested`, the number of changes after it that touched the path. ' +
+        'Where the path has no value (a missing key, or below a `null`), no condition is met. ' +
+        'Times are ISO. The store is one of the instances list_stores lists; a destroyed instance is searched up to its last change. ' +
+        'It is an error if the path has no value at any point of the instance\'s history, such as a misspelt path. ' +
+        'Pass an id to get_change for the change in full, or as `at` to get_state for the whole state then. ' +
+        TAGGED_VALUES_GUIDE,
+      inputSchema: {
+        store: storeRef(''),
+        path: z.string().describe(`${STATE_PATH_GUIDE} An empty path tests the whole state.`),
+        condition: z
+          .discriminatedUnion('type', [
+            z.object({
+              type: z.literal('equals'),
+              value: z
+                .json()
+                .describe(
+                  'The value to compare with, tagged as get_state returns values, such as `7`, `"Rome"` or `{ "$type": "Date", "value": "2026-12-13T10:00:00.000Z" }`. Compared by deep equality on the tagged form: the order of an object\'s keys does not count, the order of an array\'s items, a Map\'s entries or a Set\'s values does.',
+                ),
+            }),
+            z.object({ type: z.literal('is null') }),
+            z.object({ type: z.literal('is NaN').describe('The value is the number NaN, tagged `{ "$type": "Number", "value": "NaN" }`.') }),
+            z.object({
+              type: z.literal('matches'),
+              pattern: z
+                .string()
+                .describe('A JavaScript regular expression, without slashes, such as `^Ro`. It matches anywhere in the string unless anchored; it is never met by a value that is not a string, such as a number, `null` or a tagged value.'),
+              flags: z.string().optional().describe('Regular expression flags, such as `i` to ignore case.'),
+            }),
+          ])
+          .describe(
+            'What the value must meet, one of a fixed set: `{ "type": "equals", "value" }`, `{ "type": "is null" }`, `{ "type": "is NaN" }` or `{ "type": "matches", "pattern", "flags"? }`. Any other condition is refused: no code you send runs in the daemon.',
+          ),
+        since: z
+          .union([z.number().int().positive(), z.string()])
+          .optional()
+          .describe(
+            'Start the search at this entry id: its value there is the start, and the changes after it are tested. Or at this ISO time: the start is the newest entry before it, and changes at or after it are tested. A `since` before the default start is the same as none.',
+          ),
+        session,
+      },
+      annotations: { readOnlyHint: true },
+    },
+    (args) => forward('find_first', args),
+  );
+
+  server.registerTool(
     'get_change',
     {
       description:
@@ -240,7 +297,7 @@ export async function serveMcp(port: number): Promise<void> {
         'Loads an export written by export_session into the daemon as a new imported session, and returns its `session` id, the number of `entries` it holds and when it was exported (`exportedAt`). ' +
         'Each import creates a new session with a new id, so importing the same file twice gives two sessions. ' +
         'An imported session is read-only: no app ever connects to it, and it stays until the daemon stops. It keeps the exported entry ids, so ids in a bug report still point at the right entries, ' +
-        'and list_stores, get_state, list_changes and get_change answer on it as they did on the session that was exported; an entry that had already been dropped from the log is not in the export. Pass its id as `session`, or use the default when there is no live session. ' +
+        'and list_stores, get_state, list_changes, get_change, path_history and find_first answer on it as they did on the session that was exported; an entry that had already been dropped from the log is not in the export. Pass its id as `session`, or use the default when there is no live session. ' +
         'This MCP server reads the file; the daemon never touches disk. ' +
         'A file in another export format version is refused with an error naming both versions, and a file that is not a whystate export is refused before anything is loaded.',
       inputSchema: {

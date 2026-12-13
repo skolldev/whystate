@@ -4,6 +4,7 @@ import {
   formatStatePath,
   parsePointer,
   parseStatePath,
+  serialize,
   type AppMessage,
   type Cause,
   type ChangeMessage,
@@ -347,38 +348,42 @@ export class Sessions {
    */
   pathHistory(sessionId: string | undefined, store: string, path: string, paging: Paging) {
     const session = this.#session(sessionId);
-    const target = this.#currentStore(session, store);
-    const segments = parseStatePath(path);
-    const oldest = firstRetainedId(session);
-    const startId = Math.max(target.createdEntry, oldest);
-    const startEntry = session.log[startId - oldest]!;
-    // A path below a missing key or a `null` has no value: the item says so rather than pass off `null` as one.
-    const valueOrAbsent = (value: JsonValue | undefined) => (value === undefined ? { absent: true as const } : { value });
+    const { start, changes } = history(session, this.#currentStore(session, store), path);
+    return page<HistoryItem>([start, ...changes], paging).map(withIsoTime);
+  }
 
-    let state = stateAt(session, target, startId);
-    const items: HistoryItem[] = [
-      {
-        id: startId,
-        kind: 'start',
-        from: startId === target.createdEntry ? 'created' : 'oldest',
-        time: startEntry.time,
-        ...valueOrAbsent(lookup(state, segments)),
-      },
-    ];
-    for (const entry of session.log.slice(startId - oldest + 1)) {
-      if (entry.kind !== 'change' || entry.store !== target) continue;
-      state = entry.state ?? applyPatch(state, entry.patch);
-      if (!touches(entry, segments)) continue;
-      items.push({ id: entry.id, kind: 'change', time: entry.time, ...valueOrAbsent(lookup(state, segments)), cause: causeSummary(entry.cause) });
+  /**
+   * The first point at which the value at `path` meets `condition`, walking
+   * `pathHistory`'s items from `since` (an entry id, or the newest entry
+   * before an ISO time) or from its start item. A value that already meets
+   * it there is `already true` rather than a change; finding nothing is an
+   * answer, not an error.
+   */
+  findFirst(sessionId: string | undefined, store: string, path: string, condition: Condition, since: number | string | undefined) {
+    const session = this.#session(sessionId);
+    const meets = conditionTest(condition);
+    const all = history(session, this.#currentStore(session, store), path);
+    const sinceId = since === undefined ? 0 : this.#entryBefore(session, since);
+
+    let start = all.start;
+    if (sinceId > start.id) {
+      // The value at `since` is the value after the last change before it, since no other change touched the path.
+      const before = all.changes.findLast((change) => change.id <= sinceId) ?? all.start;
+      const time = session.log[sinceId - firstRetainedId(session)]!.time;
+      start = { id: sinceId, kind: 'start', from: 'since', time, ...valueOrAbsent(valueOf(before)) };
     }
-    if (items.every((item) => !('value' in item))) {
-      throw new QueryError(`${target.id} has no value at ${path}, and no change in the log gave it one.`);
+    const iso = (time: number) => new Date(time).toISOString();
+    if ('value' in start && meets(start.value)) {
+      return { found: 'already true' as const, id: start.id, from: start.from, time: iso(start.time), value: start.value };
     }
 
-    return page(items, paging).map((item) => ({
-      ...item,
-      time: new Date(item.time).toISOString(),
-    }));
+    const changes = all.changes.filter((change) => change.id > start.id);
+    for (const change of changes) {
+      if ('value' in change && meets(change.value)) {
+        return { found: 'change' as const, id: change.id, time: iso(change.time), value: change.value, cause: change.cause };
+      }
+    }
+    return { found: 'none' as const, start: start.id, changesTested: changes.length };
   }
 
   /**
@@ -411,11 +416,7 @@ export class Sessions {
 
   /** Throws unless log entry `id` was recorded and is still in the log. */
   #checkRetained(session: Session, id: number): void {
-    if (!Number.isInteger(id) || id < 1 || id > session.lastEntryId) {
-      throw new QueryError(
-        `No entry #${id} in session ${session.id}. ${session.lastEntryId === 0 ? 'Its log is empty.' : `The newest is #${session.lastEntryId}.`}`,
-      );
-    }
+    if (!Number.isInteger(id) || id < 1 || id > session.lastEntryId) throw noEntry(session, id);
     const oldest = firstRetainedId(session);
     if (id < oldest) {
       throw new QueryError(
@@ -424,6 +425,19 @@ export class Sessions {
         : `#${id} had been dropped from the log before it was exported. The oldest entry in this imported session is #${oldest}.`,
       );
     }
+  }
+
+  /**
+   * The entry a search from `since` starts at: the entry `since` names, or
+   * for an ISO time the newest entry before it, 0 if there is none.
+   */
+  #entryBefore(session: Session, since: number | string): number {
+    if (typeof since === 'string') {
+      const time = parseTime(since);
+      return session.log.findLast((entry) => entry.time < time)?.id ?? 0;
+    }
+    if (since > session.lastEntryId) throw noEntry(session, since);
+    return since;
   }
 
   /** A current store instance by id or by name, as `get_state` without `at` resolves it. */
@@ -608,9 +622,102 @@ function touches(change: Change, path: string[]): boolean {
 
 const DEFAULT_LIST_LIMIT = 50;
 
-/** One item of `pathHistory`: the starting value, or the value after a change, which has its cause. */
-type HistoryItem = { id: number; time: number } & ({ value: JsonValue } | { absent: true }) &
-  ({ kind: 'start'; from: 'created' | 'oldest' } | { kind: 'change'; cause: ReturnType<typeof causeSummary> });
+/** The value at a path at one point, or that the path has no value there (below a missing key or a `null`). */
+type ValueOrAbsent = { value: JsonValue } | { absent: true };
+
+/** The first item of `pathHistory`: the value where it starts. */
+type StartItem = { id: number; time: number; kind: 'start'; from: 'created' | 'oldest' | 'since' } & ValueOrAbsent;
+/** An item of `pathHistory` after the start: the value after a change that touched the path, with its cause. */
+type ChangeItem = { id: number; time: number; kind: 'change'; cause: ReturnType<typeof causeSummary> } & ValueOrAbsent;
+type HistoryItem = StartItem | ChangeItem;
+
+/**
+ * The value at `path` in `target` when it was created, or at the oldest entry
+ * still in the log if its creation was dropped, then after each change of
+ * it that touched the path. Throws if the path has no value at any of them.
+ */
+function history(session: Session, target: StoreInstance, path: string): { start: StartItem; changes: ChangeItem[] } {
+  const segments = parseStatePath(path);
+  const oldest = firstRetainedId(session);
+  const startId = Math.max(target.createdEntry, oldest);
+  let state = stateAt(session, target, startId);
+  const start: StartItem = {
+    id: startId,
+    kind: 'start',
+    from: startId === target.createdEntry ? 'created' : 'oldest',
+    time: session.log[startId - oldest]!.time,
+    ...valueOrAbsent(lookup(state, segments)),
+  };
+  const changes: ChangeItem[] = [];
+  for (const entry of session.log.slice(startId - oldest + 1)) {
+    if (entry.kind !== 'change' || entry.store !== target) continue;
+    state = entry.state ?? applyPatch(state, entry.patch);
+    if (!touches(entry, segments)) continue;
+    changes.push({ id: entry.id, kind: 'change', time: entry.time, ...valueOrAbsent(lookup(state, segments)), cause: causeSummary(entry.cause) });
+  }
+  if ([start, ...changes].every((item) => !('value' in item))) {
+    throw new QueryError(`${target.id} has no value at ${path}, and no change in the log gave it one.`);
+  }
+  return { start, changes };
+}
+
+/** A path below a missing key or a `null` has no value: an item says so rather than pass off `null` as one. */
+function valueOrAbsent(value: JsonValue | undefined): ValueOrAbsent {
+  return value === undefined ? { absent: true } : { value };
+}
+
+function valueOf(item: ValueOrAbsent): JsonValue | undefined {
+  return 'value' in item ? item.value : undefined;
+}
+
+/** An item with its time as an ISO string, as tools give times. */
+function withIsoTime<Item extends { time: number }>(item: Item): Omit<Item, 'time'> & { time: string } {
+  return { ...item, time: new Date(item.time).toISOString() };
+}
+
+/**
+ * What `find_first` tests a value with: one of a fixed set, so that no
+ * code an agent sends runs in the daemon (ADR 11).
+ */
+export type Condition =
+  | { type: 'equals'; value: JsonValue }
+  | { type: 'is null' }
+  | { type: 'is NaN' }
+  | { type: 'matches'; pattern: string; flags?: string };
+
+/** The test for `condition`; throws if its regular expression is invalid. */
+function conditionTest(condition: Condition): (value: JsonValue) => boolean {
+  switch (condition.type) {
+    case 'equals':
+      return (value) => jsonEqual(value, condition.value);
+    case 'is null':
+      return (value) => value === null;
+    case 'is NaN': {
+      const nan = serialize(Number.NaN);
+      return (value) => jsonEqual(value, nan);
+    }
+    case 'matches': {
+      let regex: RegExp;
+      try {
+        regex = new RegExp(condition.pattern, condition.flags);
+      } catch (error) {
+        throw new QueryError(`The pattern is not a valid regular expression: ${(error as Error).message}`);
+      }
+      // `search` always starts at the first character, where `test` would carry on from the last match under the `g` or `y` flag.
+      return (value) => typeof value === 'string' && value.search(regex) !== -1;
+    }
+  }
+}
+
+/** Deep equality of JSON values; the order of an object's keys doesn't count, an array's order does. */
+function jsonEqual(a: JsonValue, b: JsonValue): boolean {
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return a === b;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((item, index) => jsonEqual(item, b[index]!));
+  }
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((key) => Object.hasOwn(b, key) && jsonEqual(a[key]!, b[key]!));
+}
 
 /** What marks a JSON document as a whystate export. */
 const EXPORT_FORMAT = 'whystate-export';
@@ -921,6 +1028,13 @@ function callsOf(cause: Cause): Call[] {
 }
 
 /** The id of the oldest entry in the log, or of the next one if the log is empty. */
+/** The error for an entry id that was never recorded. */
+function noEntry(session: Session, id: number): QueryError {
+  return new QueryError(
+    `No entry #${id} in session ${session.id}. ${session.lastEntryId === 0 ? 'Its log is empty.' : `The newest is #${session.lastEntryId}.`}`,
+  );
+}
+
 function firstRetainedId(session: Session): number {
   return session.log[0]?.id ?? session.lastEntryId + 1;
 }
