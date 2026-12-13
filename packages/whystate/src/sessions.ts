@@ -10,6 +10,7 @@ import {
   type Cause,
   type ChangeMessage,
   type JsonPatch,
+  type JsonPatchOperation,
   type JsonValue,
   type Call,
   type EventDispatch,
@@ -302,15 +303,38 @@ export class Sessions {
       const target = this.#currentStore(session, store);
       return valueAt(target.state, path, target.id);
     }
-    this.#checkRetained(session, at);
-    const existing = session.instances.filter(
-      (instance) => instance.createdEntry <= at && (instance.replacedAfter === undefined || at <= instance.replacedAfter),
-    );
-    const target = this.#store(session, store, existing, {
-      isAlive: (instance) => instance.destroyedEntry === undefined || at < instance.destroyedEntry,
-      errorSuffix: ` at #${at}`,
-    });
+    const target = this.#storeAt(session, store, at);
     return valueAt(stateAt(session, target, at), path, target.id);
+  }
+
+  /**
+   * What changed in one store instance between entry `at1` and entry `at2`
+   * (after each), or its current state if `at2` is undefined: each changed
+   * path with its value before (at `at1`) and after (at `at2`), as
+   * `getEntry` gives a change's diff, limited to `path` and what is inside
+   * it. The store resolves as in `getState` at each end, and must resolve
+   * to the same instance at both.
+   */
+  diff(sessionId: string | undefined, store: string, at1: number, at2: number | undefined, path: string | undefined) {
+    const session = this.#session(sessionId);
+    const from = this.#storeAt(session, store, at1);
+    const to = at2 === undefined ? this.#currentStore(session, store) : this.#storeAt(session, store, at2);
+    if (from !== to) {
+      throw new QueryError(
+        `${store} is ${from.id} at #${at1} but ${to.id} ${at2 === undefined ? 'now' : `at #${at2}`}, and diff compares one store instance. Pass one of these ids as store.`,
+      );
+    }
+    const segments = path === undefined ? [] : parseStatePath(path);
+    const before = lookup(stateAt(session, from, at1), segments);
+    const after = lookup(at2 === undefined ? to.state : stateAt(session, to, at2), segments);
+    if (before === undefined && after === undefined) {
+      throw new QueryError(`${from.id} has no value at ${path} at #${at1}, nor ${at2 === undefined ? 'now' : `at #${at2}`}.`);
+    }
+    const changes: DiffItem[] =
+      before === undefined ? [{ op: 'add', path: formatPath(segments), after: after! }]
+      : after === undefined ? [{ op: 'remove', path: formatPath(segments), before }]
+      : diff(before, after).map((operation) => diffItem(operation, before, segments));
+    return { store: from.id, diff: changes };
   }
 
   /**
@@ -398,15 +422,7 @@ export class Sessions {
     return {
       ...summarize(entry),
       cause: causeInFull(entry.cause),
-      diff: entry.patch.map((operation) => {
-        const segments = parsePointer(operation.path);
-        return {
-          op: operation.op,
-          path: formatPath(segments),
-          ...(operation.op === 'add' ? {} : { before: lookup(before, segments) ?? null }),
-          ...(operation.op === 'remove' ? {} : { after: operation.value }),
-        };
-      }),
+      diff: entry.patch.map((operation) => diffItem(operation, before, [])),
       stack: entry.stack,
     };
   }
@@ -435,6 +451,22 @@ export class Sessions {
     }
     if (since > session.lastEntryId) throw noEntry(session, since);
     return since;
+  }
+
+  /**
+   * A store instance by id or by name as `get_state` with `at` resolves it,
+   * among the instances that existed at entry `at`. Throws unless `at` is
+   * still in the log.
+   */
+  #storeAt(session: Session, ref: string, at: number): StoreInstance {
+    this.#checkRetained(session, at);
+    const existing = session.instances.filter(
+      (instance) => instance.createdEntry <= at && (instance.replacedAfter === undefined || at <= instance.replacedAfter),
+    );
+    return this.#store(session, ref, existing, {
+      isAlive: (instance) => instance.destroyedEntry === undefined || at < instance.destroyedEntry,
+      errorSuffix: ` at #${at}`,
+    });
   }
 
   /** A current store instance by id or by name, as `get_state` without `at` resolves it. */
@@ -1048,6 +1080,23 @@ function callsOf(cause: Cause): Call[] {
     case 'likely':
       return cause.calls;
   }
+}
+
+/** One item of a diff, as `get_change` and `diff` give it: a changed path with its value before and after. */
+type DiffItem = { op: JsonPatchOperation['op']; path: string; before?: JsonValue; after?: JsonValue };
+
+/**
+ * The diff item for a patch operation applied to `before`, the value at
+ * `prefix`: its path is `prefix` followed by the operation's.
+ */
+function diffItem(operation: JsonPatchOperation, before: JsonValue, prefix: string[]): DiffItem {
+  const inner = parsePointer(operation.path);
+  return {
+    op: operation.op,
+    path: formatPath([...prefix, ...inner]),
+    ...(operation.op === 'add' ? {} : { before: lookup(before, inner) ?? null }),
+    ...(operation.op === 'remove' ? {} : { after: operation.value }),
+  };
 }
 
 /** The error for an entry id that was never recorded. */

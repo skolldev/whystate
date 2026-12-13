@@ -230,6 +230,51 @@ export async function serveMcp(port: number): Promise<void> {
     (args) => forward('find_first', args),
   );
 
+  /** An entry id at which diff compares a store instance; `rest` says what more holds for it. */
+  const diffPoint = (rest: string) =>
+    z
+      .number()
+      .int()
+      .positive()
+      .describe(
+        `An entry id from list_changes: the state right after that entry, as get_state gives it with \`at\`. It can be any entry in the session, not only one of this store. ${rest}`,
+      );
+
+  server.registerTool(
+    'diff',
+    {
+      description:
+        'Shows everything that changed in one store instance between two points, in one call: each changed path with its value at `at1` and at `at2`. ' +
+        'Returns the `store` instance id compared and its `diff`, in the same shape as get_change\'s diff: an item per changed path, with `op` (`add`, `replace` or `remove`), the `path`, ' +
+        'its value `before` (at `at1`; none for `add`) and `after` (at `at2`; none for `remove`), tagged like state. ' +
+        'An array that differs is one `replace` of the whole array, as in get_change, unless `path` points inside it; a path inside an object or a tagged value (such as a Date\'s `value`) is its own item. Paths are written as get_state takes them, with array indexes in brackets. ' +
+        'It compares the two states, not the changes between them: a value changed and changed back is not listed, and an empty `diff` means the instance, or the part at `path`, is the same at both points. ' +
+        '`before` is always the state at `at1`, so an `at1` newer than `at2` shows the changes undone. ' +
+        'It covers one store instance only; there is no session-wide diff. Use list_changes with `store`, `path` and `since` to see the changes in between, and get_change for their causes. ' +
+        TAGGED_VALUES_GUIDE,
+      inputSchema: {
+        store: storeRef(
+          ' at `at1`, and at `at2` or now; it is an error if it picks different instances at the two points, such as a destroyed one and the one that replaced it',
+        ),
+        at1: diffPoint(
+          'It is an error if the store instance did not exist yet at that entry, or if the entry has been dropped from the log because the log keeps only the newest entries, as for get_state.',
+        ),
+        at2: diffPoint(
+          'The same errors apply as for `at1`. Omit it to compare with the current state; a destroyed instance\'s current state is its state when it was destroyed.',
+        ).optional(),
+        path: z
+          .string()
+          .optional()
+          .describe(
+            `${STATE_PATH_GUIDE} Limits the diff to the value at this path and what is inside it. Where the path has no value at one point (a missing key, or below a \`null\`), the item is an \`add\` or a \`remove\` of the whole value at the path; it is an error if it has no value at either. Omit it for the whole state.`,
+          ),
+        session,
+      },
+      annotations: { readOnlyHint: true },
+    },
+    (args) => forward('diff', args),
+  );
+
   server.registerTool(
     'get_change',
     {
@@ -299,7 +344,7 @@ export async function serveMcp(port: number): Promise<void> {
         'Loads an export written by export_session into the daemon as a new imported session, and returns its `session` id, the number of `entries` it holds and when it was exported (`exportedAt`). ' +
         'Each import creates a new session with a new id, so importing the same file twice gives two sessions. ' +
         'An imported session is read-only: no app ever connects to it, and it stays until the daemon stops. It keeps the exported entry ids, so ids in a bug report still point at the right entries, ' +
-        'and list_stores, get_state, list_changes, get_change, path_history and find_first answer on it as they did on the session that was exported; an entry that had already been dropped from the log is not in the export. Pass its id as `session`, or use the default when there is no live session. ' +
+        'and list_stores, get_state, list_changes, get_change, path_history, find_first and diff answer on it as they did on the session that was exported; an entry that had already been dropped from the log is not in the export. Pass its id as `session`, or use the default when there is no live session. ' +
         'This MCP server reads the file; the daemon never touches disk. ' +
         'A file in another export format version is refused with an error naming both versions, and a file that is not a whystate export is refused before anything is loaded.',
       inputSchema: {
