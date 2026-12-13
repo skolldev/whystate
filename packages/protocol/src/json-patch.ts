@@ -15,7 +15,11 @@ export function diff(before: JsonValue, after: JsonValue): JsonPatch {
   return patch;
 }
 
-/** Applies `patch` to a copy of `document` and returns the copy. */
+/**
+ * Applies `patch` to a copy of `document` and returns the copy. Every key is
+ * an own property, `__proto__` included: nothing is read from or written to
+ * a prototype.
+ */
 export function applyPatch(document: JsonValue, patch: JsonPatch): JsonValue {
   let result = clone(document);
   for (const operation of patch) {
@@ -29,13 +33,14 @@ export function applyPatch(document: JsonValue, patch: JsonPatch): JsonValue {
     const parent = resolve(result, segments);
     if (operation.op === 'remove') {
       if (Array.isArray(parent)) parent.splice(Number(key), 1);
-      else delete parent[key];
+      else if (Object.hasOwn(parent, key)) delete parent[key];
     } else if (Array.isArray(parent)) {
       const index = key === '-' ? parent.length : Number(key);
       if (operation.op === 'add') parent.splice(index, 0, clone(operation.value));
       else parent[index] = clone(operation.value);
     } else {
-      parent[key] = clone(operation.value);
+      // Assigning `__proto__` would call the prototype setter instead.
+      Object.defineProperty(parent, key, { value: clone(operation.value), enumerable: true, writable: true, configurable: true });
     }
   }
   return result;
@@ -45,11 +50,11 @@ function diffInto(before: JsonValue, after: JsonValue, path: string, patch: Json
   if (Object.is(before, after)) return;
   if (isObject(before) && isObject(after)) {
     for (const key of Object.keys(before)) {
-      if (!(key in after)) patch.push({ op: 'remove', path: `${path}/${escape(key)}` });
+      if (!Object.hasOwn(after, key)) patch.push({ op: 'remove', path: `${path}/${escape(key)}` });
     }
     for (const [key, value] of Object.entries(after)) {
       const childPath = `${path}/${escape(key)}`;
-      if (key in before) diffInto(before[key] as JsonValue, value, childPath, patch);
+      if (Object.hasOwn(before, key)) diffInto(before[key] as JsonValue, value, childPath, patch);
       else patch.push({ op: 'add', path: childPath, value });
     }
     return;
@@ -63,7 +68,13 @@ function diffInto(before: JsonValue, after: JsonValue, path: string, patch: Json
 function resolve(document: JsonValue, segments: string[]): JsonValue[] | { [key: string]: JsonValue } {
   let current = document;
   for (const segment of segments) {
-    const next = Array.isArray(current) ? current[Number(segment)] : isObject(current) ? current[segment] : undefined;
+    const next = Array.isArray(current)
+      ? isIndex(segment, current)
+        ? current[Number(segment)]
+        : undefined
+      : isObject(current) && Object.hasOwn(current, segment)
+        ? current[segment]
+        : undefined;
     if (next === undefined) throw new Error(`Path /${segments.join('/')} does not exist`);
     current = next;
   }
@@ -86,11 +97,19 @@ function escape(key: string): string {
   return key.replaceAll('~', '~0').replaceAll('/', '~1');
 }
 
+/** Whether `segment` is the index of an item of `array`, written as JSON pointers write it. */
+function isIndex(segment: string, array: JsonValue[]): boolean {
+  return /^(0|[1-9][0-9]*)$/.test(segment) && Number(segment) < array.length;
+}
+
 function isObject(value: JsonValue): value is { [key: string]: JsonValue } {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-/** Copies a JSON value, so applying later patches never mutates earlier messages. */
+/**
+ * Copies a JSON value, so applying later patches never mutates earlier
+ * messages. `JSON.parse` makes every key an own property, `__proto__` too.
+ */
 function clone<T extends JsonValue>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
