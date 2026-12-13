@@ -130,6 +130,11 @@ function answer(sessions: Sessions, tool: string, args: Record<string, unknown>)
         since: optionalSince(args),
         limit: optionalInteger(args, 'limit'),
       });
+    case 'path_history':
+      return sessions.pathHistory(session, requiredString(args, 'store'), requiredString(args, 'path'), {
+        since: optionalSince(args),
+        limit: optionalInteger(args, 'limit'),
+      });
     case 'get_change':
       return sessions.getEntry(session, requiredInteger(args, 'id'));
     // The MCP process writes the export to a file, and reads the file to import: the daemon never touches disk (ADR 6).

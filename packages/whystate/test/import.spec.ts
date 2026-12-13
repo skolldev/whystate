@@ -64,5 +64,12 @@ describe('importing an export', () => {
       expect(await seam.agent.callError('import_session', { path: text })).toContain('not a whystate export');
       expect(await seam.agent.call('list_sessions')).toEqual([]);
     });
+
+    it('refuses an export that lists store instances but holds no entries', async () => {
+      const path = seam.file('empty.whystate.json', JSON.stringify({ ...readFixture('shop'), entries: [] }));
+
+      expect(await seam.agent.callError('import_session', { path })).toContain('lists store instances but holds no entries');
+      expect(await seam.agent.call('list_sessions')).toEqual([]);
+    });
   });
 });

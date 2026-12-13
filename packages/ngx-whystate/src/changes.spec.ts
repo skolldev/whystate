@@ -77,6 +77,28 @@ describe('change history', () => {
     expect(ids(await seam.agent.call('list_changes', { since: all[0]!.id, limit: 2 }))).toEqual(ids(all.slice(1, 3)));
   });
 
+  it('gives the value at a path after each change that touched it, from its value at creation', async () => {
+    const cart = setUp();
+    cart.addItem('apple', 3);
+    cart.applyCoupon('SAVE10');
+    cart.addItem('pear', 4);
+
+    const [created, apple, , , pear] = await seam.agent.entries([
+      { kind: 'created' },
+      { kind: 'change', paths: ['items'] },
+      { kind: 'change', paths: ['total'] },
+      { kind: 'change', paths: ['coupon'] },
+      { kind: 'change', paths: ['items'] },
+      { kind: 'change', paths: ['total'] },
+    ]);
+
+    expect(await seam.agent.call('path_history', { store: 'cart', path: 'items[0].name' })).toEqual([
+      { id: created!.id, kind: 'start', from: 'created', time: created!.time, absent: true },
+      { id: apple!.id, kind: 'change', time: apple!.time, value: 'apple', cause: { confidence: 'exact', chain: 'addItem' } },
+      { id: pear!.id, kind: 'change', time: pear!.time, value: 'apple', cause: { confidence: 'exact', chain: 'addItem' } },
+    ]);
+  });
+
   it('returns one change with its diff, its stack trace and its cause', async () => {
     const cart = setUp();
     cart.addItem('apple', 3);
