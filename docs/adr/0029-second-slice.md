@@ -7,6 +7,7 @@ Answer one question: can an agent find when a value went wrong without paging th
 
 ## In scope
 - MCP tools `path_history`, `find_first` and `diff`.
+  - Built in #92: `path_history` returns a `start` item, then one `change` item per change of the instance that touched the path. Where the path doesn't exist at an item, such as below a `null`, the item says `absent: true` instead of giving a value. `since` and `limit` page through the items, the start item included.
   - `find_first` tests the value at the path after each change, from `since` or the oldest entry. Its conditions: `equals`, `is null`, `is NaN`, `matches` (strings only).
   - `diff` covers one store instance, with an optional path.
 - Session export and import: `export_session`, `import_session` and `whystate import <file>`. An import is a read-only imported session. A file in any other export format version is refused; there are no migrations during 0.x.

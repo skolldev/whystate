@@ -347,6 +347,59 @@ export class Sessions {
   }
 
   /**
+   * How the value at `path` in a store instance evolved: its value when the
+   * instance was created, or at the oldest entry still in the log if its
+   * creation was dropped, then its value after each change that touched the
+   * path (as `list_changes`' path filter means it), with the change's cause.
+   * The store resolves as in `getState` without `at`; `since` and `limit`
+   * page through the items as `listEntries` pages through entries.
+   */
+  pathHistory(sessionId: string | undefined, store: string, path: string, page: Pick<EntryFilter, 'since' | 'limit'>) {
+    const session = this.#session(sessionId);
+    const target = this.#store(session, store, [...session.stores.values()], {
+      isAlive: (instance) => instance.destroyedAt === undefined,
+      errorSuffix: '',
+    });
+    const segments = parseStatePath(path);
+    const sinceTime = typeof page.since === 'string' ? parseTime(page.since) : undefined;
+    const oldest = firstRetainedId(session);
+    const startId = Math.max(target.createdEntry, oldest);
+    const startEntry = session.log[startId - oldest]!;
+    // A path below a missing key or a `null` has no value: the item says so rather than pass off `null` as one.
+    const at = (value: JsonValue | undefined) => (value === undefined ? { absent: true as const } : { value });
+
+    let state = stateAt(session, target, startId);
+    const items: HistoryItem[] = [
+      {
+        id: startId,
+        kind: 'start',
+        from: startId === target.createdEntry ? 'created' : 'oldest',
+        time: startEntry.time,
+        ...at(lookup(state, segments)),
+      },
+    ];
+    for (const entry of session.log.slice(startId - oldest + 1)) {
+      if (entry.kind !== 'change' || entry.store !== target) continue;
+      state = entry.state ?? applyPatch(state, entry.patch);
+      if (!entry.patch.some((operation) => overlaps(parsePointer(operation.path), segments))) continue;
+      items.push({ id: entry.id, kind: 'change', time: entry.time, ...at(lookup(state, segments)), cause: causeSummary(entry.cause) });
+    }
+    if (items.every((item) => !('value' in item))) {
+      throw new QueryError(`${target.id} has no value at ${path}, and no change in the log gave it one.`);
+    }
+
+    const since = page.since;
+    const matches = items.filter(
+      (item) => since === undefined || (typeof since === 'number' ? item.id > since : item.time >= sinceTime!),
+    );
+    const limit = page.limit ?? DEFAULT_LIST_LIMIT;
+    return (since === undefined ? matches.slice(-limit) : matches.slice(0, limit)).map((item) => ({
+      ...item,
+      time: new Date(item.time).toISOString(),
+    }));
+  }
+
+  /**
    * One log entry in full. For a change: what it changed (with the values
    * before and after), its cause, its route and its stack trace. For an NgRx
    * event: its type and payload.
@@ -548,6 +601,10 @@ export interface EntryFilter {
 }
 
 const DEFAULT_LIST_LIMIT = 50;
+
+/** One item of `pathHistory`: the starting value, or the value after a change, which has its cause. */
+type HistoryItem = { id: number; time: number } & ({ value: JsonValue } | { absent: true }) &
+  ({ kind: 'start'; from: 'created' | 'oldest' } | { kind: 'change'; cause: ReturnType<typeof causeSummary> });
 
 /** What marks a JSON document as a whystate export. */
 const EXPORT_FORMAT = 'whystate-export';
