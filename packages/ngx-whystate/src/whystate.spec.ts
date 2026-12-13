@@ -83,4 +83,41 @@ describe('whystate mcp without a running daemon', () => {
     expect(await secondAgent.call('get_state', { store: 'cart', path: 'total' })).toBe(3);
     await secondAgent.close();
   });
+
+  it('starts the daemon with the --max-entries it was given', async () => {
+    const agent = await connectAgent(port, { args: ['--max-entries', '5'] });
+    TestBed.configureTestingModule({ providers: [provideWhyState({ url: appUrl(port) })] });
+    const cart = TestBed.inject(CartStore);
+    for (const price of [1, 2, 3, 4, 5, 6]) cart.addItem(`item ${price}`, price);
+
+    // The store's creation and the first change are dropped, leaving the newest 5 changes.
+    await expect.poll(() => agent.call('get_state', { store: 'cart', path: 'total' })).toBe(21);
+    const kept = await agent.entries(Array.from({ length: 5 }, () => ({ kind: 'change', paths: ['items', 'total'] })));
+    expect(await agent.call('get_change', { id: kept[0]!.id })).toMatchObject({
+      cause: { calls: [{ method: 'addItem', args: ['item 2', 2] }] },
+    });
+    expect(agent.stderr()).not.toContain('--max-entries');
+    await agent.close();
+  });
+});
+
+describe('whystate mcp --max-entries with a daemon already running', () => {
+  const seam = useSeamOne({ provide: false });
+
+  it('says once on stderr that the running daemon keeps its own cap, and how to apply the flag', async () => {
+    const agent = await connectAgent(seam.daemon.port, { args: ['--max-entries', '5'] });
+
+    await expect.poll(() => agent.stderr()).toContain('--max-entries 5 does not apply');
+    expect(agent.stderr()).toContain('stop that daemon and restart this MCP server');
+    await agent.call('list_sessions');
+    expect(agent.stderr().match(/does not apply/g)).toHaveLength(1);
+    await agent.close();
+  });
+
+  it('says nothing about the cap when the flag was not given', async () => {
+    // seam.agent was started without --max-entries; a tool call proves its startup check has run.
+    await seam.agent.call('list_sessions');
+
+    expect(seam.agent.stderr()).not.toContain('--max-entries');
+  });
 });

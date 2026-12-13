@@ -49,7 +49,7 @@ Needs Angular 22+, `@ngrx/signals` 22+, `@angular/router` 22+, RxJS 7.4+ and Nod
 
    With Claude Code: `claude mcp add whystate -- npx whystate mcp`.
 
-   Or run `npx whystate` to start just the daemon. Both take `--port` (default 4747). To pin the CLI to the library's version, `npm install -D whystate` too, at the same version as `ngx-whystate`.
+   Or run `npx whystate` to start just the daemon. Both take `--port` (default 4747) and `--max-entries <n>` (how many log entries the daemon keeps per session, default 10,000): add `"--max-entries", "50000"` to `args` for a store that changes on a timer and fills the log in minutes. `whystate mcp` passes the cap only to a daemon it starts; a daemon that is already running keeps its own, and `whystate mcp` says so on stderr. To apply a new cap, stop that daemon and restart the MCP server. To pin the CLI to the library's version, `npm install -D whystate` too, at the same version as `ngx-whystate`.
 
 4. Start the app in dev mode, use it, then ask your agent what happened.
 
@@ -65,7 +65,7 @@ Each session's event log holds:
 - **routes**: the page URL when the app connected, the URL of every navigation, with its query string, and the route each change happened on;
 - **stack traces**: the call stack taken when each change happened.
 
-It is kept only in the daemon's memory, on the developer's machine: the daemon listens on 127.0.0.1, keeps the last 10,000 entries per session (`npx whystate --max-entries <n>` changes that; a daemon that `whystate mcp` starts keeps the default), and loses them all when it stops. Nothing is sent anywhere else. Your agent sees whatever its MCP tools return.
+It is kept only in the daemon's memory, on the developer's machine: the daemon listens on 127.0.0.1, keeps the last 10,000 entries per session (`--max-entries <n>` on `npx whystate` or `npx whystate mcp` changes that; see install step 3), and loses them all when it stops. Nothing is sent anywhere else. Your agent sees whatever its MCP tools return.
 
 To keep a path of a store's state out of the log, list it in `exclude`:
 

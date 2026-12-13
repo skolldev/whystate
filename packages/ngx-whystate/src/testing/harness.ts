@@ -135,6 +135,8 @@ export interface Agent {
    * an agent sees it when it lists the tools.
    */
   describe(tool: string, input?: string): Promise<string>;
+  /** What the `whystate mcp` process has written to stderr so far. It is also echoed to the test's stderr. */
+  stderr(): string;
   /**
    * Polls `list_changes` (with `args`) until its entries match `expected`, then
    * returns them. Match each entry on `kind` and what it changed, not on its id,
@@ -165,14 +167,20 @@ export function ids(entries: unknown): number[] {
 /**
  * Connects a real MCP client to a real `whystate mcp` process, running in
  * `cwd` (default: the test's), against which relative export paths resolve.
+ * `args` are passed to `whystate mcp` after `--port`, such as `--max-entries 5`.
  */
-export async function connectAgent(port: number, options: { cwd?: string } = {}): Promise<Agent> {
+export async function connectAgent(port: number, options: { cwd?: string; args?: string[] } = {}): Promise<Agent> {
   const client = new Client({ name: 'whystate-test-agent', version: '0.0.0' });
   const transport = new StdioClientTransport({
     command: cliCommand.command,
-    args: [...cliCommand.args, 'mcp', '--port', String(port)],
-    stderr: 'inherit',
+    args: [...cliCommand.args, 'mcp', '--port', String(port), ...(options.args ?? [])],
+    stderr: 'pipe',
     cwd: options.cwd,
+  });
+  let stderr = '';
+  transport.stderr?.on('data', (chunk: Buffer) => {
+    stderr += chunk.toString('utf8');
+    process.stderr.write(chunk);
   });
   await client.connect(transport);
 
@@ -211,6 +219,7 @@ export async function connectAgent(port: number, options: { cwd?: string } = {})
         .toMatchObject(expected);
       return entries;
     },
+    stderr: () => stderr,
     close: () => client.close(),
   };
 }

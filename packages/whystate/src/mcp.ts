@@ -15,9 +15,13 @@ import { WHYSTATE_VERSION } from './version.ts';
  * daemon, which is started in the background if it isn't running (ADR 21).
  * No tool changes the app (ADR 4). Export files are read and written here,
  * in this process's working directory, never by the daemon (ADR 6).
+ *
+ * `maxEntries` is the log cap of a daemon this process starts. A daemon that
+ * was already running keeps its own; if `maxEntries` was given, one line on
+ * stderr says so (stdout carries MCP).
  */
-export async function serveMcp(port: number): Promise<void> {
-  const daemon = new DaemonClient(port);
+export async function serveMcp(port: number, { maxEntries }: { maxEntries?: number } = {}): Promise<void> {
+  const daemon = new DaemonClient(port, { maxEntries });
   const server = new McpServer({ name: 'whystate', version: WHYSTATE_VERSION });
 
   /** Runs a query on the daemon, starting it if need be, and throwing the daemon's error if it refuses. */
@@ -358,7 +362,17 @@ export async function serveMcp(port: number): Promise<void> {
   await server.connect(new StdioServerTransport());
 
   // Start the daemon now rather than on the first tool call, so apps can connect to it.
-  daemon.ensureRunning().catch((error: unknown) => {
-    console.error(`whystate: ${errorMessage(error)}`);
-  });
+  daemon.ensureRunning().then(
+    (alreadyRunning) => {
+      if (alreadyRunning && maxEntries !== undefined) {
+        console.error(
+          `whystate: a daemon is already running on port ${port} (pid ${alreadyRunning.pid}), so --max-entries ${maxEntries} does not apply: it keeps its own cap. ` +
+            `To apply it, stop that daemon and restart this MCP server, which then starts one with --max-entries ${maxEntries}.`,
+        );
+      }
+    },
+    (error: unknown) => {
+      console.error(`whystate: ${errorMessage(error)}`);
+    },
+  );
 }
