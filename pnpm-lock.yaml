@@ -203,6 +203,10 @@ importers:
       typescript-eslint:
         specifier: ^8.75.0
         version: 8.75.0(eslint@10.17.0)(typescript@6.0.3)
+    devDependencies:
+      '@types/node':
+        specifier: ^24.19.5
+        version: 24.19.5
 
 packages:
 
