@@ -148,6 +148,31 @@ describe('find_first', () => {
       });
     });
 
+    it('searches a destroyed instance by its id, up to its last change', async () => {
+      const write = ((await seam.agent.call('list_changes', { store: 'note#1' })) as Entry[]).find((entry) => entry.kind === 'change')!;
+
+      expect(await seam.agent.call('find_first', { store: 'note#1', path: 'text', condition: { type: 'equals', value: 'ring twice' } })).toMatchObject({
+        found: 'change',
+        id: write.id,
+        cause: { chain: 'write' },
+      });
+      // note#2, alive, is the one that says this.
+      expect(await seam.agent.call('find_first', { store: 'note#1', path: 'text', condition: { type: 'matches', pattern: 'door' } })).toMatchObject({
+        found: 'none',
+        changesTested: 1,
+      });
+    });
+
+    it('stops a pattern that runs too long, rather than hang the daemon', async () => {
+      expect(
+        await seam.agent.callError('find_first', { store: 'note', path: 'text', condition: { type: 'matches', pattern: '^(((.+)+)+)+X$' } }),
+      ).toContain('without finishing');
+      expect(await seam.agent.call('find_first', { store: 'note', path: 'text', condition: { type: 'matches', pattern: 'door$' } })).toMatchObject({
+        found: 'change',
+        value: 'leave at the door',
+      });
+    });
+
     it('refuses a condition outside the fixed set, a bad regular expression, and a path with no value', async () => {
       expect(await seam.agent.callError('find_first', { store: 'cart', path: 'total', condition: { type: 'changed' } })).toContain('condition');
       expect(
@@ -175,6 +200,10 @@ describe('find_first', () => {
         time: oldest!.time,
         value: 3,
       });
+      // A `since` dropped from the log starts there too.
+      expect(
+        await seam.agent.call('find_first', { store: 'cart', path: 'total', condition: { type: 'equals', value: 3 }, since: oldest!.id - 1 }),
+      ).toMatchObject({ found: 'already true', id: oldest!.id, from: 'oldest' });
     });
   });
 });

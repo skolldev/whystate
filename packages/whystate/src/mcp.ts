@@ -199,16 +199,18 @@ export async function serveMcp(port: number): Promise<void> {
               value: z
                 .json()
                 .describe(
-                  'The value to compare with, tagged as get_state returns values, such as `7`, `"Rome"` or `{ "$type": "Date", "value": "2026-12-13T10:00:00.000Z" }`. Compared by deep equality on the tagged form: the order of an object\'s keys does not count, the order of an array\'s items, a Map\'s entries or a Set\'s values does.',
+                  'The value to compare with, such as `7` or `"Rome"`, tagged as get_state returns values (see the tool description), so a value get_state gave can be passed back. Compared by deep equality on the tagged form: the order of an object\'s keys does not count, the order of an array\'s items, a Map\'s entries or a Set\'s values does.',
                 ),
             }),
             z.object({ type: z.literal('is null') }),
-            z.object({ type: z.literal('is NaN').describe('The value is the number NaN, tagged `{ "$type": "Number", "value": "NaN" }`.') }),
+            z.object({ type: z.literal('is NaN').describe('The value is the number NaN, which state holds tagged (see the tool description).') }),
             z.object({
               type: z.literal('matches'),
               pattern: z
                 .string()
-                .describe('A JavaScript regular expression, without slashes, such as `^Ro`. It matches anywhere in the string unless anchored; it is never met by a value that is not a string, such as a number, `null` or a tagged value.'),
+                .describe(
+                  'A JavaScript regular expression, without slashes, such as `^Ro`. It matches anywhere in the string unless anchored; it is never met by a value that is not a string, such as a number, `null` or a tagged value. An invalid pattern is refused, and so is a search that runs it for over a second, as a pattern with nested repetition such as `(a+)+` can.',
+                ),
               flags: z.string().optional().describe('Regular expression flags, such as `i` to ignore case.'),
             }),
           ])
@@ -219,7 +221,7 @@ export async function serveMcp(port: number): Promise<void> {
           .union([z.number().int().positive(), z.string()])
           .optional()
           .describe(
-            'Start the search at this entry id: its value there is the start, and the changes after it are tested. Or at this ISO time: the start is the newest entry before it, and changes at or after it are tested. A `since` before the default start is the same as none.',
+            'Start the search at this entry id: its value there is the start, and the changes after it are tested. Or at this ISO time: the start is the newest entry before it, and changes at or after it are tested. A `since` before the default start, including an entry dropped from the log, is the same as none. An id newer than the newest entry, or a time that is not ISO, is refused.',
           ),
         session,
       },

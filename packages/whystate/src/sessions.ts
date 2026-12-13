@@ -1,3 +1,4 @@
+import { runInNewContext } from 'node:vm';
 import {
   applyPatch,
   diff,
@@ -361,29 +362,25 @@ export class Sessions {
    */
   findFirst(sessionId: string | undefined, store: string, path: string, condition: Condition, since: number | string | undefined) {
     const session = this.#session(sessionId);
-    const meets = conditionTest(condition);
-    const all = history(session, this.#currentStore(session, store), path);
-    const sinceId = since === undefined ? 0 : this.#entryBefore(session, since);
+    const full = history(session, this.#currentStore(session, store), path);
+    const startId = since === undefined ? 0 : this.#searchStart(session, since);
 
-    let start = all.start;
-    if (sinceId > start.id) {
+    let start = full.start;
+    if (startId > start.id) {
       // The value at `since` is the value after the last change before it, since no other change touched the path.
-      const before = all.changes.findLast((change) => change.id <= sinceId) ?? all.start;
-      const time = session.log[sinceId - firstRetainedId(session)]!.time;
-      start = { id: sinceId, kind: 'start', from: 'since', time, ...valueOrAbsent(valueOf(before)) };
+      const before = full.changes.findLast((change) => change.id <= startId) ?? full.start;
+      const time = session.log[startId - firstRetainedId(session)]!.time;
+      start = { id: startId, kind: 'start', from: 'since', time, ...valueOrAbsent(valueOf(before)) };
     }
-    const iso = (time: number) => new Date(time).toISOString();
-    if ('value' in start && meets(start.value)) {
-      return { found: 'already true' as const, id: start.id, from: start.from, time: iso(start.time), value: start.value };
-    }
+    const changes = full.changes.filter((change) => change.id > start.id);
 
-    const changes = all.changes.filter((change) => change.id > start.id);
-    for (const change of changes) {
-      if ('value' in change && meets(change.value)) {
-        return { found: 'change' as const, id: change.id, time: iso(change.time), value: change.value, cause: change.cause };
-      }
+    const index = firstMeeting(condition, [start, ...changes].map(valueOf));
+    if (index === 0) {
+      return { found: 'already true' as const, id: start.id, from: start.from, time: iso(start.time), value: valueOf(start)! };
     }
-    return { found: 'none' as const, start: start.id, changesTested: changes.length };
+    if (index === -1) return { found: 'none' as const, start: start.id, changesTested: changes.length };
+    const match = changes[index - 1]!;
+    return { found: 'change' as const, id: match.id, time: iso(match.time), value: valueOf(match)!, cause: match.cause };
   }
 
   /**
@@ -431,7 +428,7 @@ export class Sessions {
    * The entry a search from `since` starts at: the entry `since` names, or
    * for an ISO time the newest entry before it, 0 if there is none.
    */
-  #entryBefore(session: Session, since: number | string): number {
+  #searchStart(session: Session, since: number | string): number {
     if (typeof since === 'string') {
       const time = parseTime(since);
       return session.log.findLast((entry) => entry.time < time)?.id ?? 0;
@@ -670,9 +667,14 @@ function valueOf(item: ValueOrAbsent): JsonValue | undefined {
   return 'value' in item ? item.value : undefined;
 }
 
-/** An item with its time as an ISO string, as tools give times. */
+/** A time as tools give it: an ISO string. */
+function iso(time: number): string {
+  return new Date(time).toISOString();
+}
+
+/** An item with its time as an ISO string. */
 function withIsoTime<Item extends { time: number }>(item: Item): Omit<Item, 'time'> & { time: string } {
-  return { ...item, time: new Date(item.time).toISOString() };
+  return { ...item, time: iso(item.time) };
 }
 
 /**
@@ -685,26 +687,47 @@ export type Condition =
   | { type: 'is NaN' }
   | { type: 'matches'; pattern: string; flags?: string };
 
-/** The test for `condition`; throws if its regular expression is invalid. */
-function conditionTest(condition: Condition): (value: JsonValue) => boolean {
+/** How long `matches` may run its pattern over one search before it is refused, so a slow pattern can't hang the daemon. */
+const MATCHES_TIME_LIMIT_MS = 1000;
+
+/**
+ * The index of the first of `values` that meets `condition`, or -1. An
+ * `undefined` value, a path with no value, meets none. Throws if a
+ * `matches` pattern is invalid, or runs longer than its time limit.
+ */
+function firstMeeting(condition: Condition, values: (JsonValue | undefined)[]): number {
   switch (condition.type) {
     case 'equals':
-      return (value) => jsonEqual(value, condition.value);
+      return values.findIndex((value) => value !== undefined && jsonEqual(value, condition.value));
     case 'is null':
-      return (value) => value === null;
+      return values.indexOf(null);
     case 'is NaN': {
       const nan = serialize(Number.NaN);
-      return (value) => jsonEqual(value, nan);
+      return values.findIndex((value) => value !== undefined && jsonEqual(value, nan));
     }
     case 'matches': {
-      let regex: RegExp;
+      const { pattern, flags } = condition;
       try {
-        regex = new RegExp(condition.pattern, condition.flags);
+        new RegExp(pattern, flags);
       } catch (error) {
         throw new QueryError(`The pattern is not a valid regular expression: ${(error as Error).message}`);
       }
-      // `search` always starts at the first character, where `test` would carry on from the last match under the `g` or `y` flag.
-      return (value) => typeof value === 'string' && value.search(regex) !== -1;
+      // The script is fixed: the pattern and values go in as data, so no code an agent sends runs (ADR 11).
+      // Only a timeout set on a script stops a regular expression that backtracks without end, so the search runs as one.
+      // `search` starts at the first character each time, where `test` would carry on from the last match under the `g` or `y` flag.
+      const strings = values.map((value) => (typeof value === 'string' ? value : null));
+      try {
+        return runInNewContext(
+          'const regex = new RegExp(pattern, flags); strings.findIndex((value) => value !== null && value.search(regex) !== -1)',
+          { strings, pattern, flags },
+          { timeout: MATCHES_TIME_LIMIT_MS },
+        ) as number;
+      } catch (error) {
+        if ((error as { code?: unknown }).code !== 'ERR_SCRIPT_EXECUTION_TIMEOUT') throw error;
+        throw new QueryError(
+          `The pattern ran for over ${MATCHES_TIME_LIMIT_MS / 1000} s without finishing, so the search was stopped. Simplify it, such as by removing nested repetition like \`(a+)+\`.`,
+        );
+      }
     }
   }
 }
@@ -1027,7 +1050,6 @@ function callsOf(cause: Cause): Call[] {
   }
 }
 
-/** The id of the oldest entry in the log, or of the next one if the log is empty. */
 /** The error for an entry id that was never recorded. */
 function noEntry(session: Session, id: number): QueryError {
   return new QueryError(
@@ -1035,6 +1057,7 @@ function noEntry(session: Session, id: number): QueryError {
   );
 }
 
+/** The id of the oldest entry in the log, or of the next one if the log is empty. */
 function firstRetainedId(session: Session): number {
   return session.log[0]?.id ?? session.lastEntryId + 1;
 }
