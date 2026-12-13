@@ -8,7 +8,7 @@
   },
   "scripts": {
     "build": "pnpm -r build",
-    "lint": "eslint . && node tools/lint/optional-peers.ts && node tools/lint/optional-peers-fails.ts && node tools/lint/shell-syntax.ts && node tools/lint/shell-syntax-fails.ts",
+    "lint": "eslint . && node tools/lint/optional-peers.ts && node tools/lint/optional-peers-fails.ts && node tools/lint/shell-syntax.ts && node tools/lint/shell-syntax-fails.ts && node tools/lint/tarball-files-fails.ts",
     "typecheck": "pnpm -r typecheck && pnpm typecheck:orchestrator",
     "test": "pnpm -r test && pnpm test:orchestrator",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build",

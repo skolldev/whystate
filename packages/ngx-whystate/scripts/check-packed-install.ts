@@ -10,6 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
+import { missingFiles } from '../../../tools/lint/tarball-files.ts';
 
 const name = 'check-packed-install';
 const packageDir = resolve(import.meta.dirname, '..');
@@ -147,8 +148,7 @@ function check(): void {
   if (!existsSync(tarball)) fail(`npm pack did not write ${tarball}`);
 
   // The build copies them from the repo root; MIT needs the notice, and npm shows the README.
-  const packedFiles = run('listing the tarball', 'tar', ['-tzf', tarball], scratch).split(/\r?\n/);
-  const missing = docFiles.filter((file) => !packedFiles.includes(`package/${file}`));
+  const missing = missingFiles(tarball, docFiles);
   if (missing.length > 0) fail(`the ngx-whystate tarball has no ${missing.join(' or ')} at its root`);
 
   const project = join(scratch, 'app');

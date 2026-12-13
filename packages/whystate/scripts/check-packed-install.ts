@@ -9,6 +9,7 @@ import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:chil
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { missingFiles } from '../../../tools/lint/tarball-files.ts';
 
 const name = 'check-packed-install';
 const packageDir = resolve(import.meta.dirname, '..');
@@ -152,8 +153,7 @@ async function check(): Promise<void> {
   const tarball = packedTarball(scratch);
 
   // The build copies them from the repo root; MIT needs the notice, and npm shows the README.
-  const packedFiles = run('listing the tarball', 'tar', ['-tzf', tarball], scratch).split(/\r?\n/);
-  const missing = ['LICENSE', 'README.md'].filter((file) => !packedFiles.includes(`package/${file}`));
+  const missing = missingFiles(tarball, ['LICENSE', 'README.md']);
   if (missing.length > 0) fail(`the whystate tarball has no ${missing.join(' or ')} at its root`);
 
   const packed = JSON.parse(run('reading the packed package.json', 'tar', ['-xzOf', tarball, 'package/package.json'], scratch)) as Record<
