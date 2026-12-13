@@ -245,9 +245,9 @@ export async function serveMcp(port: number): Promise<void> {
     {
       description:
         'Shows everything that changed in one store instance between two points, in one call: each changed path with its value at `at1` and at `at2`. ' +
-        'Returns the `store` instance id compared and its `diff`, in the same shape as get_change\'s diff: an item per changed path, in the order of the state\'s keys, with `op` (`add`, `replace` or `remove`), the `path`, ' +
+        'Returns the `store` instance id compared and its `diff`, in the same shape as get_change\'s diff: an item per changed path, with `op` (`add`, `replace` or `remove`), the `path`, ' +
         'its value `before` (at `at1`; none for `add`) and `after` (at `at2`; none for `remove`), tagged like state. ' +
-        'An array that differs is one `replace` of the whole array, as in get_change; a path inside an object or a tagged value is its own item. ' +
+        'An array that differs is one `replace` of the whole array, as in get_change, unless `path` points inside it; a path inside an object or a tagged value (such as a Date\'s `value`) is its own item. Paths are written as get_state takes them, with array indexes in brackets. ' +
         'It compares the two states, not the changes between them: a value changed and changed back is not listed, and an empty `diff` means the instance, or the part at `path`, is the same at both points. ' +
         '`before` is always the state at `at1`, so an `at1` newer than `at2` shows the changes undone. ' +
         'It covers one store instance only; there is no session-wide diff. Use list_changes with `store`, `path` and `since` to see the changes in between, and get_change for their causes. ' +

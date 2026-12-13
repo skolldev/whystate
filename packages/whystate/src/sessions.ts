@@ -10,6 +10,7 @@ import {
   type Cause,
   type ChangeMessage,
   type JsonPatch,
+  type JsonPatchOperation,
   type JsonValue,
   type Call,
   type EventDispatch,
@@ -329,18 +330,10 @@ export class Sessions {
     if (before === undefined && after === undefined) {
       throw new QueryError(`${from.id} has no value at ${path} at #${at1}, nor ${at2 === undefined ? 'now' : `at #${at2}`}.`);
     }
-    const changes: { op: JsonPatch[number]['op']; path: string; before?: JsonValue; after?: JsonValue }[] =
+    const changes: DiffItem[] =
       before === undefined ? [{ op: 'add', path: formatPath(segments), after: after! }]
       : after === undefined ? [{ op: 'remove', path: formatPath(segments), before }]
-      : diff(before, after).map((operation) => {
-          const inner = parsePointer(operation.path);
-          return {
-            op: operation.op,
-            path: formatPath([...segments, ...inner]),
-            ...(operation.op === 'add' ? {} : { before: lookup(before, inner) ?? null }),
-            ...(operation.op === 'remove' ? {} : { after: operation.value }),
-          };
-        });
+      : diff(before, after).map((operation) => diffItem(operation, before, segments));
     return { store: from.id, diff: changes };
   }
 
@@ -429,15 +422,7 @@ export class Sessions {
     return {
       ...summarize(entry),
       cause: causeInFull(entry.cause),
-      diff: entry.patch.map((operation) => {
-        const segments = parsePointer(operation.path);
-        return {
-          op: operation.op,
-          path: formatPath(segments),
-          ...(operation.op === 'add' ? {} : { before: lookup(before, segments) ?? null }),
-          ...(operation.op === 'remove' ? {} : { after: operation.value }),
-        };
-      }),
+      diff: entry.patch.map((operation) => diffItem(operation, before, [])),
       stack: entry.stack,
     };
   }
@@ -1095,6 +1080,23 @@ function callsOf(cause: Cause): Call[] {
     case 'likely':
       return cause.calls;
   }
+}
+
+/** One item of a diff, as `get_change` and `diff` give it: a changed path with its value before and after. */
+type DiffItem = { op: JsonPatchOperation['op']; path: string; before?: JsonValue; after?: JsonValue };
+
+/**
+ * The diff item for a patch operation applied to `before`, the value at
+ * `prefix`: its path is `prefix` followed by the operation's.
+ */
+function diffItem(operation: JsonPatchOperation, before: JsonValue, prefix: string[]): DiffItem {
+  const inner = parsePointer(operation.path);
+  return {
+    op: operation.op,
+    path: formatPath([...prefix, ...inner]),
+    ...(operation.op === 'add' ? {} : { before: lookup(before, inner) ?? null }),
+    ...(operation.op === 'remove' ? {} : { after: operation.value }),
+  };
 }
 
 /** The error for an entry id that was never recorded. */
