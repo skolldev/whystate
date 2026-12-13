@@ -205,10 +205,7 @@ export class Sessions {
         // daemon restarted, when the app's buffer dropped changes while the
         // daemon was unreachable, and when an app too old to send a page id
         // reloaded and reused instance ids.
-        if (replaced) {
-          replaced.replacedAfter = session.lastEntryId;
-          if (replaced.kept === 0) forget(session, replaced);
-        }
+        if (replaced) replaced.replacedAfter = session.lastEntryId;
         const time = timeOf(message.time, now);
         const store: StoreInstance = {
           id: message.storeId,
@@ -506,8 +503,8 @@ export class Sessions {
    */
   #storeAt(session: Session, ref: string, at: number): StoreInstance {
     const name = session.instances.find((instance) => instance.id === ref)?.name ?? ref;
-    const entries = session.sources.get(storeSource(name));
-    this.#retained(session, at, entries && { name: ref, entries });
+    const entries = storeEntries(session, name);
+    this.#retained(session, at, entries.length > 0 ? { name, entries } : undefined);
     const existing = session.instances.filter(
       (instance) => instance.createdEntry <= at && (instance.replacedAfter === undefined || at <= instance.replacedAfter),
     );
@@ -738,7 +735,7 @@ function history(session: Session, target: StoreInstance, path: string): { start
     ...valueOrAbsent(lookup(state, segments)),
   };
   const changes: ChangeItem[] = [];
-  for (const entry of session.sources.get(storeSource(target.name)) ?? []) {
+  for (const entry of storeEntries(session, target.name)) {
     if (entry.id <= first.id || entry.kind !== 'change' || entry.store !== target) continue;
     state = entry.state ?? applyPatch(state, entry.patch);
     if (!touches(entry, segments)) continue;
@@ -1045,6 +1042,8 @@ function parseExport(document: unknown): ParsedExport {
         if ((kind === 'created' ? store.createdEntry : store.destroyedEntry) !== id) {
           throw invalid(`entry #${id} is not the ${kind} entry of its instance`);
         }
+        // The cap drops an instance's entries oldest first, so its creation is gone once its base has moved on.
+        if (kind === 'created' && store.baseEntry !== id) throw invalid(`entry #${id} is older than its instance's base`);
         return { kind, id, store, time };
       }
       case 'navigation':
@@ -1061,6 +1060,11 @@ function parseExport(document: unknown): ParsedExport {
     }
   });
 
+  // A base that moved on is the state after a change the cap dropped, so that change is not in the log.
+  const ids = new Set(log.map((entry) => entry.id));
+  for (const store of instances) {
+    if (store.baseEntry !== store.createdEntry && ids.has(store.baseEntry)) throw invalid(`the base of ${store.id} is after an entry still in the log`);
+  }
   return { exportedAt, session: metadata, instances, stores, log };
 }
 
@@ -1230,12 +1234,15 @@ function drop(session: Session, entries: LogEntry[]): void {
     store.base = entry.state ?? applyPatch(store.base, entry.patch);
     store.baseEntry = entry.id;
   }
-  if (store.kept === 0 && (store.destroyedEntry !== undefined || store.replacedAfter !== undefined)) forget(session, store);
+  if (store.kept === 0 && (store.destroyedEntry !== undefined || store.replacedAfter !== undefined)) {
+    session.instances = session.instances.filter((instance) => instance !== store);
+    if (session.stores.get(store.id) === store) session.stores.delete(store.id);
+  }
 }
 
-function forget(session: Session, store: StoreInstance): void {
-  session.instances = session.instances.filter((instance) => instance !== store);
-  if (session.stores.get(store.id) === store) session.stores.delete(store.id);
+/** The entries of the store `name`'s source, all its instances', oldest first. */
+function storeEntries(session: Session, name: string): LogEntry[] {
+  return session.sources.get(storeSource(name)) ?? [];
 }
 
 /** The id of the newest entry in the log up to `id`, 0 if there is none. */
@@ -1264,7 +1271,7 @@ function firstKnown(session: Session, store: StoreInstance): LogEntry {
  * applied. `at` must be no older than its `baseEntry`.
  */
 function stateAt(session: Session, store: StoreInstance, at: number): JsonValue {
-  const entries = session.sources.get(storeSource(store.name)) ?? [];
+  const entries = storeEntries(session, store.name);
   // The number of the source's entries up to `at`.
   let low = 0;
   let high = entries.length;

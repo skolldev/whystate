@@ -66,6 +66,16 @@ describe('importing an export', () => {
       expect(await seam.agent.call('list_sessions')).toEqual([]);
     });
 
+    it("refuses an instance whose base is newer than its entries still in the log", async () => {
+      const shop = readFixture('shop');
+      const [cart, ...others] = shop['instances'] as { baseEntry: number; createdEntry: number }[];
+      const moved = { ...shop, instances: [{ ...cart!, baseEntry: cart!.createdEntry + 1 }, ...others] };
+      const path = seam.file('moved.whystate.json', JSON.stringify(moved));
+
+      expect(await seam.agent.callError('import_session', { path })).toContain(`entry #${cart!.createdEntry} is older than its instance's base`);
+      expect(await seam.agent.call('list_sessions')).toEqual([]);
+    });
+
     it('refuses entry ids that repeat or go backwards', async () => {
       const shop = readFixture('shop');
       const entries = shop['entries'] as { id: number }[];

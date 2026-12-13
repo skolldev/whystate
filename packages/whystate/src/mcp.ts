@@ -117,7 +117,7 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
     'list_changes',
     {
       description:
-        'Lists the event log of a session, oldest first. Each entry has an id, a `kind` and a time. ' +
+        'Lists the event log of a session, oldest first. Each entry has an id, a `kind` and a time; ids skip the entries the log has dropped. ' +
         'Kind `change` is one state change (each patchState is one), with the paths it changed, its cause and the `route` (URL) the app was on, null before the first navigation or without the router; kinds `created` and `destroyed` record a store instance starting and ending, and `created` names the providing component if any. ' +
         'Kind `reload` records the tab reloading, with the `url` the reloaded page runs on (null if unknown); the `destroyed` entries of the instances that died with the old page follow it, and it has no store, so a store, path or method filter leaves it out. ' +
         'In apps that use the router, kind `navigation` records the app moving to a `route` (URL after redirects); it has no store, and a store, path or method filter leaves it out. ' +
@@ -314,7 +314,7 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
     {
       description:
         'Saves a session to a new JSON file, an export, so that it can be loaded again with import_session, here or on another machine, such as from a bug report. ' +
-        'The file holds the export format version, the whystate version that wrote it, the time of the export, the session\'s metadata, and the entries still in its log with the state snapshots they carry: enough for get_state with `at` to work on every entry after import, including the oldest. ' +
+        'The file holds the export format version, the whystate version that wrote it, the time of the export, the session\'s metadata, and the entries still in its log with the state snapshots they carry: enough for get_state with `at` to answer after import as it did before. ' +
         'Exporting a live session copies its log as it stands at that moment; the app keeps recording, and later entries are not in the file. An imported session can be exported again. ' +
         'This MCP server writes the file; the daemon never touches disk. ' +
         'Returns the absolute `path` of the file, the number of `entries` it holds and the id of the `session` exported. ' +
