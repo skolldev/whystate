@@ -75,7 +75,6 @@ describe('export and import', () => {
   let dir: string;
 
   beforeEach(() => {
-    sessionStorage.clear();
     dir = realpathSync(mkdtempSync(join(tmpdir(), 'whystate-export-')));
   });
 
@@ -141,6 +140,28 @@ describe('export and import', () => {
     await importFrom(exported.path);
     expect(await answers(seam.agent)).toEqual(live);
     expect(await sessions()).toMatchObject([{ imported: true, mostRecentlyActive: false, connected: false }]);
+  });
+
+  it('carries a reload, and the instance it ended, through export and import', async () => {
+    openApp().addItem('apple', 3);
+    await seam.agent.entries([{ kind: 'created' }, { kind: 'change' }, { kind: 'change' }]);
+    TestBed.resetTestingModule();
+    openApp().addItem('pear', 4);
+    await seam.agent.entries([
+      { store: 'cart#1', kind: 'created' },
+      { store: 'cart#1', kind: 'change' },
+      { store: 'cart#1', kind: 'change' },
+      { kind: 'reload' },
+      { store: 'cart#1', kind: 'destroyed' },
+      { store: 'cart#2', kind: 'created' },
+      { store: 'cart#2', kind: 'change' },
+      { store: 'cart#2', kind: 'change' },
+    ]);
+    const live = await answers(seam.agent);
+
+    const { session } = await importFrom((await exportTo('reload.whystate.json')).path);
+
+    expect(await answers(seam.agent, session)).toEqual(live);
   });
 
   it('lists each import as a new imported session, never the most recently active one', async () => {

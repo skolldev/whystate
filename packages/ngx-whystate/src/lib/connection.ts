@@ -37,6 +37,8 @@ function defaultUrl(): string {
 export const WHYSTATE_OPTIONS = new InjectionToken<WhyStateOptions>('WHYSTATE_OPTIONS');
 
 const SESSION_KEY = 'whystate.sessionId';
+/** Where the tab keeps its per-name instance counters, so instance ids continue across reloads. */
+const INSTANCES_KEY = 'whystate.instances';
 /** How many messages wait for the daemon at most while disconnected (ADR 10). */
 const MAX_BUFFERED = 1000;
 const MAX_RETRY_DELAY = 10_000;
@@ -70,7 +72,9 @@ export class WhyStateConnection {
   /** See `WhyStateOptions.snapshotEvery`. */
   readonly snapshotEvery = Math.max(1, Math.floor(this.#options.snapshotEvery ?? DEFAULT_SNAPSHOT_EVERY));
   readonly #sessionId = tabSessionId();
-  readonly #instances = new Map<string, number>();
+  /** One id per page load, which tells the daemon a reload from a reconnect. */
+  readonly #pageId = randomId();
+  readonly #instances = tabInstanceCounters();
   readonly #live = new Map<string, LiveStore>();
   #buffer: StoreMessage[] = [];
   #socket: WebSocket | undefined;
@@ -89,10 +93,15 @@ export class WhyStateConnection {
     this.#connect();
   }
 
-  /** The next instance number for a store name: 1, 2, 3… */
+  /** The next instance number for a store name in this tab: 1, 2, 3…, continuing across reloads. */
   nextInstance(name: string): number {
     const instance = (this.#instances.get(name) ?? 0) + 1;
     this.#instances.set(name, instance);
+    try {
+      globalThis.sessionStorage?.setItem(INSTANCES_KEY, JSON.stringify(Object.fromEntries(this.#instances)));
+    } catch {
+      // Storage can be disabled; the session id is then one per page load too, so ids don't collide.
+    }
     return instance;
   }
 
@@ -179,6 +188,7 @@ export class WhyStateConnection {
         type: 'hello',
         protocolVersion: PROTOCOL_VERSION,
         sessionId: this.#sessionId,
+        pageId: this.#pageId,
         url: globalThis.location?.href,
         time: Date.now(),
       };
@@ -237,11 +247,34 @@ function tabSessionId(): string {
     // Storage can be disabled; fall back to an id for this page load.
   }
   if (id) return id;
-  id = globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  id = randomId();
   try {
     globalThis.sessionStorage?.setItem(SESSION_KEY, id);
   } catch {
     // See above.
   }
   return id;
+}
+
+/**
+ * The tab's instance counters per store name, as the previous page load left
+ * them in sessionStorage. Empty for a new tab, or where storage is disabled.
+ */
+function tabInstanceCounters(): Map<string, number> {
+  const counters = new Map<string, number>();
+  try {
+    const stored: unknown = JSON.parse(globalThis.sessionStorage?.getItem(INSTANCES_KEY) ?? '{}');
+    if (typeof stored === 'object' && stored !== null) {
+      for (const [name, count] of Object.entries(stored)) {
+        if (Number.isSafeInteger(count) && (count as number) > 0) counters.set(name, count as number);
+      }
+    }
+  } catch {
+    // Disabled storage, or a value that isn't ours: count from 1.
+  }
+  return counters;
+}
+
+function randomId(): string {
+  return globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }

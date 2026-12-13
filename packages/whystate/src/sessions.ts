@@ -14,6 +14,7 @@ import {
   type JsonValue,
   type Call,
   type EventDispatch,
+  type HelloMessage,
   type MethodCall,
 } from '@whystate/protocol';
 import { WHYSTATE_VERSION } from './version.ts';
@@ -28,9 +29,11 @@ interface Session {
   lastActiveAt: number;
   /** Open sockets bound to this session. A reloading tab briefly has two. */
   sockets: number;
-  /** The current instance for each store id. A reloaded tab replaces them. */
+  /** The page load the last `hello` came from, if the app sent one: another one means the tab reloaded. */
+  pageId: string | undefined;
+  /** The current instance for each store id. An instance with the same id replaces it. */
   stores: Map<string, StoreInstance>;
-  /** Every instance the log may still need, including ones a reload replaced. */
+  /** Every instance the log may still need, including ones another instance with the same id replaced. */
   instances: StoreInstance[];
   /** The event log: the newest `maxEntries` entries, oldest first, with consecutive ids. */
   log: LogEntry[];
@@ -53,7 +56,7 @@ interface StoreInstance {
   state: JsonValue;
   /** The id of the log entry that records its creation: it exists from there on. */
   createdEntry: number;
-  /** The newest entry id when a reload replaced the instance; undefined while it is current. */
+  /** The newest entry id when an instance with the same id replaced it; undefined while it is current. */
   replacedAfter: number | undefined;
   /** Its state just before its oldest change still in the log. Advances as the cap drops changes. */
   base: JsonValue;
@@ -61,10 +64,10 @@ interface StoreInstance {
 
 /**
  * One entry of the event log. Changes, the creation and destruction of store
- * instances, navigations and NgRx events share one sequence of ids, so `at`
+ * instances, navigations, NgRx events and reloads share one sequence of ids, so `at`
  * and `since` take any of them.
  */
-type LogEntry = Change | Lifecycle | Navigation | EventEntry;
+type LogEntry = Change | Lifecycle | Navigation | EventEntry | Reload;
 
 /** One recorded change: a `patchState` on a store instance. */
 interface Change {
@@ -95,6 +98,18 @@ interface Navigation {
   id: number;
   time: number;
   route: string;
+}
+
+/**
+ * The tab reloaded: a new page load of the session said hello. Its `destroyed`
+ * entries for the instances that died with the old page follow it.
+ */
+interface Reload {
+  kind: 'reload';
+  id: number;
+  time: number;
+  /** The page the reloaded app runs on, if known. */
+  url: string | undefined;
 }
 
 /** An NgRx event was dispatched. */
@@ -130,12 +145,28 @@ export class Sessions {
     return this.#sessions.get(sessionId)?.imported !== undefined;
   }
 
-  /** An app socket said hello. Reconnecting with a known id continues that session. */
-  connect(sessionId: string, url: string | undefined, now: number): void {
+  /**
+   * An app socket said hello. Reconnecting with a known id continues that
+   * session. A hello from another page load of it means the tab reloaded:
+   * that is recorded, and its live instances, which died with the old page,
+   * are destroyed. A hello without a page id, from an older app, never is.
+   */
+  connect(sessionId: string, hello: Pick<HelloMessage, 'url' | 'pageId' | 'time'>, now: number): void {
     const session = this.#sessions.get(sessionId) ?? this.#create(sessionId, now);
+    const url = typeof hello.url === 'string' ? hello.url : undefined;
+    const pageId = typeof hello.pageId === 'string' ? hello.pageId : undefined;
     session.sockets += 1;
     session.url = url ?? session.url;
     session.lastActiveAt = now;
+    if (pageId === undefined) return;
+    const reloaded = session.pageId !== undefined && session.pageId !== pageId;
+    session.pageId = pageId;
+    if (!reloaded) return;
+    const time = timeOf(hello.time, now);
+    this.#append(session, { kind: 'reload', id: session.lastEntryId + 1, time, url });
+    for (const store of session.stores.values()) {
+      if (store.destroyedAt === undefined) this.#destroy(session, store, time);
+    }
   }
 
   disconnect(sessionId: string): void {
@@ -161,9 +192,10 @@ export class Sessions {
           break;
         }
         // Otherwise the new instance replaces the old one, which the log keeps
-        // for `at` queries until its changes are dropped. That happens when a
-        // reloaded tab reuses instance ids, when the daemon restarted, and when
-        // the app's buffer dropped changes while the daemon was unreachable.
+        // for `at` queries until its changes are dropped. That happens when the
+        // daemon restarted, when the app's buffer dropped changes while the
+        // daemon was unreachable, and when an app too old to send a page id
+        // reloaded and reused instance ids.
         if (replaced) replaced.replacedAfter = session.lastEntryId;
         const time = timeOf(message.time, now);
         const store: StoreInstance = {
@@ -188,10 +220,7 @@ export class Sessions {
         const store = session.stores.get(message.storeId);
         if (!store) throw new Error(`Destruction of unknown store ${message.storeId}`);
         if (store.destroyedAt !== undefined) break;
-        const time = timeOf(message.time, now);
-        store.destroyedAt = time;
-        store.destroyedEntry = session.lastEntryId + 1;
-        this.#append(session, { kind: 'destroyed', id: store.destroyedEntry, store, time });
+        this.#destroy(session, store, timeOf(message.time, now));
         break;
       }
       case 'change':
@@ -212,6 +241,12 @@ export class Sessions {
         });
         break;
     }
+  }
+
+  #destroy(session: Session, store: StoreInstance, time: number): void {
+    store.destroyedAt = time;
+    store.destroyedEntry = session.lastEntryId + 1;
+    this.#append(session, { kind: 'destroyed', id: store.destroyedEntry, store, time });
   }
 
   #recordChange(session: Session, message: ChangeMessage, now: number): void {
@@ -248,7 +283,7 @@ export class Sessions {
   }
 
   /**
-   * Forgets instances that a reload replaced, or that were destroyed, before
+   * Forgets instances that were replaced, or destroyed, before
    * the oldest entry in the log, so components that come and go don't grow
    * the session without bound (ADR 6).
    */
@@ -339,9 +374,9 @@ export class Sessions {
 
   /**
    * The entries in a session's log, oldest first, filtered: changes, the
-   * creation and destruction of store instances, navigations and NgRx events.
-   * With `since`, the first `limit` entries after it; without, the newest
-   * `limit`. A store filter leaves out navigations and events; a path or
+   * creation and destruction of store instances, navigations, NgRx events and
+   * reloads. With `since`, the first `limit` entries after it; without, the
+   * newest `limit`. A store filter leaves out navigations, events and reloads; a path or
    * method filter keeps only changes.
    */
   listEntries(sessionId: string | undefined, filter: EntryFilter) {
@@ -531,6 +566,7 @@ export class Sessions {
       firstSeenAt: now,
       lastActiveAt: now,
       sockets: 0,
+      pageId: undefined,
       stores: new Map(),
       instances: [],
       log: [],
@@ -610,6 +646,7 @@ export class Sessions {
       firstSeenAt: parsed.session.firstSeenAt,
       lastActiveAt: parsed.session.lastActiveAt,
       sockets: 0,
+      pageId: undefined,
       stores: new Map(parsed.stores.map((store) => [store.id, store])),
       instances: parsed.instances,
       log: parsed.log,
@@ -781,7 +818,7 @@ const EXPORT_FORMAT = 'whystate-export';
  * The version of the export format. Bump it on any change to {@link SessionExport}:
  * an export in any other version is refused, with no migration during 0.x (ADR 29).
  */
-export const EXPORT_FORMAT_VERSION = 1;
+export const EXPORT_FORMAT_VERSION = 2;
 
 /** What `import_session` answers: the new imported session's id, its entry count and its ISO export time. */
 export interface ImportedSession {
@@ -814,7 +851,8 @@ type ExportedEntry =
   | (Omit<Change, 'store'> & { store: number })
   | (Omit<Lifecycle, 'store'> & { store: number })
   | Navigation
-  | EventEntry;
+  | EventEntry
+  | Reload;
 
 /** The parts of an export an imported session is built from, checked. */
 interface ParsedExport {
@@ -923,7 +961,7 @@ function parseExport(document: unknown): ParsedExport {
     return instances[index as number]!;
   };
 
-  // The current instances: exactly those no reload replaced.
+  // The current instances: exactly those no other instance replaced.
   if (!Array.isArray(document['stores'])) throw invalid('stores must be a list');
   const stores = document['stores'].map((index: unknown) => instanceAt(index, 'stores'));
   const current = instances.filter((store) => store.replacedAfter === undefined);
@@ -983,6 +1021,9 @@ function parseExport(document: unknown): ParsedExport {
       case 'event':
         if (typeof value['event'] !== 'string') throw invalid(`event #${id} must have its type`);
         return { kind: 'event', id, time, event: value['event'], payload: value['payload'] as JsonValue | undefined };
+      case 'reload':
+        if (!isOptional(value['url'], isString)) throw invalid(`reload #${id} must have a URL or none`);
+        return { kind: 'reload', id, time, url: value['url'] as string | undefined };
       default:
         throw invalid(`entry #${id} is of no known kind`);
     }
@@ -1017,6 +1058,7 @@ function summarize(entry: LogEntry) {
   const time = new Date(entry.time).toISOString();
   if (entry.kind === 'navigation') return { id: entry.id, kind: entry.kind, time, route: entry.route };
   if (entry.kind === 'event') return { id: entry.id, kind: entry.kind, time, event: entry.event };
+  if (entry.kind === 'reload') return { id: entry.id, kind: entry.kind, time, url: entry.url ?? null };
   const summary = { id: entry.id, kind: entry.kind, store: entry.store.id, time };
   // A change's route is null without the router or before its first navigation.
   if (entry.kind === 'change') return { ...summary, route: entry.route ?? null, cause: causeSummary(entry.cause) };

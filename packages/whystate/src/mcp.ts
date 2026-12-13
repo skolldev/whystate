@@ -62,7 +62,8 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
     {
       description:
         'Lists the store instances of a session, with ids like `cart#2`, the component that provides each one (null for stores provided outside a component) and whether each is alive or destroyed. ' +
-        'Pass an id or a name as `store` to other tools. Destroyed instances stay listed while their destruction is still in the log.',
+        'Pass an id or a name as `store` to other tools. Destroyed instances stay listed while their destruction is still in the log. ' +
+        'Ids are unique within a session, across reloads of the tab: an instance from before a reload is listed as destroyed, and the reloaded app\'s instances take the next numbers (`cart#2`).',
       inputSchema: { session },
       annotations: { readOnlyHint: true },
     },
@@ -118,6 +119,7 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
       description:
         'Lists the event log of a session, oldest first. Each entry has an id, a `kind` and a time. ' +
         'Kind `change` is one state change (each patchState is one), with the paths it changed, its cause and the `route` (URL) the app was on, null before the first navigation or without the router; kinds `created` and `destroyed` record a store instance starting and ending, and `created` names the providing component if any. ' +
+        'Kind `reload` records the tab reloading, with the `url` the reloaded page runs on; the `destroyed` entries of the instances that died with the old page follow it, and it has no store, so a store, path or method filter leaves it out. ' +
         'In apps that use the router, kind `navigation` records the app moving to a `route` (URL after redirects); it has no store, and a store, path or method filter leaves it out. ' +
         'In apps that use the NgRx events plugin, kind `event` records an event dispatched to the app\'s global dispatcher, with its type in `event` (such as `[Cart] itemAdded`); ' +
         'it comes before the changes its `withReducer` and `withEventHandlers` handlers made synchronously, which have it in their chain. It has no store, and a store, path or method filter leaves it out. ' +
@@ -283,7 +285,7 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
     'get_change',
     {
       description:
-        'Returns one log entry in full. For a change: its diff (each changed path with its value before and after), its cause, the route it happened on and the stack trace captured when it happened (for a change made without a `patchState`, which is recorded later, the stack of the check whystate runs rather than of the code that changed it). For a `created` or `destroyed` entry: its store instance, time and providing component. For a `navigation`: its time and route. ' +
+        'Returns one log entry in full. For a change: its diff (each changed path with its value before and after), its cause, the route it happened on and the stack trace captured when it happened (for a change made without a `patchState`, which is recorded later, the stack of the check whystate runs rather than of the code that changed it). For a `created` or `destroyed` entry: its store instance, time and providing component. For a `navigation`: its time and route. For a `reload`: its time and url. ' +
         'For an `event`: its time, its type in `event` and its `payload`, tagged like state, left out for an event without one. ' +
         CAUSE_GUIDE +
         " An `exact` or `likely` cause has its `chain` and lists its `calls`, outermost first: each method call's `store` instance, `method` name and `args`, and each dispatched event's type in `event` and its `payload`, all tagged like state. " +

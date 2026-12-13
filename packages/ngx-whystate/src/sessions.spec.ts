@@ -24,11 +24,6 @@ interface Session {
 describe('sessions', () => {
   const seam = useSeamOne({ provide: false });
 
-  beforeEach(() => {
-    // Each test starts as a fresh browser tab.
-    sessionStorage.clear();
-  });
-
   /** Starts the app in this tab and returns its cart. */
   function openApp(url = seam.daemon.url) {
     TestBed.configureTestingModule({ providers: [provideWhyState({ url })] });
@@ -123,15 +118,21 @@ describe('sessions', () => {
     await expect.poll(() => seam.agent.call('get_state', { store: 'cart', path: 'total' })).toBe(2);
     expect(await sessions()).toMatchObject([{ connected: true }]);
     expect(await sessions()).toHaveLength(1);
-    // The reloaded app's store is a new instance with the same id, in the same log.
-    // As with a real reload, the old instance leaves no `destroyed` entry.
+    // The reload is recorded in the same log, and ends the instance that died
+    // with the old page. The reloaded app's store continues the numbering.
     const [, beforeReload] = await seam.agent.entries([
       { store: 'cart#1', kind: 'created' },
       { store: 'cart#1', kind: 'change' },
-      { store: 'cart#1', kind: 'created' },
-      { store: 'cart#1', kind: 'change' },
+      { kind: 'reload' },
+      { store: 'cart#1', kind: 'destroyed' },
+      { store: 'cart#2', kind: 'created' },
+      { store: 'cart#2', kind: 'change' },
     ]);
-    expect(await seam.agent.call('get_state', { store: 'cart', path: 'total', at: beforeReload!.id })).toBe(1);
+    expect(await seam.agent.call('get_state', { store: 'cart#1', path: 'total', at: beforeReload!.id })).toBe(1);
+    expect(await seam.agent.call('path_history', { store: 'cart#1', path: 'total' })).toMatchObject([
+      { kind: 'start', from: 'created', value: 0 },
+      { kind: 'change', id: beforeReload!.id, value: 1 },
+    ]);
   });
 
   it('keeps the daemon and its history when the MCP server restarts', async () => {

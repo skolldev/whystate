@@ -1,7 +1,7 @@
 {
   "format": "whystate-export",
-  "formatVersion": 1,
-  "whystateVersion": "0.0.0",
+  "formatVersion": 2,
+  "whystateVersion": "0.1.1",
   "exportedAt": "2026-12-13T09:00:26.000Z",
   "session": {
     "id": "fixture-shop",

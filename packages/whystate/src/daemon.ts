@@ -77,7 +77,7 @@ function acceptApp(sessions: Sessions, ws: WebSocket): void {
         return;
       }
       sessionId = message.sessionId;
-      sessions.connect(sessionId, message.url, Date.now());
+      sessions.connect(sessionId, message, Date.now());
       return;
     }
     sessions.record(sessionId, message, Date.now());
