@@ -13,8 +13,8 @@ Project name: **whystate**. The Angular library is `ngx-whystate`; the CLI is `w
 - **Entry**: one item in the event log, with an id: a change, a store instance being created or destroyed, a navigation, or an event. _Avoid_: change, for an entry that isn't a state update.
 - **Event log**: the ordered list of entries plus periodic full snapshots, held by the daemon. Its entries share one sequence of ids.
 - **Navigation**: an event log entry recording that the app's router moved to a new URL. Each change carries the **route** (URL) of the latest navigation before it.
-- **Daemon**: the local Node process (`npx <tool>`) that receives events from apps over WebSocket and serves the MCP server and the sidecar.
+- **Daemon**: the local Node process (`npx <tool>`) that receives events from apps over WebSocket and serves the MCP server. It will also serve the sidecar.
 - **Session**: one app instance's event log, kept apart from the others by the daemon. A **live session** is one connected app instance (one browser tab), or one that can still reconnect. An **imported session** was loaded from an export: it is read-only and no app ever connects to it.
 - **Export**: a file holding one session's event log, as it stood when exported. Importing it creates an imported session.
-- **Sidecar**: the separate UI for browsing and replaying the event log. Replay happens only in the sidecar, never in the app.
+- **Sidecar**: (planned, not built yet) the separate UI for browsing and replaying the event log. Replay happens only in the sidecar, never in the app.
 - **MCP server**: exposes the event log and current state to agents as tools.
