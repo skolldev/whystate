@@ -72,6 +72,10 @@ function acceptApp(sessions: Sessions, ws: WebSocket): void {
         ws.close(1008, `Protocol version ${message.protocolVersion} is not supported; this daemon speaks ${PROTOCOL_VERSION}`);
         return;
       }
+      if (sessions.isImported(message.sessionId)) {
+        ws.close(1008, `Session ${message.sessionId} is an imported session, which no app can connect to`);
+        return;
+      }
       sessionId = message.sessionId;
       sessions.connect(sessionId, message.url, Date.now());
       return;
@@ -128,6 +132,11 @@ function answer(sessions: Sessions, tool: string, args: Record<string, unknown>)
       });
     case 'get_change':
       return sessions.getEntry(session, requiredInteger(args, 'id'));
+    // The MCP process writes the export to a file, and reads the file to import: the daemon never touches disk (ADR 6).
+    case 'export_session':
+      return sessions.exportSession(session, Date.now());
+    case 'import_session':
+      return sessions.importSession(args['export']);
     default:
       throw new QueryError(`Unknown tool ${tool}`);
   }

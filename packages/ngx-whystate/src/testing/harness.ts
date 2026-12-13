@@ -130,13 +130,17 @@ export function ids(entries: unknown): number[] {
   return (entries as Entry[]).map((entry) => entry.id);
 }
 
-/** Connects a real MCP client to a real `whystate mcp` process. */
-export async function connectAgent(port: number): Promise<Agent> {
+/**
+ * Connects a real MCP client to a real `whystate mcp` process, running in
+ * `cwd` (default: the test's), against which relative export paths resolve.
+ */
+export async function connectAgent(port: number, options: { cwd?: string } = {}): Promise<Agent> {
   const client = new Client({ name: 'whystate-test-agent', version: '0.0.0' });
   const transport = new StdioClientTransport({
     command: cliCommand.command,
     args: [...cliCommand.args, 'mcp', '--port', String(port)],
     stderr: 'inherit',
+    cwd: options.cwd,
   });
   await client.connect(transport);
 

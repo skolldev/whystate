@@ -13,6 +13,7 @@ import {
   type EventDispatch,
   type MethodCall,
 } from '@whystate/protocol';
+import { WHYSTATE_VERSION } from './version.ts';
 
 /** A query an agent made that can't be answered, e.g. an unknown session. Shown to the agent as is. */
 export class QueryError extends Error {}
@@ -32,6 +33,8 @@ interface Session {
   log: LogEntry[];
   /** The id of the newest entry ever recorded; 0 before the first. */
   lastEntryId: number;
+  /** Set for an imported session, which is read-only: no app connects to it. */
+  imported: { exportedAt: number; order: number } | undefined;
 }
 
 interface StoreInstance {
@@ -112,9 +115,16 @@ export const DEFAULT_MAX_ENTRIES = 10_000;
 export class Sessions {
   readonly #sessions = new Map<string, Session>();
   readonly #maxEntries: number;
+  /** How many sessions have been imported, to order them. */
+  #imports = 0;
 
   constructor(maxEntries = DEFAULT_MAX_ENTRIES) {
     this.#maxEntries = maxEntries;
+  }
+
+  /** Whether `sessionId` names an imported session, which no app may connect to. */
+  isImported(sessionId: string): boolean {
+    return this.#sessions.get(sessionId)?.imported !== undefined;
   }
 
   /** An app socket said hello. Reconnecting with a known id continues that session. */
@@ -249,18 +259,22 @@ export class Sessions {
     for (const [id, store] of session.stores) if (gone(store)) session.stores.delete(id);
   }
 
+  /** Live sessions, newest activity first, then imported ones, newest import first. */
   listSessions() {
     const latest = this.#mostRecentlyActive();
-    return [...this.#sessions.values()]
-      .sort((a, b) => b.lastActiveAt - a.lastActiveAt)
-      .map((session) => ({
-        id: session.id,
-        url: session.url ?? null,
-        connected: session.sockets > 0,
-        mostRecentlyActive: session === latest,
-        firstSeenAt: new Date(session.firstSeenAt).toISOString(),
-        lastActiveAt: new Date(session.lastActiveAt).toISOString(),
-      }));
+    const all = [...this.#sessions.values()];
+    const live = all.filter((session) => session.imported === undefined).sort((a, b) => b.lastActiveAt - a.lastActiveAt);
+    const imported = all.filter((session) => session.imported !== undefined).sort((a, b) => b.imported!.order - a.imported!.order);
+    return [...live, ...imported].map((session) => ({
+      id: session.id,
+      url: session.url ?? null,
+      connected: session.sockets > 0,
+      mostRecentlyActive: session === latest,
+      imported: session.imported !== undefined,
+      ...(session.imported === undefined ? {} : { exportedAt: new Date(session.imported.exportedAt).toISOString() }),
+      firstSeenAt: new Date(session.firstSeenAt).toISOString(),
+      lastActiveAt: new Date(session.lastActiveAt).toISOString(),
+    }));
   }
 
   /** The store instances of a session, in creation order. */
@@ -370,7 +384,9 @@ export class Sessions {
     const oldest = firstRetainedId(session);
     if (id < oldest) {
       throw new QueryError(
-        `#${id} is no longer in the log, which keeps the last ${this.#maxEntries} entries. The oldest is #${oldest}.`,
+        session.imported === undefined ?
+          `#${id} is no longer in the log, which keeps the last ${this.#maxEntries} entries. The oldest is #${oldest}.`
+        : `#${id} had been dropped from the log before it was exported. The oldest entry in this imported session is #${oldest}.`,
       );
     }
   }
@@ -413,10 +429,10 @@ export class Sessions {
       if (!session) throw new QueryError(`No session ${sessionId}. list_sessions shows the known ones.`);
       return session;
     }
-    const latest = this.#mostRecentlyActive();
+    const latest = this.#mostRecentlyActive() ?? this.#mostRecentlyImported();
     if (!latest) {
       throw new QueryError(
-        'No app has connected yet. Is the app running in dev mode, with provideWhyState() in its config?',
+        'No app has connected yet. Is the app running in dev mode, with provideWhyState() in its config? To analyse an export instead, load it with import_session.',
       );
     }
     return latest;
@@ -433,17 +449,89 @@ export class Sessions {
       instances: [],
       log: [],
       lastEntryId: 0,
+      imported: undefined,
     };
     this.#sessions.set(id, session);
     return session;
   }
 
+  /** The live session with the newest activity. Imported sessions never are. */
   #mostRecentlyActive(): Session | undefined {
     let latest: Session | undefined;
     for (const session of this.#sessions.values()) {
-      if (!latest || session.lastActiveAt >= latest.lastActiveAt) latest = session;
+      if (session.imported === undefined && (!latest || session.lastActiveAt >= latest.lastActiveAt)) latest = session;
     }
     return latest;
+  }
+
+  #mostRecentlyImported(): Session | undefined {
+    let latest: Session | undefined;
+    for (const session of this.#sessions.values()) {
+      if (session.imported !== undefined && (!latest || session.imported.order > latest.imported!.order)) latest = session;
+    }
+    return latest;
+  }
+
+  /**
+   * A copy of a session's log as it stands now, as an export: the entries
+   * still in the log, with their snapshots, and each store instance's state
+   * before its oldest change in the log, which is enough to rebuild the state
+   * at every entry. The app keeps recording into the live session.
+   */
+  exportSession(sessionId: string | undefined, now: number): SessionExport {
+    const session = this.#session(sessionId);
+    const index = new Map(session.instances.map((store, position) => [store, position]));
+    return {
+      format: EXPORT_FORMAT,
+      formatVersion: EXPORT_FORMAT_VERSION,
+      whystateVersion: WHYSTATE_VERSION,
+      exportedAt: new Date(now).toISOString(),
+      session: {
+        id: session.id,
+        url: session.url,
+        firstSeenAt: session.firstSeenAt,
+        lastActiveAt: session.lastActiveAt,
+        lastEntryId: session.lastEntryId,
+      },
+      instances: session.instances.map((store) => ({
+        id: store.id,
+        name: store.name,
+        instance: store.instance,
+        component: store.component,
+        createdAt: store.createdAt,
+        destroyedAt: store.destroyedAt,
+        destroyedEntry: store.destroyedEntry,
+        createdEntry: store.createdEntry,
+        replacedAfter: store.replacedAfter,
+        base: store.base,
+      })),
+      stores: [...session.stores.values()].map((store) => index.get(store)!),
+      entries: session.log.map((entry) => ('store' in entry ? { ...entry, store: index.get(entry.store)! } : entry)),
+    };
+  }
+
+  /**
+   * Loads an export as a new imported session with a new id, keeping its entry
+   * ids. Refuses anything that isn't an export in this format version, before
+   * storing any of it, so that every later query on it can be answered.
+   */
+  importSession(document: unknown) {
+    const parsed = parseExport(document);
+    const id = crypto.randomUUID();
+    const session: Session = {
+      id,
+      url: parsed.session.url,
+      firstSeenAt: parsed.session.firstSeenAt,
+      lastActiveAt: parsed.session.lastActiveAt,
+      sockets: 0,
+      stores: new Map(parsed.stores.map((store) => [store.id, store])),
+      instances: parsed.instances,
+      log: parsed.log,
+      lastEntryId: parsed.session.lastEntryId,
+      imported: { exportedAt: parsed.exportedAt, order: (this.#imports += 1) },
+    };
+    this.#sessions.set(id, session);
+    return { session: id, entries: session.log.length, exportedAt: new Date(parsed.exportedAt).toISOString() };
   }
 }
 
@@ -460,6 +548,177 @@ export interface EntryFilter {
 }
 
 const DEFAULT_LIST_LIMIT = 50;
+
+/** What marks a JSON document as a whystate export. */
+const EXPORT_FORMAT = 'whystate-export';
+
+/**
+ * The version of the export format. Bump it on any change to {@link SessionExport}:
+ * an export in any other version is refused, with no migration during 0.x (ADR 29).
+ */
+export const EXPORT_FORMAT_VERSION = 1;
+
+/**
+ * An export: one session's event log as `JSON.stringify` writes it to a file.
+ * Store instances are referred to by their index in `instances`. The format is
+ * internal and may change in any 0.x release.
+ */
+export interface SessionExport {
+  format: typeof EXPORT_FORMAT;
+  formatVersion: number;
+  whystateVersion: string;
+  /** ISO time. */
+  exportedAt: string;
+  session: { id: string; url: string | undefined; firstSeenAt: number; lastActiveAt: number; lastEntryId: number };
+  instances: ExportedInstance[];
+  /** The current instance of each store id, in `list_stores` order. */
+  stores: number[];
+  entries: ExportedEntry[];
+}
+
+type ExportedInstance = Omit<StoreInstance, 'state'>;
+
+type ExportedEntry =
+  | (Omit<Change, 'store'> & { store: number })
+  | (Omit<Lifecycle, 'store'> & { store: number })
+  | Navigation
+  | EventEntry;
+
+/** The parts of an export an imported session is built from, checked. */
+interface ParsedExport {
+  exportedAt: number;
+  session: SessionExport['session'];
+  instances: StoreInstance[];
+  stores: StoreInstance[];
+  log: LogEntry[];
+}
+
+/**
+ * Checks that `document` is an export in this format version that every query
+ * can answer from, and rebuilds the instances and log from it: each instance's
+ * current state is replayed from its base, which also checks every patch applies.
+ */
+function parseExport(document: unknown): ParsedExport {
+  if (!isRecord(document) || document['format'] !== EXPORT_FORMAT) {
+    throw new QueryError('This file is not a whystate export.');
+  }
+  if (document['formatVersion'] !== EXPORT_FORMAT_VERSION) {
+    throw new QueryError(
+      `This export is in export format version ${String(document['formatVersion'])}, written by whystate ${String(document['whystateVersion'])}; ` +
+        `this whystate (${WHYSTATE_VERSION}) reads only export format version ${EXPORT_FORMAT_VERSION}. Import it with a whystate version that writes version ${String(document['formatVersion'])}.`,
+    );
+  }
+  const invalid = (reason: string) => new QueryError(`This file is not a valid whystate export: ${reason}.`);
+
+  const exportedAt = typeof document['exportedAt'] === 'string' ? Date.parse(document['exportedAt']) : NaN;
+  if (Number.isNaN(exportedAt)) throw invalid('exportedAt must be an ISO time');
+
+  const session = document['session'];
+  if (
+    !isRecord(session) ||
+    typeof session['id'] !== 'string' ||
+    !isOptional(session['url'], isString) ||
+    !isTime(session['firstSeenAt']) ||
+    !isTime(session['lastActiveAt']) ||
+    !isEntryId(session['lastEntryId'], 0)
+  ) {
+    throw invalid('its session must have an id, times and the newest entry id');
+  }
+  const lastEntryId = session['lastEntryId'] as number;
+
+  if (!Array.isArray(document['instances'])) throw invalid('instances must be a list');
+  const instances = document['instances'].map((value: unknown, index): StoreInstance => {
+    if (
+      !isRecord(value) ||
+      typeof value['id'] !== 'string' ||
+      typeof value['name'] !== 'string' ||
+      !Number.isInteger(value['instance']) ||
+      !isOptional(value['component'], isString) ||
+      !isTime(value['createdAt']) ||
+      !isOptional(value['destroyedAt'], isTime) ||
+      !isOptional(value['destroyedEntry'], isEntryId) ||
+      !isEntryId(value['createdEntry']) ||
+      !isOptional(value['replacedAfter'], (id) => isEntryId(id, 0)) ||
+      value['base'] === undefined
+    ) {
+      throw invalid(`instance ${index} is malformed`);
+    }
+    const store = value as unknown as ExportedInstance;
+    return { ...store, state: store.base };
+  });
+  const instanceAt = (index: unknown, where: string): StoreInstance => {
+    if (!Number.isInteger(index) || instances[index as number] === undefined) throw invalid(`${where} names no instance`);
+    return instances[index as number]!;
+  };
+
+  if (!Array.isArray(document['stores'])) throw invalid('stores must be a list');
+  const stores = document['stores'].map((index: unknown) => instanceAt(index, 'stores'));
+  if (new Set(stores.map((store) => store.id)).size !== stores.length) throw invalid('stores names a store id twice');
+
+  if (!Array.isArray(document['entries'])) throw invalid('entries must be a list');
+  const entries: unknown[] = document['entries'];
+  const firstId = lastEntryId - entries.length + 1;
+  if (firstId < 1) throw invalid('it holds more entries than its newest entry id');
+  const log = entries.map((value, index): LogEntry => {
+    const id = firstId + index;
+    if (!isRecord(value) || value['id'] !== id || !isTime(value['time'])) {
+      throw invalid(`entry ${index} must have id #${id} and a time`);
+    }
+    const entry = value as unknown as ExportedEntry;
+    switch (entry.kind) {
+      case 'change': {
+        const store = instanceAt(entry.store, `entry #${id}`);
+        if (
+          !isPatch(entry.patch) ||
+          !isCause(entry.cause) ||
+          typeof entry.stack !== 'string' ||
+          !isOptional(entry.route, isString)
+        ) {
+          throw invalid(`change #${id} is malformed`);
+        }
+        try {
+          store.state = entry.state ?? applyPatch(store.state, entry.patch);
+        } catch (error) {
+          throw invalid(`the patch of change #${id} does not apply: ${error instanceof Error ? error.message : String(error)}`);
+        }
+        return { ...entry, store };
+      }
+      case 'created':
+      case 'destroyed':
+        return { ...entry, store: instanceAt(entry.store, `entry #${id}`) };
+      case 'navigation':
+        if (typeof entry.route !== 'string') throw invalid(`navigation #${id} must have a route`);
+        return entry;
+      case 'event':
+        if (typeof entry.event !== 'string') throw invalid(`event #${id} must have its type`);
+        return entry;
+      default:
+        throw invalid(`entry #${id} is of no known kind`);
+    }
+  });
+
+  return { exportedAt, session: session as unknown as SessionExport['session'], instances, stores, log };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isString(value: unknown): value is string {
+  return typeof value === 'string';
+}
+
+function isTime(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function isEntryId(value: unknown, min = 1): value is number {
+  return Number.isInteger(value) && (value as number) >= min;
+}
+
+function isOptional(value: unknown, check: (value: unknown) => boolean): boolean {
+  return value === undefined || check(value);
+}
 
 /** What `list_changes` and `get_change` both say about a log entry. */
 function summarize(entry: LogEntry) {
