@@ -949,7 +949,7 @@ function parseExport(document: unknown): ParsedExport {
         const { patch, cause, stack, route, state } = value;
         if (
           !isPatch(patch) ||
-          // A patch into `__proto__` would reach Object.prototype when applied.
+          // Refused since before applyPatch kept to own keys, when a patch into `__proto__` reached Object.prototype.
           patch.some((operation) => parsePointer(operation.path).includes('__proto__')) ||
           !isCause(cause) ||
           typeof stack !== 'string' ||
