@@ -297,10 +297,7 @@ export class Sessions {
   getState(sessionId: string | undefined, store: string, path: string | undefined, at: number | undefined): JsonValue {
     const session = this.#session(sessionId);
     if (at === undefined) {
-      const target = this.#store(session, store, [...session.stores.values()], {
-        isAlive: (instance) => instance.destroyedAt === undefined,
-        errorSuffix: '',
-      });
+      const target = this.#currentStore(session, store);
       return valueAt(target.state, path, target.id);
     }
     this.#checkRetained(session, at);
@@ -324,8 +321,6 @@ export class Sessions {
   listEntries(sessionId: string | undefined, filter: EntryFilter) {
     const session = this.#session(sessionId);
     const path = filter.path === undefined ? undefined : parseStatePath(filter.path);
-    const since = filter.since;
-    const sinceTime = typeof since === 'string' ? parseTime(since) : undefined;
     const matches = session.log.filter(
       (entry) =>
         (filter.store === undefined ||
@@ -333,13 +328,9 @@ export class Sessions {
         // Only changes have paths and causes; a path or method filter leaves out every other kind.
         (filter.method === undefined ||
           (entry.kind === 'change' && callsOf(entry.cause).some((call) => 'method' in call && call.method === filter.method))) &&
-        (path === undefined ||
-          (entry.kind === 'change' && entry.patch.some((operation) => overlaps(parsePointer(operation.path), path)))) &&
-        (since === undefined || (typeof since === 'number' ? entry.id > since : entry.time >= sinceTime!)),
+        (path === undefined || (entry.kind === 'change' && touches(entry, path))),
     );
-    const limit = filter.limit ?? DEFAULT_LIST_LIMIT;
-    const page = since === undefined ? matches.slice(-limit) : matches.slice(0, limit);
-    return page.map((entry) =>
+    return page(matches, filter).map((entry) =>
       entry.kind === 'change' ?
         { ...summarize(entry), paths: entry.patch.map((operation) => formatPath(parsePointer(operation.path))) }
       : summarize(entry),
@@ -354,19 +345,15 @@ export class Sessions {
    * The store resolves as in `getState` without `at`; `since` and `limit`
    * page through the items as `listEntries` pages through entries.
    */
-  pathHistory(sessionId: string | undefined, store: string, path: string, page: Pick<EntryFilter, 'since' | 'limit'>) {
+  pathHistory(sessionId: string | undefined, store: string, path: string, paging: Paging) {
     const session = this.#session(sessionId);
-    const target = this.#store(session, store, [...session.stores.values()], {
-      isAlive: (instance) => instance.destroyedAt === undefined,
-      errorSuffix: '',
-    });
+    const target = this.#currentStore(session, store);
     const segments = parseStatePath(path);
-    const sinceTime = typeof page.since === 'string' ? parseTime(page.since) : undefined;
     const oldest = firstRetainedId(session);
     const startId = Math.max(target.createdEntry, oldest);
     const startEntry = session.log[startId - oldest]!;
     // A path below a missing key or a `null` has no value: the item says so rather than pass off `null` as one.
-    const at = (value: JsonValue | undefined) => (value === undefined ? { absent: true as const } : { value });
+    const valueOrAbsent = (value: JsonValue | undefined) => (value === undefined ? { absent: true as const } : { value });
 
     let state = stateAt(session, target, startId);
     const items: HistoryItem[] = [
@@ -375,25 +362,20 @@ export class Sessions {
         kind: 'start',
         from: startId === target.createdEntry ? 'created' : 'oldest',
         time: startEntry.time,
-        ...at(lookup(state, segments)),
+        ...valueOrAbsent(lookup(state, segments)),
       },
     ];
     for (const entry of session.log.slice(startId - oldest + 1)) {
       if (entry.kind !== 'change' || entry.store !== target) continue;
       state = entry.state ?? applyPatch(state, entry.patch);
-      if (!entry.patch.some((operation) => overlaps(parsePointer(operation.path), segments))) continue;
-      items.push({ id: entry.id, kind: 'change', time: entry.time, ...at(lookup(state, segments)), cause: causeSummary(entry.cause) });
+      if (!touches(entry, segments)) continue;
+      items.push({ id: entry.id, kind: 'change', time: entry.time, ...valueOrAbsent(lookup(state, segments)), cause: causeSummary(entry.cause) });
     }
     if (items.every((item) => !('value' in item))) {
       throw new QueryError(`${target.id} has no value at ${path}, and no change in the log gave it one.`);
     }
 
-    const since = page.since;
-    const matches = items.filter(
-      (item) => since === undefined || (typeof since === 'number' ? item.id > since : item.time >= sinceTime!),
-    );
-    const limit = page.limit ?? DEFAULT_LIST_LIMIT;
-    return (since === undefined ? matches.slice(-limit) : matches.slice(0, limit)).map((item) => ({
+    return page(items, paging).map((item) => ({
       ...item,
       time: new Date(item.time).toISOString(),
     }));
@@ -442,6 +424,14 @@ export class Sessions {
         : `#${id} had been dropped from the log before it was exported. The oldest entry in this imported session is #${oldest}.`,
       );
     }
+  }
+
+  /** A current store instance by id or by name, as `get_state` without `at` resolves it. */
+  #currentStore(session: Session, ref: string): StoreInstance {
+    return this.#store(session, ref, [...session.stores.values()], {
+      isAlive: (instance) => instance.destroyedAt === undefined,
+      errorSuffix: '',
+    });
   }
 
   /**
@@ -588,16 +578,32 @@ export class Sessions {
   }
 }
 
-export interface EntryFilter {
+export interface EntryFilter extends Paging {
   /** A store instance id (`cart#2`) or a store name (`cart`, all its instances). */
   store?: string;
   /** Changes with a call of this method anywhere in their cause's chain. */
   method?: string;
   /** Changes that touched this path, a parent of it or a child of it. */
   path?: string;
-  /** Entries after this entry id, or at or after this ISO time. */
+}
+
+/** A page of a list ordered by entry id: as `list_changes` pages its entries. */
+export interface Paging {
+  /** Only items after this entry id, or at or after this ISO time. */
   since?: number | string;
   limit?: number;
+}
+
+/** With `since`, the first `limit` items after it; without, the newest `limit`. */
+function page<Item extends { id: number; time: number }>(items: Item[], { since, limit = DEFAULT_LIST_LIMIT }: Paging): Item[] {
+  const sinceTime = typeof since === 'string' ? parseTime(since) : undefined;
+  const matches = since === undefined ? items : items.filter((item) => (typeof since === 'number' ? item.id > since : item.time >= sinceTime!));
+  return since === undefined ? matches.slice(-limit) : matches.slice(0, limit);
+}
+
+/** Whether a change set, replaced or removed the value at `path`, a parent of it or something inside it. */
+function touches(change: Change, path: string[]): boolean {
+  return change.patch.some((operation) => overlaps(parsePointer(operation.path), path));
 }
 
 const DEFAULT_LIST_LIMIT = 50;
@@ -767,6 +773,8 @@ function parseExport(document: unknown): ParsedExport {
   const entries: unknown[] = document['entries'];
   const firstId = lastEntryId - entries.length + 1;
   if (firstId < 1) throw invalid('it holds more entries than its newest entry id');
+  // A live log that has an instance always holds at least the newest entry; queries rely on that.
+  if (entries.length === 0 && instances.length > 0) throw invalid('it lists store instances but holds no entries');
   const log = entries.map((value, index): LogEntry => {
     const id = firstId + index;
     if (!isRecord(value) || value['id'] !== id || !isTime(value['time'])) {
@@ -953,7 +961,8 @@ function lookup(state: JsonValue, segments: string[]): JsonValue | undefined {
   let value: JsonValue | undefined = state;
   for (const segment of segments) {
     value =
-      Array.isArray(value) ? value[Number(segment)]
+      // Only a plain index reads an array, as patches name it (`1`, not `01` or `-0`), so a path reads the same value the changes to it set.
+      Array.isArray(value) ? (/^(0|[1-9]\d*)$/.test(segment) ? value[Number(segment)] : undefined)
       : value !== null && typeof value === 'object' && Object.hasOwn(value, segment) ? value[segment]
       : undefined;
     if (value === undefined) return undefined;

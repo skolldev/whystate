@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import { CAUSE_GUIDE, TAGGED_VALUES_GUIDE } from '@whystate/protocol';
+import { CAUSE_GUIDE, STATE_PATH_GUIDE, TAGGED_VALUES_GUIDE } from '@whystate/protocol';
 import { DaemonClient, errorMessage } from './daemon-api.ts';
 import { importFile } from './import-file.ts';
 import type { SessionExport } from './sessions.ts';
@@ -90,7 +90,7 @@ export async function serveMcp(port: number): Promise<void> {
         TAGGED_VALUES_GUIDE,
       inputSchema: {
         store: storeRef(' (at `at`, if given)'),
-        path: z.string().optional().describe('A path into the state. Omit it for the whole state.'),
+        path: z.string().optional().describe(`${STATE_PATH_GUIDE} Omit it for the whole state.`),
         at: z
           .number()
           .int()
@@ -150,17 +150,18 @@ export async function serveMcp(port: number): Promise<void> {
         'The first item, `kind: "start"`, is the value when the instance was created (`from: "created"`, with the id of its `created` entry), ' +
         'or, if its creation has been dropped from the log because the log keeps only the newest entries, the value right after the oldest entry still in the log (`from: "oldest"`, with that entry\'s id, whatever its kind). ' +
         'After it comes one item, `kind: "change"`, per change of that instance that touched the path: one that set it, replaced a parent of it (such as the whole `items` array) or changed something inside it, the same changes list_changes gives for `path`. ' +
-        'Each item has the entry `id`, its `time` and the `value` at the path right after that entry, tagged like state; where the path does not exist then (a missing key, or below a `null`), the item has `absent: true` and no `value`. ' +
+        'Each item has the entry `id`, its `time` (ISO) and the `value` at the path right after that entry, tagged like state; where the path does not exist then (a missing key, or below a `null`), the item has `absent: true` and no `value`. ' +
         'A change item also has its `cause`: its `confidence`, and the `chain` of an `exact` or `likely` cause, method names and event types joined by ` > `, or each candidate\'s chain in `candidates` for an `ambiguous` one. ' +
         CAUSE_GUIDE +
-        ' A destroyed instance\'s history ends with its last change; list_stores says when it was destroyed. ' +
+        ' A change that touched the path is listed even if it left the value as it was, such as one that replaced a parent with an equal value. ' +
+        'The store is one of the instances list_stores lists. A destroyed instance\'s history ends with its last change; list_stores says when it was destroyed. ' +
         'It is an error if the path has no value at any item, such as a misspelt path. ' +
-        'Without `since` it returns the newest `limit` items; with `since`, the first `limit` items after it, so the start item is left out when it is older than `since` or than the newest `limit` changes. ' +
+        'Without `since` it returns the newest `limit` items; with `since`, the first `limit` items after it, so the start item is left out when it is older than `since` or than the newest `limit` changes, and a `since` after the last item gives an empty list. ' +
         'Pass an item\'s id to get_change for the change in full, or as `at` to get_state for the whole state then. ' +
         TAGGED_VALUES_GUIDE,
       inputSchema: {
         store: storeRef(''),
-        path: z.string().describe('A path into the state, such as `items[0].price` or `items.0.price`.'),
+        path: z.string().describe(`${STATE_PATH_GUIDE} An empty path follows the whole state.`),
         since: since('items'),
         limit: limit('items'),
         session,

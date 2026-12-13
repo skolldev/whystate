@@ -112,6 +112,8 @@ describe('path_history', () => {
         await seam.agent.callError('get_state', { store: 'basket', path: 'total' }),
       );
       expect(await seam.agent.callError('path_history', { store: 'cart', path: 'totl' })).toContain('cart#1 has no value at totl');
+      // An index reads an array only as the changes name it, so the value read and the changes listed agree.
+      expect(await seam.agent.callError('path_history', { store: 'cart', path: 'items[01].name' })).toContain('no value at items[01].name');
     });
   });
 

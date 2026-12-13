@@ -4,6 +4,10 @@
  * `items.0.name`.
  */
 
+/** What an agent is told about writing a path, for the MCP tools that take one. */
+export const STATE_PATH_GUIDE =
+  'A path into the state, such as `items[0].price` or `items.0.price`: keys joined by dots, and array indexes, plain whole numbers such as `0` or `12`, in brackets or after a dot.';
+
 /** Splits `items[0].name` or `items.0.name` into `['items', '0', 'name']`. */
 export function parseStatePath(path: string): string[] {
   return path
