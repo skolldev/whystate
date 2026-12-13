@@ -1,7 +1,8 @@
-// Which required files an npm tarball lacks. Used by both packed-install checks
-// (packages/*/scripts/check-packed-install.ts) and proven able to fail by
-// tarball-files-fails.ts. Reads the gzip and tar format in Node, so it needs no
-// `tar` on PATH, on Windows or Linux.
+// What both packed-install checks (packages/*/scripts/check-packed-install.ts)
+// ask of an npm tarball: which required files it lacks, what its package.json
+// says, and whether that package.json can be published with provenance next to
+// the other package. Proven able to fail by tarball-files-fails.ts. Reads the
+// gzip and tar format in Node, so it needs no `tar` on PATH, on Windows or Linux.
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 
@@ -11,17 +12,88 @@ import { gunzipSync } from 'node:zlib';
  * `LICENSE` means the tarball's `package/LICENSE`, where npm keeps it.
  */
 export function missingFiles(tarball: string, required: readonly string[]): string[] {
-  const packed = new Set(tarballEntries(tarball));
+  const packed = tarballEntries(tarball);
   return required.filter((path) => !packed.has(`package/${path}`));
 }
 
 /**
- * The paths of the regular files in a gzipped tar archive. Throws on an archive
- * it can't read to its end, rather than returning part of the list.
+ * The text of the file at `path`, relative to the package root, in the gzipped
+ * npm tarball at `tarball`, or undefined if it holds no such file.
  */
-function tarballEntries(tarball: string): string[] {
+export function readPackedFile(tarball: string, path: string): string | undefined {
+  return tarballEntries(tarball).get(`package/${path}`)?.toString('utf8');
+}
+
+/** The repository npm's provenance needs: the GitHub repo that builds and publishes the packages. */
+export const repositoryUrl = 'git+https://github.com/skolldev/whystate.git';
+
+/** A published package's package.json, as packed, and the repo folder it is built from. */
+export interface PackedPackage {
+  /** The package's folder in the repo, such as `packages/whystate`. */
+  folder: string;
+  /** The parsed package.json. Unknown, since a broken one is what this checks for. */
+  manifest: unknown;
+}
+
+/**
+ * What stops the published packages from being released together, one line per
+ * problem, each naming the package and the field; empty if nothing does. npm
+ * rejects a publish with provenance unless `repository.url` is the repo that
+ * built the package, and `repository.directory` its folder there. And both
+ * packages are released at one version, which the release's tag check compares
+ * only after the tag is pushed.
+ */
+export function releaseManifestProblems(packages: readonly PackedPackage[]): string[] {
+  const problems: string[] = [];
+  const versions = new Map<string, unknown>();
+  for (const { folder, manifest } of packages) {
+    const fields = isRecord(manifest) ? manifest : {};
+    const label = typeof fields.name === 'string' && fields.name !== '' ? fields.name : folder;
+    const repository = isRecord(fields.repository) ? fields.repository : {};
+    if (repository.url !== repositoryUrl) {
+      problems.push(`${label}: repository.url is ${JSON.stringify(repository.url)}, not "${repositoryUrl}"`);
+    }
+    if (repository.directory !== folder) {
+      problems.push(`${label}: repository.directory is ${JSON.stringify(repository.directory)}, not "${folder}"`);
+    }
+    if (typeof fields.version !== 'string') problems.push(`${label}: version is ${JSON.stringify(fields.version)}, not a string`);
+    versions.set(label, fields.version);
+  }
+  if (new Set(versions.values()).size > 1) {
+    const listed = [...versions].map(([label, version]) => `${label} ${JSON.stringify(version)}`).join(', ');
+    problems.push(`version differs between the packages, which are released together: ${listed}`);
+  }
+  return problems;
+}
+
+/**
+ * releaseManifestProblems() for the package.json packed in `tarball`, built
+ * from `folder`, next to the other published package. Reports a tarball with
+ * no package.json, or one that isn't JSON, as a problem too.
+ */
+export function packedManifestProblems(tarball: string, folder: string, other: PackedPackage): string[] {
+  const text = readPackedFile(tarball, 'package.json');
+  if (text === undefined) return [`${folder}: the tarball has no package.json`];
+  let manifest: unknown;
+  try {
+    manifest = JSON.parse(text);
+  } catch (error) {
+    return [`${folder}: the packed package.json isn't JSON: ${error instanceof Error ? error.message : String(error)}`];
+  }
+  return releaseManifestProblems([{ folder, manifest }, other]);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * The regular files in a gzipped tar archive, by path, with their contents.
+ * Throws on an archive it can't read to its end, rather than returning part of it.
+ */
+function tarballEntries(tarball: string): Map<string, Buffer> {
   const archive = gunzipSync(readFileSync(tarball));
-  const entries: string[] = [];
+  const entries = new Map<string, Buffer>();
   let longName: string | undefined;
   for (let offset = 0; ; ) {
     if (offset + 512 > archive.length) throw new Error(`${tarball} ends without a tar end-of-archive block`);
@@ -50,7 +122,7 @@ function tarballEntries(tarball: string): string[] {
     const name = longName ?? (prefix ? `${prefix}/${text(header, 0, 100)}` : text(header, 0, 100));
     longName = undefined;
     // '0' and NUL are regular files; directories, links and global pax headers aren't.
-    if (type === '0' || type === '\0') entries.push(name);
+    if (type === '0' || type === '\0') entries.set(name, body);
   }
   return entries;
 }

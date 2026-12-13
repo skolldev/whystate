@@ -1,5 +1,6 @@
 # Publishes ngx-whystate and whystate to npm. Only a pushed v* tag runs it, and
 # nothing else publishes: agents never push tags (docs/releasing.md, #81).
+# The checks are ci.yml's, called as a job, so PRs and releases run one copy.
 name: release
 
 on:
@@ -13,20 +14,18 @@ concurrency:
 
 permissions:
   contents: read
-  # npm provenance: the OIDC token that signs where each package was built.
-  id-token: write
 
 jobs:
-  release:
+  # Fails before anything is installed or published unless the tag is
+  # v<version> for both packages, and the tagged commit is on main.
+  tag:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v5
         with:
           # The whole history, to check that the tagged commit is on main.
           fetch-depth: 0
-      # Fails before anything is installed or published unless the tag is
-      # v<version> for both packages, and the tagged commit is on main.
       - name: Check the tag
         run: |
           tag="$GITHUB_REF_NAME"
@@ -43,6 +42,25 @@ jobs:
             status=1
           fi
           exit $status
+
+  # The same checks as a PR's CI, on the tagged commit. No secrets: the checks
+  # need none, and the npm token stays with the publish job.
+  ci:
+    needs: tag
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  publish:
+    needs: [tag, ci]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      # npm provenance: the OIDC token that signs where each package was built.
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v5
         with:
@@ -51,12 +69,8 @@ jobs:
           # Writes an .npmrc that reads the token from NODE_AUTH_TOKEN.
           registry-url: https://registry.npmjs.org
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @whystate/demo exec playwright install --with-deps chromium
-      # The same checks as a PR's CI: lint, typecheck, test, build, then the packed install.
-      - run: pnpm check
-      - run: pnpm check:packed
-      # Builds both packages last, so the publish steps read a fresh build
-      # whatever the checks left in dist/.
+      # The checks ran in the ci job, on another runner; this job builds what it
+      # publishes from the same commit.
       - run: pnpm build
       - name: Pack whystate
         run: pnpm --filter whystate pack --pack-destination "$RUNNER_TEMP"

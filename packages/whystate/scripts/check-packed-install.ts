@@ -3,13 +3,14 @@
 // workspace, starts the daemon from there, connects `whystate mcp` to it and
 // checks the tools it lists. The expected tool list comes from the CLI's
 // sources, so a new tool needs no change here. The tarball must also hold
-// LICENSE and README.md at its root.
+// LICENSE and README.md at its root, and its package.json the repository npm's
+// provenance needs and the same version as ngx-whystate.
 // Builds the package first. Run by CI after `pnpm check` (docs/agents/testing.md).
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { missingFiles } from '../../../tools/lint/tarball-files.ts';
+import { missingFiles, packedManifestProblems, readPackedFile } from '../../../tools/lint/tarball-files.ts';
 
 const name = 'check-packed-install';
 const packageDir = resolve(import.meta.dirname, '..');
@@ -156,10 +157,13 @@ async function check(): Promise<void> {
   const missing = missingFiles(tarball, ['LICENSE', 'README.md']);
   if (missing.length > 0) fail(`the whystate tarball has no ${missing.join(' or ')} at its root`);
 
-  const packed = JSON.parse(run('reading the packed package.json', 'tar', ['-xzOf', tarball, 'package/package.json'], scratch)) as Record<
-    string,
-    Record<string, string> | undefined
-  >;
+  // ngx-whystate is packed by its own half; packing keeps the version, so its source's is the one it publishes.
+  const releaseProblems = packedManifestProblems(tarball, 'packages/whystate', {
+    folder: 'packages/ngx-whystate',
+    manifest: JSON.parse(readFileSync(join(packageDir, '../ngx-whystate/package.json'), 'utf8')),
+  });
+  if (releaseProblems.length > 0) fail('the packed package.json would fail the release', releaseProblems.join('\n'));
+  const packed = JSON.parse(readPackedFile(tarball, 'package.json')!) as Record<string, Record<string, string> | undefined>;
   for (const field of ['dependencies', 'peerDependencies', 'optionalDependencies']) {
     const leaked = Object.keys(packed[field] ?? {}).filter((dependency) => dependency.startsWith('@whystate/'));
     if (leaked.length > 0) fail(`the packed package.json lists ${leaked.join(', ')} in ${field}; workspace packages must be bundled into dist/`);

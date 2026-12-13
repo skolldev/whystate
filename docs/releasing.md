@@ -13,7 +13,9 @@ To cut a release:
    git push origin v0.2.0
    ```
 
-The push starts the `release` workflow (`.github/workflows/release.yml`). It fails before publishing unless the tag is `v` plus both packages' version and the tagged commit is on `main`. Then it runs `pnpm check` and `pnpm check:packed`, builds, and publishes both packages with npm provenance.
+The push starts the `release` workflow (`.github/workflows/release.yml`). Its first job fails, before anything is installed, unless the tag is `v` plus both packages' version and the tagged commit is on `main`. Then it runs the `ci` workflow (`.github/workflows/ci.yml`) as a job, the same checks as a PR, including `pnpm check` and `pnpm check:packed`. Last, a publish job that needs both builds the packages and publishes them with npm provenance. It alone gets the npm token and the OIDC token provenance signs with.
+
+The step 1 PR already fails CI if the two versions differ, or if either package's `repository` isn't what npm's provenance needs (`git+https://github.com/skolldev/whystate.git`, with `directory` set to the package's folder): `pnpm check:packed` reads both from the packed `package.json`.
 
 If the tag was wrong, delete it (`git push origin :refs/tags/v0.2.0`), fix the versions in a PR and tag again. If the run failed after publishing one package, re-run it: a package whose version npm already has is skipped. A version npm already has can't be published again, so a broken release is fixed by bumping to the next one.
 
