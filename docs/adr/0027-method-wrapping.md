@@ -11,7 +11,7 @@ Status: accepted (2026-12-12)
 - **Version policy:**
   - Users get the peer range `^22.0.0`.
   - The dev dependency is pinned to an exact version.
-  - Dependabot bumps the pin when NgRx releases, so the causes test runs against each new version before it reaches users. To be set up in #41.
+  - Dependabot bumps the pin when NgRx releases, so the causes test runs against each new version before it reaches users. Set up in #41: `.github/dependabot.yml` checks weekly for `@ngrx/signals` releases in `packages/ngx-whystate` and opens a PR bumping the exact dev pin. It skips majors, and leaves the caret peer range alone because every minor already satisfies it.
   - Majors follow ADR 13.
 
 ## Why
