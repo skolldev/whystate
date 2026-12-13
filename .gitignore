@@ -6,3 +6,6 @@ coverage/
 .DS_Store
 test-results/
 playwright-report/
+# Copied from the repo root by the package's build, which npm then packs.
+/packages/whystate/LICENSE
+/packages/whystate/README.md

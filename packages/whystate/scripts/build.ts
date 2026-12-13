@@ -2,8 +2,11 @@
 // as @whystate/protocol are bundled in from their sources, because they are
 // never published (#81); every package in `dependencies` stays external, an
 // ordinary npm dependency of the published package.
-import { readFileSync, rmSync } from 'node:fs';
-import { resolve } from 'node:path';
+// It also copies the repo root's LICENSE and README.md into the package folder,
+// where npm always packs them; the copies are gitignored, the root files the
+// only source.
+import { copyFileSync, readFileSync, rmSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { build } from 'esbuild';
 
 process.chdir(resolve(import.meta.dirname, '..'));
@@ -25,3 +28,5 @@ await build({
   external: Object.keys(dependencies).flatMap((name) => [name, `${name}/*`]),
   logLevel: 'warning',
 });
+
+for (const file of ['LICENSE', 'README.md']) copyFileSync(join('..', '..', file), file);

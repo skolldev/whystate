@@ -4,8 +4,10 @@
 // published (#81). esbuild then bundles the protocol into it from its sources,
 // keeping every peer and npm dependency external. The protocol is a
 // devDependency, so the packed package.json doesn't list it.
+// Last, it copies the repo root's LICENSE and README.md into dist/, the package
+// root, so the root files stay their only source.
 import { spawnSync } from 'node:child_process';
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { build } from 'esbuild';
 
@@ -50,6 +52,8 @@ if (leaks.length > 0) {
   console.error(`build: ${leaks.join(', ')} still refer to a @whystate/* package, which is never published. Declare what the public API needs from it in ngx-whystate.`);
   process.exit(1);
 }
+
+for (const file of ['LICENSE', 'README.md']) copyFileSync(join('..', '..', file), join('dist', file));
 
 function files(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
