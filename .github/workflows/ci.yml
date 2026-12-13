@@ -1,16 +1,16 @@
 # The orchestrator merges a PR only when this check passes (ADR 26).
+# No run on a push to main: branch protection merges a PR only when it is up to
+# date with main and this check passed, so the squash commit holds exactly the
+# files the PR's run tested.
 # The one copy of the checks: release.yml calls this workflow before it
 # publishes, so a step added here also runs before every release.
 name: ci
 
 on:
   pull_request:
-  push:
-    branches: [main]
   workflow_call:
 
-# Called by release.yml, github.ref is the release's tag, which no PR or push to
-# main uses, so a release's checks never cancel or wait on another CI run.
+# Called by release.yml, github.ref is the release's tag, which no PR uses, so a release's checks never cancel or wait on another CI run.
 # release.yml's own group (release) is a different one, so the call can't wait
 # on itself either.
 concurrency:
