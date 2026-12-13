@@ -55,15 +55,28 @@ jobs:
       # The same checks as a PR's CI: lint, typecheck, test, build, then the packed install.
       - run: pnpm check
       - run: pnpm check:packed
-      # Builds again, so what is published is built from this commit in this job.
+      # Builds both packages last, so the publish steps read a fresh build
+      # whatever the checks left in dist/.
       - run: pnpm build
       - name: Pack whystate
         run: pnpm --filter whystate pack --pack-destination "$RUNNER_TEMP"
+      # Each publish skips a version npm already has, so re-running a release
+      # that published one package and failed on the other finishes the job.
       - name: Publish whystate
-        run: npm publish "$RUNNER_TEMP"/whystate-*.tgz --provenance --access public
+        run: |
+          if npm view "whystate@${GITHUB_REF_NAME#v}" version >/dev/null 2>&1; then
+            echo "whystate@${GITHUB_REF_NAME#v} is already on npm; skipping."
+          else
+            npm publish "$RUNNER_TEMP"/whystate-*.tgz --provenance --access public
+          fi
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
       - name: Publish ngx-whystate
-        run: npm publish ./packages/ngx-whystate/dist --provenance --access public
+        run: |
+          if npm view "ngx-whystate@${GITHUB_REF_NAME#v}" version >/dev/null 2>&1; then
+            echo "ngx-whystate@${GITHUB_REF_NAME#v} is already on npm; skipping."
+          else
+            npm publish ./packages/ngx-whystate/dist --provenance --access public
+          fi
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
