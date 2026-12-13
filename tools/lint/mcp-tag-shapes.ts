@@ -23,7 +23,10 @@ const visit = (node: ts.Node): void => {
       ts.isTemplateTail(node)) &&
     node.text.includes('$type')
   ) {
-    const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
+    // Name the line holding `$type`, not where a multi-line literal starts; an escaped `$` falls back to the start.
+    const start = node.getStart(source);
+    const offset = Math.max(node.getText(source).indexOf('$type'), 0);
+    const line = source.getLineAndCharacterOfPosition(start + offset).line + 1;
     problems.push(`${file}:${line}: restates a tag shape ($type); import it from @whystate/protocol instead`);
   }
   ts.forEachChild(node, visit);
