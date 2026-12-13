@@ -14,6 +14,7 @@ import { Component, Injectable, inject } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { patchState, signalStore, withMethods, withState } from '@ngrx/signals';
 import { provideWhyState, withWhyState } from '../public-api';
+import type { SessionExport } from 'whystate/src/sessions.ts';
 import { connectAgent, startDaemon, type Agent, type Daemon } from '../testing/harness';
 
 const fixtures = join(dirname(createRequire(import.meta.url).resolve('whystate/package.json')), 'test', 'fixtures');
@@ -126,13 +127,16 @@ describe('seam 3 fixtures', () => {
     });
   }
 
-  /** Exports the session once the log holds `count` entries, and saves it as the fixture `name`, made stable. */
-  async function save(name: string, lastEntryId: number) {
+  /**
+   * Exports the session once the newest entry in its log matches `last`, the
+   * last thing the fixture's case does, and saves it as the fixture `name`, made stable.
+   */
+  async function save(name: string, last: Record<string, unknown>) {
     await expect
-      .poll(async () => ((await agent.call('list_changes', { limit: 1 })) as { id: number }[]).at(-1)?.id)
-      .toBe(lastEntryId);
+      .poll(async () => ((await agent.call('list_changes', { limit: 1000 })) as unknown[]).at(-1))
+      .toMatchObject(last);
     const { path } = (await agent.call('export_session', { path: join(dir, `${name}.json`) })) as { path: string };
-    const document = stabilize(JSON.parse(readFileSync(path, 'utf8')) as Export, name);
+    const document = stabilize(JSON.parse(readFileSync(path, 'utf8')) as SessionExport, name);
     writeFileSync(join(fixtures, `${name}.whystate.json`), `${JSON.stringify(document, null, 2)}\n`);
   }
 
@@ -193,7 +197,7 @@ describe('seam 3 fixtures', () => {
     patchState(cart, { shipping: 0 });
     warn.mockRestore();
 
-    await save('shop', 25);
+    await save('shop', { store: 'cart#1', kind: 'change', paths: ['shipping'], cause: { confidence: 'unknown' } });
   });
 
   it('capped: a log that has dropped its oldest entries to the cap', async () => {
@@ -201,17 +205,9 @@ describe('seam 3 fixtures', () => {
     const cart = TestBed.inject(CartStore);
     for (const [name, price] of [['apple', 3], ['pear', 4], ['plum', 5], ['fig', 6]] as const) cart.addItem(name, price);
 
-    await save('capped', 9);
+    await save('capped', { store: 'cart#1', kind: 'change', paths: ['total'], cause: { confidence: 'exact', chain: 'addItem' } });
   });
 });
-
-/** The parts of an export the generator rewrites. */
-interface Export {
-  exportedAt: string;
-  session: { id: string; url?: string; firstSeenAt: number; lastActiveAt: number; lastEntryId: number };
-  instances: { createdAt: number; createdEntry: number; destroyedAt?: number; destroyedEntry?: number }[];
-  entries: { id: number; time: number; stack?: string }[];
-}
 
 /**
  * Rewrites what changes on every run, so that regenerating unchanged fixtures
@@ -219,7 +215,7 @@ interface Export {
  * after the session starts), and the stacks, which name the paths of this
  * checkout.
  */
-function stabilize(document: Export, name: string): Export {
+function stabilize(document: SessionExport, name: string): SessionExport {
   const start = Date.parse('2026-12-13T09:00:00.000Z');
   const timeOf = (entry: number) => start + entry * 1000;
   return {
@@ -234,7 +230,7 @@ function stabilize(document: Export, name: string): Export {
     entries: document.entries.map((entry) => ({
       ...entry,
       time: timeOf(entry.id),
-      ...(entry.stack === undefined ? {} : { stack: 'Error\n    at fixture' }),
+      ...('stack' in entry ? { stack: 'Error\n    at fixture' } : {}),
     })),
   };
 }
