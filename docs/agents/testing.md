@@ -95,4 +95,4 @@ Run `pnpm check`. It is exactly what CI runs: lint, typecheck, test, build.
 
 When your diff touches a published package's (`whystate` or `ngx-whystate`) `package.json`, its `scripts/`, or a bare import in its `src/` or in `@whystate/protocol`'s `src/`, which both bundle, also run `pnpm check:packed`, or only that package's half with `pnpm --filter <package> check:packed`.
 
-When you add, remove or change a dependency, run `pnpm install --lockfile-only` and commit the `pnpm-lock.yaml` it writes, not a hand-edited one. CI fails when the lockfile isn't what `pnpm install --lockfile-only --fix-lockfile` writes; run that to see what it expects.
+When you add, remove or change a dependency, or resolve a merge conflict in `pnpm-lock.yaml`, run `pnpm install --lockfile-only` and commit the `pnpm-lock.yaml` it writes, not a hand-edited one. CI fails when the lockfile isn't what `pnpm install --lockfile-only --fix-lockfile` writes; run that to see what it expects.
