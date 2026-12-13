@@ -1,7 +1,8 @@
 // Fails if the production build of the demo app holds whystate capture code
 // or anything that could open a WebSocket. provideWhyState() and withWhyState()
 // must do nothing outside dev mode, and leave nothing behind (ADR 18).
-// Run by `pnpm build`, after `ng build`.
+// Run by `pnpm build`, after `ng build`, and by ngx-whystate's packed-install
+// check on the minimal app it builds: it reads dist/browser under the current directory.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
