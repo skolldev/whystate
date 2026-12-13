@@ -24,6 +24,8 @@ const shell = process.platform === 'win32';
 
 const protocol = spawnSync('pnpm', ['--dir', join('..', 'protocol'), 'run', 'build'], { stdio: 'inherit', shell });
 if (protocol.status !== 0) {
+  // No status and an error: pnpm itself couldn't be started, so say why.
+  if (protocol.error) console.error(`build: could not run pnpm: ${protocol.error.message}`);
   console.error('build: building @whystate/protocol failed, so ngx-whystate was not built.');
   process.exit(protocol.status ?? 1);
 }
