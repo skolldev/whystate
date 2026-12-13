@@ -60,11 +60,22 @@ jobs:
       # The packed whystate CLI and ngx-whystate work where a user installs them:
       # from a tarball, outside the workspace, without @whystate/protocol.
       - run: pnpm check:packed
+      # npm refuses even a dry run of a version it already has, which is every
+      # PR between a release and the next bump, and a re-run of a release that
+      # published one package. So the dry runs publish a prerelease of the
+      # version that npm can't have: <version>-ci.<run id>.<attempt>, under a
+      # dist-tag of its own, as npm wants for a prerelease. check:packed has
+      # already checked the real versions.
       # Packed by pnpm, which turns workspace: versions into real ones, as a release does.
       - name: npm publish --dry-run (whystate)
         run: |
-          pnpm --filter whystate pack --pack-destination "$RUNNER_TEMP"
-          npm publish --dry-run "$RUNNER_TEMP"/whystate-*.tgz
+          cd packages/whystate
+          npm pkg set version="$(node -p "require('./package.json').version")-ci.$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT"
+          pnpm pack --pack-destination "$RUNNER_TEMP"
+          npm publish --dry-run --tag ci "$RUNNER_TEMP"/whystate-*.tgz
       # The library build writes the package to dist/, with no workspace: versions left.
       - name: npm publish --dry-run (ngx-whystate)
-        run: npm publish --dry-run ./packages/ngx-whystate/dist
+        working-directory: packages/ngx-whystate/dist
+        run: |
+          npm pkg set version="$(node -p "require('./package.json').version")-ci.$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT"
+          npm publish --dry-run --tag ci
