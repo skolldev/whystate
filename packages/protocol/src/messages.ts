@@ -102,8 +102,9 @@ export interface EventMessage extends EventDispatch {
 /**
  * Why a change happened (ADR 16). Each chain is the wrapped method calls and
  * dispatched events that led to the change, outermost first, across stores.
- * - `exact`: made synchronously inside a wrapped store method, or by a
- *   reducer while its event was dispatched; `calls` is the chain that led to it.
+ * - `exact`: made synchronously inside a wrapped store method, by a reducer
+ *   while its event was dispatched, or by a `withEventHandlers` handler while
+ *   its event was delivered; `calls` is the chain that led to it.
  * - `likely`: made outside any wrapped method while exactly one async method
  *   of the changed store instance was in flight; `calls` is the chain that
  *   started that method.
@@ -126,9 +127,10 @@ export type Cause =
  * import it, so keep it in step with `Cause` above.
  */
 export const CAUSE_GUIDE =
-  'A cause has a confidence: `exact` when the change was made synchronously inside a store method, or by a `withReducer` handler of an NgRx event, ' +
+  'A cause has a confidence: `exact` when the change was made synchronously inside a store method, by a `withReducer` handler of an NgRx event, or by a `withEventHandlers` handler of one, ' +
   'with the chain of method calls and dispatched events that led to it, outermost first, across stores ' +
-  '(`checkout > clearCart`, or `checkout > [Order] placed` for a reducer of the event `[Order] placed` that `checkout` dispatched); ' +
+  '(`checkout > clearCart`, or `checkout > [Order] placed` for a reducer or handler of the event `[Order] placed` that `checkout` dispatched; ' +
+  'an event a handler emits, or a service dispatches synchronously in reaction, comes after the event it reacts to: `[Clock] ticked > [Fleet] arrived`); ' +
   '`likely` when it was made later, after an `await` or inside an `rxMethod` pipeline, while exactly one async method of that store instance was still running, ' +
   'with the chain that started that method (a guess: the change came from no method directly); ' +
   '`ambiguous` when several were running, with each candidate\'s chain and no way to tell which one made the change; ' +

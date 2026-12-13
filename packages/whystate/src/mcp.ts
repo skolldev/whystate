@@ -120,7 +120,7 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
         'Kind `change` is one state change (each patchState is one), with the paths it changed, its cause and the `route` (URL) the app was on, null before the first navigation or without the router; kinds `created` and `destroyed` record a store instance starting and ending, and `created` names the providing component if any. ' +
         'In apps that use the router, kind `navigation` records the app moving to a `route` (URL after redirects); it has no store, and a store, path or method filter leaves it out. ' +
         'In apps that use the NgRx events plugin, kind `event` records an event dispatched to the app\'s global dispatcher, with its type in `event` (such as `[Cart] itemAdded`); ' +
-        'it comes before the changes its `withReducer` handlers made, which have it in their chain. It has no store, and a store, path or method filter leaves it out. ' +
+        'it comes before the changes its `withReducer` and `withEventHandlers` handlers made synchronously, which have it in their chain. It has no store, and a store, path or method filter leaves it out. ' +
         CAUSE_GUIDE +
         ' An `exact` or `likely` cause names its chain in `chain`, method names and event types joined by ` > `; an `ambiguous` one lists each candidate\'s chain in `candidates`. ' +
         'Without `since` it returns the newest `limit` matches; with `since`, the first `limit` matches after it. Use get_change for the details of one, including the arguments of each call.',

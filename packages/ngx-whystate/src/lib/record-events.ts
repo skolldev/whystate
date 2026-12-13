@@ -11,7 +11,8 @@ import { WhyStateConnection } from './connection';
  * stream: `Events` emits only after the reducers have run, while the event
  * must be logged before the changes it causes, and must be on the cause stack
  * while its `withReducer` handlers run, so their changes have it as their
- * `exact` cause. Events dispatched to a component's own dispatcher
+ * `exact` cause. `dispatchTracked` also puts it back while it is delivered to
+ * `Events`, for its `withEventHandlers` handlers. Events dispatched to a component's own dispatcher
  * (`provideDispatcher()`) without the `global` or `parent` scope never reach
  * the global one, so they aren't recorded; neither are ones sent to a parent
  * component's dispatcher with the `parent` scope.

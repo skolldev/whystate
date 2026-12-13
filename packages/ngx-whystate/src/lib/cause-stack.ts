@@ -1,4 +1,4 @@
-import { Observable, isObservable, type Subscription } from 'rxjs';
+import { Observable, isObservable, queueScheduler, type SchedulerAction, type Subscription } from 'rxjs';
 import { serialize, type Call, type Cause, type EventDispatch } from '@whystate/protocol';
 
 /**
@@ -55,14 +55,72 @@ export function callTracked<T>(instance: TrackedInstance, name: string, method: 
 
 /**
  * Runs `dispatch` as the dispatch of `event`, so that the changes its reducers
- * make synchronously have it in their chain.
+ * make synchronously have it in their chain, and so do the changes its
+ * `withEventHandlers` handlers make synchronously, and the events they emit.
  */
 export function dispatchTracked<T>(event: EventDispatch, dispatch: () => T): T {
   stack.push(event);
   try {
-    return dispatch();
+    return deliveriesTracked(dispatch);
   } finally {
     stack.pop();
+  }
+}
+
+/** Whether {@link deliveriesTracked} has `queueScheduler.schedule` swapped right now. */
+let swapped = false;
+
+/**
+ * Runs `run` with `queueScheduler.schedule` swapped for one that runs the work
+ * it is given with the cause stack set to the chain at the time it was
+ * scheduled, and puts the stack back after.
+ *
+ * NgRx's `Dispatcher.dispatch` (checked on 22.0.1) runs the reducers at once,
+ * then hands the event to `Events`, which `withEventHandlers` handlers and
+ * services subscribe to, through `queueScheduler.schedule`. For a dispatch at
+ * the top level that runs at once too, inside the dispatch. For one made while
+ * another event is being delivered, it waits until that delivery returns, by
+ * which time the event would be off the stack, and its handlers would get the
+ * outer event's chain without their own (#159). A release of NgRx that stops
+ * delivering on `queueScheduler` brings that back; `event-handlers.spec.ts`
+ * catches it.
+ *
+ * Only work with no delay is wrapped: delayed work runs on a timer, after the
+ * chain is over. The swap lasts for the outermost tracked dispatch, which also
+ * runs every delivery it queued, since the queue empties before the first
+ * `schedule` call returns.
+ */
+function deliveriesTracked<T>(run: () => T): T {
+  if (swapped) return run();
+  type Work = (this: SchedulerAction<unknown>, state?: unknown) => void;
+  type Schedule = (work: Work, delay?: number, state?: unknown) => Subscription;
+  const scheduler = queueScheduler as unknown as { schedule: Schedule };
+  const hadOwnSchedule = Object.hasOwn(scheduler, 'schedule');
+  const schedule = scheduler.schedule;
+  scheduler.schedule = function (this: unknown, work, delay, state) {
+    if (delay !== undefined && delay > 0) return schedule.call(this, work, delay, state);
+    const chain = [...stack];
+    return schedule.call(
+      this,
+      function (this: SchedulerAction<unknown>, state?: unknown) {
+        const outer = stack.splice(0, stack.length, ...chain);
+        try {
+          work.call(this, state);
+        } finally {
+          stack.splice(0, stack.length, ...outer);
+        }
+      },
+      delay,
+      state,
+    );
+  };
+  swapped = true;
+  try {
+    return run();
+  } finally {
+    swapped = false;
+    if (hadOwnSchedule) scheduler.schedule = schedule;
+    else delete (scheduler as { schedule?: unknown }).schedule;
   }
 }
 
