@@ -43,8 +43,8 @@ jobs:
           fi
           exit $status
 
-  # The same checks as a PR's CI, on the tagged commit. No secrets: the checks
-  # need none, and the npm token stays with the publish job.
+  # The same checks as a PR's CI, on the tagged commit. No OIDC token: the
+  # checks need none, and only the publish job may publish.
   ci:
     needs: tag
     uses: ./.github/workflows/ci.yml
@@ -57,7 +57,9 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-      # npm provenance: the OIDC token that signs where each package was built.
+      # npm trusted publishing: npm takes GitHub's OIDC token for this workflow
+      # in place of an access token, and signs the provenance with it. Each
+      # package's trusted publisher on npmjs.com names this repo and release.yml.
       id-token: write
     steps:
       - uses: actions/checkout@v5
@@ -66,8 +68,6 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-          # Writes an .npmrc that reads the token from NODE_AUTH_TOKEN.
-          registry-url: https://registry.npmjs.org
       - run: pnpm install --frozen-lockfile
       # The checks ran in the ci job, on another runner; this job builds what it
       # publishes from the same commit.
@@ -83,8 +83,6 @@ jobs:
           else
             npm publish "$RUNNER_TEMP"/whystate-*.tgz --provenance --access public
           fi
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
       - name: Publish ngx-whystate
         run: |
           if npm view "ngx-whystate@${GITHUB_REF_NAME#v}" version >/dev/null 2>&1; then
@@ -92,5 +90,3 @@ jobs:
           else
             npm publish ./packages/ngx-whystate/dist --provenance --access public
           fi
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

@@ -13,7 +13,7 @@ To cut a release:
    git push origin v0.2.0
    ```
 
-The push starts the `release` workflow (`.github/workflows/release.yml`). Its first job fails, before anything is installed, unless the tag is `v` plus both packages' version and the tagged commit is on `main`. Then it runs the `ci` workflow (`.github/workflows/ci.yml`) as a job, the same checks as a PR, including `pnpm check` and `pnpm check:packed`. Last, a publish job that needs both builds the packages and publishes them with npm provenance. It alone gets the npm token and the OIDC token provenance signs with.
+The push starts the `release` workflow (`.github/workflows/release.yml`). Its first job fails, before anything is installed, unless the tag is `v` plus both packages' version and the tagged commit is on `main`. Then it runs the `ci` workflow (`.github/workflows/ci.yml`) as a job, the same checks as a PR, including `pnpm check` and `pnpm check:packed`. Last, a publish job that needs both builds the packages and publishes them with npm provenance. It alone gets an OIDC token, which npm takes in place of an access token (trusted publishing) and which signs the provenance.
 
 The step 1 PR already fails CI if the two versions differ, or if either package's `repository` isn't what npm's provenance needs (`git+https://github.com/skolldev/whystate.git`, with `directory` set to the package's folder): `pnpm check:packed` reads both from the packed `package.json`.
 
@@ -23,4 +23,4 @@ Prerelease versions (`0.2.0-rc.1`) aren't supported: the workflow would publish 
 
 ## One-time setup
 
-- An npm access token that can publish both packages, made by the account that owns both package names, saved as the repository secret `NPM_TOKEN`. If npm gives it an expiry date, renew it before then. It lives nowhere else, so no agent or sandbox can publish.
+- Each package on npmjs.com (Settings → Trusted Publisher) trusts GitHub Actions in `skolldev/whystate`, workflow `release.yml`. No npm token exists: the repository has no npm secret, and npm accepts a publish only from that workflow, so no agent or sandbox can publish. Renaming `release.yml` breaks releases until both trusted publishers name the new file.
