@@ -15,15 +15,23 @@ export function missingFiles(tarball: string, required: readonly string[]): stri
   return required.filter((path) => !packed.has(`package/${path}`));
 }
 
-/** The paths of the regular files in a gzipped tar archive. */
-export function tarballEntries(tarball: string): string[] {
+/**
+ * The paths of the regular files in a gzipped tar archive. Throws on an archive
+ * it can't read to its end, rather than returning part of the list.
+ */
+function tarballEntries(tarball: string): string[] {
   const archive = gunzipSync(readFileSync(tarball));
   const entries: string[] = [];
   let longName: string | undefined;
-  for (let offset = 0; offset + 512 <= archive.length; ) {
+  for (let offset = 0; ; ) {
+    if (offset + 512 > archive.length) throw new Error(`${tarball} ends without a tar end-of-archive block`);
     const header = archive.subarray(offset, offset + 512);
     if (header.every((byte) => byte === 0)) break;
-    const size = Number.parseInt(text(header, 124, 12).trim() || '0', 8);
+    const sizeField = text(header, 124, 12).trim();
+    // Octal only: npm writes no base-256 sizes, and a file that large isn't a package.
+    if (!/^[0-7]+$/.test(sizeField)) throw new Error(`${tarball} has a tar header with no octal size at byte ${offset}`);
+    const size = Number.parseInt(sizeField, 8);
+    if (offset + 512 + size > archive.length) throw new Error(`${tarball} is truncated at byte ${offset}`);
     const type = String.fromCharCode(header[156] ?? 0);
     const body = archive.subarray(offset + 512, offset + 512 + size);
     offset += 512 + Math.ceil(size / 512) * 512;
