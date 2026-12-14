@@ -34,8 +34,9 @@ export function serialize(value: unknown, options: SerializeOptions = {}): JsonV
 
 /**
  * Tells an agent how to read what `serialize` produces: every `$type` it emits,
- * and `$class`. MCP tool descriptions that return serialized values include it,
- * so keep it in step with `Walk` below.
+ * and `$class`. get_state's MCP tool description includes it, and the other
+ * tools that return serialized values point there, so it is in tools/list once.
+ * Keep it in step with `Walk` below.
  */
 export const TAGGED_VALUES_GUIDE =
   'Values JSON cannot hold are tagged: `{ $type: "Date", value }` (an ISO time or "Invalid Date"), `{ $type: "Map", entries: [[key, value]] }`, ' +

@@ -4,7 +4,11 @@
  * `items.0.name`.
  */
 
-/** What an agent is told about writing a path, for the MCP tools that take one. */
+/**
+ * What an agent is told about writing a path. get_state's `path` input
+ * description includes it, and the other MCP tools that take a path point
+ * there, so it is in tools/list once.
+ */
 export const STATE_PATH_GUIDE =
   'A path into the state, such as `items[0].price` or `items.0.price`: keys joined by dots, and array indexes, plain whole numbers such as `0` or `12`, in brackets or after a dot.';
 

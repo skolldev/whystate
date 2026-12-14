@@ -163,8 +163,9 @@ export type Cause =
 export type GuessedCause = Extract<Cause, { confidence: 'likely' | 'ambiguous' }>;
 
 /**
- * What an agent is told a cause's confidence means. MCP tool descriptions
- * import it, so keep it in step with `Cause` above.
+ * What an agent is told a cause's confidence means. get_change's MCP tool
+ * description includes it, and the other tools that return causes point there,
+ * so it is in tools/list once. Keep it in step with `Cause` above.
  */
 export const CAUSE_GUIDE =
   'A cause has a confidence: `exact` when the change was made synchronously inside a store method, by a `withReducer` handler of an NgRx event, by a `withEventHandlers` handler of one, or inside `causedBy`, ' +
