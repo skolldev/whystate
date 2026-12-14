@@ -27,6 +27,8 @@ interface Session {
   url: string | undefined;
   firstSeenAt: number;
   lastActiveAt: number;
+  /** When the app last said its tab got focus; undefined if it never did. Not exported. */
+  lastFocusedAt: number | undefined;
   /** Open sockets bound to this session. A reloading tab briefly has two. */
   sockets: number;
   /** The page load the last `hello` came from, if the app sent one: another one means the tab reloaded. */
@@ -239,7 +241,12 @@ export class Sessions {
         break;
       case 'navigation':
         if (typeof message.url !== 'string') throw new Error('A navigation must carry a URL');
+        if (message.href !== undefined && typeof message.href !== 'string') throw new Error('A navigation\'s href must be a string');
+        session.url = message.href ?? session.url;
         this.#append(session, { kind: 'navigation', id: session.lastEntryId + 1, time: timeOf(message.time, now), route: message.url });
+        break;
+      case 'focus':
+        session.lastFocusedAt = timeOf(message.time, now);
         break;
       case 'event':
         if (typeof message.event !== 'string') throw new Error('An event must carry its type');
@@ -301,7 +308,7 @@ export class Sessions {
 
   /** Live sessions, newest activity first, then imported ones, newest import first. */
   listSessions() {
-    const latest = this.#mostRecentlyActive();
+    const latest = this.#defaultLive();
     const all = [...this.#sessions.values()];
     const live = all.filter((session) => session.imported === undefined).sort((a, b) => b.lastActiveAt - a.lastActiveAt);
     const imported = all.filter((session) => session.imported !== undefined).sort((a, b) => b.imported!.order - a.imported!.order);
@@ -314,6 +321,9 @@ export class Sessions {
       ...(session.imported === undefined ? {} : { exportedAt: new Date(session.imported.exportedAt).toISOString() }),
       firstSeenAt: new Date(session.firstSeenAt).toISOString(),
       lastActiveAt: new Date(session.lastActiveAt).toISOString(),
+      ...(session.imported === undefined
+        ? { lastFocusedAt: session.lastFocusedAt === undefined ? null : new Date(session.lastFocusedAt).toISOString() }
+        : {}),
     }));
   }
 
@@ -559,14 +569,30 @@ export class Sessions {
     );
   }
 
-  /** The session with the given id, or the most recently active one. */
+  /**
+   * When a query named no session and several live sessions could have
+   * answered it, says which one did, so that an agent can tell a wrong guess.
+   */
+  defaultNotice(sessionId: string | undefined): string | undefined {
+    if (sessionId !== undefined) return undefined;
+    const live = [...this.#sessions.values()].filter((session) => session.imported === undefined);
+    if (live.length < 2) return undefined;
+    const chosen = this.#defaultLive()!;
+    const how =
+      chosen.lastFocusedAt === undefined
+        ? `the most recently active of ${live.length} live sessions, none of which has had focus`
+        : `the most recently focused of ${live.length} live sessions`;
+    return `Answered from session ${chosen.id} (${chosen.url ?? 'URL unknown'}), ${how}. Pass session to choose another; list_sessions lists them.`;
+  }
+
+  /** The session with the given id, or the default one (see {@link #defaultLive}). */
   #session(sessionId: string | undefined): Session {
     if (sessionId !== undefined) {
       const session = this.#sessions.get(sessionId);
       if (!session) throw new QueryError(`No session ${sessionId}. list_sessions shows the known ones.`);
       return session;
     }
-    const latest = this.#mostRecentlyActive() ?? this.#mostRecentlyImported();
+    const latest = this.#defaultLive() ?? this.#mostRecentlyImported();
     if (!latest) {
       throw new QueryError(
         'No app has connected yet. Is the app running in dev mode, with provideWhyState() in its config? To analyse an export instead, load it with import_session.',
@@ -581,6 +607,7 @@ export class Sessions {
       url: undefined,
       firstSeenAt: now,
       lastActiveAt: now,
+      lastFocusedAt: undefined,
       sockets: 0,
       pageId: undefined,
       stores: new Map(),
@@ -594,11 +621,16 @@ export class Sessions {
     return session;
   }
 
-  /** The live session with the newest activity. Imported sessions never are. */
-  #mostRecentlyActive(): Session | undefined {
+  /**
+   * The live session queries default to: the one focused most recently, the
+   * tab the person is using; if none ever was, the one with the newest
+   * activity. Imported sessions never are.
+   */
+  #defaultLive(): Session | undefined {
     let latest: Session | undefined;
     for (const session of this.#sessions.values()) {
-      if (session.imported === undefined && (!latest || session.lastActiveAt >= latest.lastActiveAt)) latest = session;
+      if (session.imported !== undefined) continue;
+      if (!latest || compareRecency(session, latest) >= 0) latest = session;
     }
     return latest;
   }
@@ -663,6 +695,7 @@ export class Sessions {
       url: parsed.session.url,
       firstSeenAt: parsed.session.firstSeenAt,
       lastActiveAt: parsed.session.lastActiveAt,
+      lastFocusedAt: undefined,
       sockets: 0,
       pageId: undefined,
       stores: new Map(parsed.stores.map((store) => [store.id, store])),
@@ -1381,6 +1414,11 @@ function overlaps(a: string[], b: string[]): boolean {
 }
 
 /** The app's time for a message, or the daemon's if the app sent none. */
+/** Positive when `a` was focused more recently than `b`, or, with equal focus or none, active more recently. */
+function compareRecency(a: Session, b: Session): number {
+  return (a.lastFocusedAt ?? -Infinity) - (b.lastFocusedAt ?? -Infinity) || a.lastActiveAt - b.lastActiveAt;
+}
+
 function timeOf(time: unknown, now: number): number {
   return typeof time === 'number' && Number.isFinite(time) ? time : now;
 }

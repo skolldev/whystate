@@ -85,12 +85,34 @@ export class WhyStateConnection {
   #destroyed = false;
 
   constructor() {
+    const stopListening = this.#listenForFocus();
     inject(DestroyRef).onDestroy(() => {
       this.#destroyed = true;
+      stopListening();
       clearTimeout(this.#retryTimer);
       this.#socket?.close();
     });
     this.#connect();
+  }
+
+  /**
+   * Tells the daemon each time the person brings this tab forward: its window
+   * gains focus, or its document becomes visible. Returns what stops it.
+   */
+  #listenForFocus(): () => void {
+    const window = globalThis.window as Window | undefined;
+    const document = globalThis.document as Document | undefined;
+    if (!window || !document) return () => undefined;
+    const focused = () => this.#send({ type: 'focus', time: Date.now() });
+    const visibilityChanged = () => {
+      if (document.visibilityState === 'visible') focused();
+    };
+    window.addEventListener('focus', focused);
+    document.addEventListener('visibilitychange', visibilityChanged);
+    return () => {
+      window.removeEventListener('focus', focused);
+      document.removeEventListener('visibilitychange', visibilityChanged);
+    };
   }
 
   /** The next instance number for a store name in this tab: 1, 2, 3…, continuing across reloads. */
@@ -110,10 +132,13 @@ export class WhyStateConnection {
     return this.#route;
   }
 
-  /** The router moved to `url`: records the navigation, and the route of every change from now on. */
-  navigated(url: string): void {
+  /**
+   * The router moved to `url`: records the navigation, and the route of every
+   * change from now on. `href` is the page's absolute URL after it, if known.
+   */
+  navigated(url: string, href?: string): void {
     this.#route = url;
-    this.#send({ type: 'navigation', url, time: Date.now() });
+    this.#send({ type: 'navigation', url, ...(href === undefined ? {} : { href }), time: Date.now() });
   }
 
   /** An NgRx event was dispatched: records it, ahead of the changes its reducers make. */
@@ -193,6 +218,8 @@ export class WhyStateConnection {
         time: Date.now(),
       };
       socket.send(JSON.stringify(hello));
+      // A tab that has focus as it connects is the one the person is using.
+      if (globalThis.document?.hasFocus()) socket.send(JSON.stringify({ type: 'focus', time: Date.now() } satisfies StoreMessage));
       for (const message of this.#buffer) socket.send(JSON.stringify(message));
       this.#buffer = [];
       for (const store of this.#live.values()) this.#markSent(store);

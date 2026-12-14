@@ -5,7 +5,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { CAUSE_GUIDE, STATE_PATH_GUIDE, TAGGED_VALUES_GUIDE } from '@whystate/protocol';
-import { DaemonClient, errorMessage } from './daemon-api.ts';
+import { DaemonClient, errorMessage, type Answer } from './daemon-api.ts';
 import { importFile } from './import-file.ts';
 import type { SessionExport } from './sessions.ts';
 import { WHYSTATE_VERSION } from './version.ts';
@@ -27,24 +27,34 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
   /** Runs a query on the daemon, starting it if need be, and throwing the daemon's error if it refuses. */
   const ask = (tool: string, args: Record<string, unknown>): Promise<unknown> => daemon.ask(tool, args);
 
-  /** Shows a tool's result, or its error, to the agent. */
-  const answer = async (run: () => Promise<unknown>): Promise<CallToolResult> => {
+  /**
+   * Shows a tool's result, or its error, to the agent: the result as one block
+   * of JSON, always first, then the daemon's notice, if any, as a second block.
+   */
+  const answer = async (run: () => Promise<Answer>): Promise<CallToolResult> => {
     try {
-      return { content: [{ type: 'text', text: JSON.stringify(await run(), null, 2) }] };
+      const { result, notice } = await run();
+      const content: CallToolResult['content'] = [{ type: 'text', text: JSON.stringify(result, null, 2) }];
+      if (notice !== undefined) content.push({ type: 'text', text: notice });
+      return { content };
     } catch (error) {
       return { isError: true, content: [{ type: 'text', text: errorMessage(error) }] };
     }
   };
 
-  const forward = (tool: string, args: Record<string, unknown>) => answer(() => ask(tool, args));
+  const forward = (tool: string, args: Record<string, unknown>) => answer(() => daemon.answer(tool, args));
 
   server.registerTool(
     'list_sessions',
     {
       description:
         'Lists the sessions the whystate daemon knows about. Live sessions come first, one per app instance (browser tab), newest activity first, each `connected` or not. ' +
-        'Imported sessions, loaded from an export with import_session, come after them, most recently imported first: each has `imported: true` and `exportedAt`, the time it was exported, keeps the `url`, `firstSeenAt` and `lastActiveAt` of the session that was exported, and is never connected. ' +
-        'Other tools default to the live session marked mostRecentlyActive; when there is no live session, to the most recently imported one. An imported session is never mostRecentlyActive.',
+        'A live session\'s `url` is the page its tab is on, kept current as the app navigates. `lastActiveAt` is the app\'s last message, which a timer in the app keeps recent; ' +
+        '`lastFocusedAt` is when the person last brought that tab forward (its window got focus, or it became visible), null if never. ' +
+        'Imported sessions, loaded from an export with import_session, come after them, most recently imported first: each has `imported: true` and `exportedAt`, the time it was exported, keeps the `url`, `firstSeenAt` and `lastActiveAt` of the session that was exported, has no `lastFocusedAt`, and is never connected. ' +
+        'Other tools default to the live session marked mostRecentlyActive: the most recently focused live session, the tab the person is using, or, when no live session has had focus, the one with the newest activity; ' +
+        'when there is no live session, to the most recently imported one. An imported session is never mostRecentlyActive. ' +
+        'When a tool defaults to a live session while several exist, its result has a second text block after the JSON, saying which session answered and its url.',
       annotations: { readOnlyHint: true },
     },
     () => forward('list_sessions', {}),
@@ -54,7 +64,8 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
     .string()
     .optional()
     .describe(
-      'A session id from list_sessions. Defaults to the most recently active live session, or, when there is no live session, the most recently imported one.',
+      'A session id from list_sessions. Defaults to the most recently focused live session (the tab the person last brought forward), or, if none has had focus, the most recently active one; ' +
+        'when there is no live session, to the most recently imported one. When it defaults while several live sessions exist, the result says which session answered, in a second text block after the JSON.',
     );
 
   server.registerTool(
@@ -330,7 +341,8 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
     ({ path, session }) =>
       answer(async () => {
         const file = resolve(path);
-        const document = (await ask('export_session', { session })) as SessionExport;
+        const { result, notice } = await daemon.answer('export_session', { session });
+        const document = result as SessionExport;
         try {
           await writeFile(file, `${JSON.stringify(document, null, 2)}\n`, { flag: 'wx' });
         } catch (error) {
@@ -339,7 +351,7 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
           }
           throw new Error(`Can't write ${file}: ${errorMessage(error)}`, { cause: error });
         }
-        return { path: file, entries: document.entries.length, session: document.session.id };
+        return { result: { path: file, entries: document.entries.length, session: document.session.id }, notice };
       }),
   );
 
@@ -358,7 +370,7 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
     },
-    ({ path }) => answer(() => importFile(path, ask)),
+    ({ path }) => answer(async () => ({ result: await importFile(path, ask) })),
   );
 
   await server.connect(new StdioServerTransport());

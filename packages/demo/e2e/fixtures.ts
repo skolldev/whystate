@@ -76,9 +76,10 @@ export const test = base.extend<Fixtures>({
     );
     const call = async (tool: string, args: Record<string, unknown> = {}) => {
       const result = await client.callTool({ name: tool, arguments: args });
-      const text = (result.content as { text: string }[]).map((part) => part.text).join('\n');
-      if (result.isError === true) throw new Error(`${tool} failed: ${text}`);
-      return JSON.parse(text) as unknown;
+      const texts = (result.content as { text: string }[]).map((part) => part.text);
+      if (result.isError === true) throw new Error(`${tool} failed: ${texts.join('\n')}`);
+      // The JSON result is the first block; notes, such as which session answered, may follow.
+      return JSON.parse(texts[0] ?? '') as unknown;
     };
     try {
       await use({

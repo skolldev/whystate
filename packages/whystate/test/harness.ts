@@ -34,8 +34,13 @@ export function readFixture(name: Fixture): Record<string, unknown> {
 }
 
 export interface Agent {
-  /** Calls an MCP tool and returns its JSON result. Throws if the tool reports an error. */
+  /** Calls an MCP tool and returns its JSON result, its first text block. Throws if the tool reports an error. */
   call(tool: string, args?: Record<string, unknown>): Promise<unknown>;
+  /**
+   * Like {@link call}, but also returns the notes: the text blocks after the
+   * JSON result, such as which session answered when the tool defaulted to one.
+   */
+  callWithNotes(tool: string, args?: Record<string, unknown>): Promise<{ result: unknown; notes: string[] }>;
   /** Calls an MCP tool that is expected to fail and returns its error text. */
   callError(tool: string, args?: Record<string, unknown>): Promise<string>;
 }
@@ -147,16 +152,23 @@ function agentFor(client: Client): Agent {
   const callTool = async (tool: string, args: Record<string, unknown>) => {
     const result = await client.callTool({ name: tool, arguments: args });
     const content = result.content as { type: string; text: string }[];
-    return { isError: result.isError === true, text: content.map((part) => part.text).join('\n') };
+    return { isError: result.isError === true, texts: content.map((part) => part.text) };
+  };
+  /** The JSON result is the first text block; the blocks after it are notes. */
+  const callWithNotes = async (tool: string, args: Record<string, unknown> = {}) => {
+    const { isError, texts } = await callTool(tool, args);
+    if (isError) throw new Error(`${tool} failed: ${texts.join('\n')}`);
+    const [json, ...notes] = texts;
+    return { result: JSON.parse(json ?? '') as unknown, notes };
   };
   return {
+    callWithNotes,
     async call(tool, args = {}) {
-      const { isError, text } = await callTool(tool, args);
-      if (isError) throw new Error(`${tool} failed: ${text}`);
-      return JSON.parse(text) as unknown;
+      return (await callWithNotes(tool, args)).result;
     },
     async callError(tool, args = {}) {
-      const { isError, text } = await callTool(tool, args);
+      const { isError, texts } = await callTool(tool, args);
+      const text = texts.join('\n');
       if (!isError) throw new Error(`${tool} succeeded unexpectedly: ${text}`);
       return text;
     },

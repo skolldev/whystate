@@ -105,7 +105,9 @@ async function handleHttp(sessions: Sessions, request: IncomingMessage, response
   if (request.method === 'POST' && path === '/query' && request.headers['content-type'] === 'application/json') {
     const { tool, args } = JSON.parse(await readBody(request)) as QueryRequest;
     try {
-      send(response, 200, { result: answer(sessions, tool, args) } satisfies QueryResponse);
+      const result = answer(sessions, tool, args);
+      const notice = SESSIONLESS_TOOLS.has(tool) ? undefined : sessions.defaultNotice(optionalString(args, 'session'));
+      send(response, 200, (notice === undefined ? { result } : { result, notice }) satisfies QueryResponse);
     } catch (error) {
       if (!(error instanceof QueryError)) throw error;
       send(response, 200, { error: error.message } satisfies QueryResponse);
@@ -115,6 +117,9 @@ async function handleHttp(sessions: Sessions, request: IncomingMessage, response
 
   send(response, 404, { error: 'Not found' });
 }
+
+/** The tools that don't answer from a session, so never say which one answered. */
+const SESSIONLESS_TOOLS = new Set(['list_sessions', 'import_session']);
 
 function answer(sessions: Sessions, tool: string, args: Record<string, unknown>): unknown {
   const session = optionalString(args, 'session');

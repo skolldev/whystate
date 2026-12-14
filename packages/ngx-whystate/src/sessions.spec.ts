@@ -24,6 +24,16 @@ interface Session {
 describe('sessions', () => {
   const seam = useSeamOne({ provide: false });
 
+  beforeEach(() => {
+    // jsdom's document always has focus. Here no tab ever gets it, so the
+    // default is the most recently active one; default-session.spec.ts covers focus.
+    vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   /** Starts the app in this tab and returns its cart. */
   function openApp(url = seam.daemon.url) {
     TestBed.configureTestingModule({ providers: [provideWhyState({ url })] });
@@ -48,7 +58,7 @@ describe('sessions', () => {
     return (await seam.agent.call('list_sessions')) as Session[];
   }
 
-  it('gives two tabs two sessions, and shows which was most recently active', async () => {
+  it('gives two tabs two sessions, and with neither focused, shows which was most recently active', async () => {
     const firstCart = openApp();
     firstCart.add(1);
     await expect.poll(sessions).toHaveLength(1);
@@ -70,7 +80,7 @@ describe('sessions', () => {
     second.close();
   });
 
-  it('answers every tool from the most recently active session, or from the one asked for', async () => {
+  it('answers every tool, with no tab focused, from the most recently active session, or from the one asked for', async () => {
     const firstCart = openApp();
     firstCart.add(1);
     await expect.poll(sessions).toHaveLength(1);

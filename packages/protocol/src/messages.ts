@@ -93,6 +93,21 @@ export interface ChangeMessage {
 export interface NavigationMessage {
   type: 'navigation';
   url: string;
+  /**
+   * The page's absolute URL after the navigation, as `hello`'s `url`: the
+   * daemon keeps it as the session's URL. Older apps leave it out.
+   */
+  href?: string;
+  time: number;
+}
+
+/**
+ * The app's window gained focus, or its document became visible; also sent on
+ * connect when the document has focus. The daemon answers queries that name
+ * no session from the session focused most recently.
+ */
+export interface FocusMessage {
+  type: 'focus';
   time: number;
 }
 
@@ -176,6 +191,7 @@ export type AppMessage =
   | StoreDestroyedMessage
   | ChangeMessage
   | NavigationMessage
+  | FocusMessage
   | EventMessage;
 
 /** Builds the id of a store instance: `cart#2`. */

@@ -20,6 +20,7 @@
     "fixtures": "ng test --watch=false --include src/fixtures/generate.ts"
   },
   "peerDependencies": {
+    "@angular/common": "^22.0.0",
     "@angular/core": "^22.0.0",
     "@ngrx/signals": "^22.0.0",
     "@angular/router": "^22.0.0",
