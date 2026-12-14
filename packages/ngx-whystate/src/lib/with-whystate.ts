@@ -246,10 +246,12 @@ function installProbeAccessor(): void {
  */
 function hasWrappers(instance: object, methods: Record<string | symbol, unknown>): boolean {
   return Reflect.ownKeys(methods).every((key) => {
-    for (let method = (instance as Record<string | symbol, unknown>)[key]; method !== undefined; method = innerMethods.get(method as object)) {
-      if (method === methods[key]) return true;
+    let member = (instance as Record<string | symbol, unknown>)[key];
+    while (member !== methods[key]) {
+      member = typeof member === 'function' ? innerMethods.get(member) : undefined;
+      if (member === undefined) return false;
     }
-    return false;
+    return true;
   });
 }
 
