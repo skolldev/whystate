@@ -249,6 +249,9 @@ function wrapMethod(instance: TrackedInstance, name: string, method: (...args: u
   }, method);
 }
 
+/** How many frames a change's stack keeps, from the code that changed the state on: V8's default for a whole stack. */
+const STACK_FRAMES = 10;
+
 /**
  * Where the frames that come before the code that changed the state live:
  * whystate's own (`captureStack`, the watcher), NgRx's (`patchState`,
@@ -274,11 +277,19 @@ const INTERNAL_FRAMES: readonly RegExp[] = [
  * whole stack if every frame is theirs. Without the `Error` header line.
  */
 function captureStack(): string {
-  const lines = (new Error().stack ?? '').split('\n');
+  // V8 keeps 10 frames by default, about as many as the internal ones, so it
+  // takes more here and keeps the first STACK_FRAMES from the code on. Other
+  // engines have no such limit to set.
+  const v8 = Error as ErrorConstructor & { stackTraceLimit?: number };
+  const limit = v8.stackTraceLimit;
+  if (typeof limit === 'number') v8.stackTraceLimit = STACK_FRAMES + 30;
+  const stack = new Error().stack ?? '';
+  if (typeof limit === 'number') v8.stackTraceLimit = limit;
+  const lines = stack.split('\n');
   // V8 starts with a header line (`Error`); Firefox and Safari don't.
   if (lines[0]?.startsWith('Error')) lines.shift();
   const first = lines.findIndex((line) => line.trim() !== '' && !INTERNAL_FRAMES.some((pattern) => pattern.test(line)));
-  return (first === -1 ? lines : lines.slice(first)).join('\n');
+  return (first === -1 ? lines : lines.slice(first, first + STACK_FRAMES)).join('\n');
 }
 
 /**

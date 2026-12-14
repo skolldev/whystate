@@ -5,7 +5,7 @@ import { ids, useSeamOne } from './testing/harness';
 
 const HistoryStore = signalStore(
   { providedIn: 'root' },
-  withState({ samples: [] as number[] }),
+  withState({ samples: [] as number[], byId: {} as Record<string, string> }),
   withMethods((store) => ({
     push(...values: number[]): void {
       patchState(store, (state) => ({ samples: [...state.samples, ...values] }));
@@ -24,8 +24,11 @@ const HistoryStore = signalStore(
     set(index: number, value: number): void {
       patchState(store, (state) => ({ samples: state.samples.map((sample, at) => (at === index ? value : sample)) }));
     },
-    clear(): void {
-      patchState(store, { samples: [] });
+    put(id: string, value: string): void {
+      patchState(store, (state) => ({ byId: { ...state.byId, [id]: value } }));
+    },
+    drop(id: string): void {
+      patchState(store, (state) => ({ byId: Object.fromEntries(Object.entries(state.byId).filter(([key]) => key !== id)) }));
     },
   })),
   withWhyState('history'),
@@ -42,7 +45,9 @@ describe('change size', () => {
     const { stack } = (await seam.agent.call('get_change', { id: change!.id })) as { stack: string };
     const [first] = stack.split('\n');
     expect(first).toMatch(/push .*change-size\.spec\.ts/);
-    expect(stack).not.toMatch(/captureStack|executeWatcher|patchState|@ngrx|ngx-whystate[\\/]src[\\/]lib/);
+    expect(stack).not.toMatch(/captureStack|executeWatcher|notifyWatchers|patchState|@ngrx/);
+    // Below the method, the frames that called it: whystate's wrapper, then the test's own line.
+    expect(stack.split('\n').slice(1).join('\n')).toContain('change-size.spec.ts');
   });
 
   it('diffs an array by element when elements were appended, prepended, or shifted off its start and pushed', async () => {
@@ -89,12 +94,35 @@ describe('change size', () => {
     });
   });
 
-  it('replaces an array whole when most of it was removed', async () => {
+  it('replaces an array whole when it kept fewer elements than were removed or added', async () => {
     const history = TestBed.inject(HistoryStore);
     history.push(1, 2, 3, 4);
     history.slide(3, 5);
+    history.push(6, 7, 8);
 
-    await seam.agent.entries([{ kind: 'created' }, { kind: 'change', paths: ['samples'] }, { kind: 'change', paths: ['samples'] }]);
+    await seam.agent.entries([
+      { kind: 'created' },
+      { kind: 'change', paths: ['samples'] },
+      { kind: 'change', paths: ['samples'] },
+      { kind: 'change', paths: ['samples'] },
+    ]);
+    expect(await seam.agent.call('get_state', { store: 'history', path: 'samples' })).toEqual([4, 5, 6, 7, 8]);
+  });
+
+  it('moves no other key when a key that looks like an index is removed from an object', async () => {
+    const history = TestBed.inject(HistoryStore);
+    history.put('3', 'three');
+    history.put('7', 'seven');
+    history.drop('3');
+
+    const [, three, seven] = await seam.agent.entries([
+      { kind: 'created' },
+      { kind: 'change', paths: ['byId[3]'] },
+      { kind: 'change', paths: ['byId[7]'] },
+      { kind: 'change', paths: ['byId[3]'] },
+    ]);
+    expect(ids(await seam.agent.call('list_changes', { path: 'byId.7' }))).toEqual(ids([seven]));
+    expect(three).toBeDefined();
   });
 
   it('answers path_history and find_first on an array and on an element across element-wise changes', async () => {

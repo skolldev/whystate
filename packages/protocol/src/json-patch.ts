@@ -15,7 +15,7 @@ export type JsonPatch = JsonPatchOperation[];
 export const ARRAY_DIFF_GUIDE =
   'An array whose elements were only added at its end or start, removed from its start or end, or both, such as by a push, an unshift or a sliding window that shifts and pushes, ' +
   'is an item per element: `remove`s first, each at the index the element had before (highest first), then `add`s, each at the index it has after (lowest first), ' +
-  'so a `remove` or `add` moves the elements after it in the array. Any other array that differs is one `replace` of the whole array.';
+  'so a `remove` or `add` moves the elements after it in the array. Any other array that differs is one `replace` of the whole array, as is one that kept fewer elements than were removed or added.';
 
 /**
  * The patch that turns `before` into `after`. An array whose elements were
@@ -96,7 +96,8 @@ function diffInto(before: JsonValue, after: JsonValue, path: string, patch: Json
  * after it in the array to another index.
  *
  * The array is replaced whole instead when it shares no run, or when the run
- * is shorter than what is removed, where one replace is the smaller patch.
+ * is shorter than what is removed or what is added: one replace is then about
+ * as small, and lists one path rather than one per element.
  * Linear in the arrays' sizes: no search for the longest common subsequence.
  */
 function diffArray(before: JsonValue[], after: JsonValue[], path: string, patch: JsonPatch): void {
@@ -117,7 +118,7 @@ function diffArray(before: JsonValue[], after: JsonValue[], path: string, patch:
   const head = overlap(next, old);
   const kept = Math.max(tail, head);
   const removed = before.length - kept;
-  if (kept === 0 || removed > kept) {
+  if (kept === 0 || removed > kept || after.length - kept > kept) {
     patch.push({ op: 'replace', path, value: after });
     return;
   }

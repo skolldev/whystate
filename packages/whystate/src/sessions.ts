@@ -776,7 +776,7 @@ function touches(change: Change, path: string[]): boolean {
       const index = path[array.length];
       return (
         index !== undefined &&
-        /^(0|[1-9]\d*)$/.test(index) &&
+        isArrayIndex(index) &&
         Number(index) >= from &&
         array.every((segment, at) => path[at] === segment)
       );
@@ -794,10 +794,10 @@ function touches(change: Change, path: string[]): boolean {
 function movedElements(patch: JsonPatch, before: JsonValue): MovedElements[] {
   const moved: MovedElements[] = [];
   for (const operation of patch) {
-    if (operation.op === 'replace') continue;
+    // `diff` adds and removes array elements, but replaces only whole values, never an element on its own.
     const array = parsePointer(operation.path);
     const index = array.pop();
-    if (index === undefined || !/^(0|[1-9]\d*)$/.test(index) || !Array.isArray(lookup(before, array))) continue;
+    if (index === undefined || !isArrayIndex(index) || !Array.isArray(lookup(before, array))) continue;
     moved.push({ array, from: Number(index) });
   }
   return moved;
@@ -1421,7 +1421,7 @@ function lookup(state: JsonValue, segments: string[]): JsonValue | undefined {
   for (const segment of segments) {
     value =
       // Only a plain index reads an array, as patches name it (`1`, not `01` or `-0`), so a path reads the same value the changes to it set.
-      Array.isArray(value) ? (/^(0|[1-9]\d*)$/.test(segment) ? value[Number(segment)] : undefined)
+      Array.isArray(value) ? (isArrayIndex(segment) ? value[Number(segment)] : undefined)
       : value !== null && typeof value === 'object' && Object.hasOwn(value, segment) ? value[segment]
       : undefined;
     if (value === undefined) return undefined;
@@ -1502,6 +1502,11 @@ function isMethodCall(value: unknown): value is MethodCall {
 
 function isEventDispatch(value: unknown): value is EventDispatch {
   return typeof value === 'object' && value !== null && typeof (value as { event?: unknown }).event === 'string';
+}
+
+/** Whether a path segment is an array index as patches name it: a whole number without leading zeros (`1`, not `01` or `-0`). */
+function isArrayIndex(segment: string): boolean {
+  return /^(0|[1-9]\d*)$/.test(segment);
 }
 
 /** Whether one path is the other or contains it. */
