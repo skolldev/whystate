@@ -49,7 +49,9 @@ Needs Angular 22+, `@ngrx/signals` 22+, `@angular/router` 22+, RxJS 7.4+ and Nod
 
    With Claude Code: `claude mcp add whystate -- npx whystate mcp`.
 
-   Or run `npx whystate` to start just the daemon. Both take `--port` (default 4747) and `--max-entries <n>` (how many log entries the daemon keeps per session, default 10,000): add `"--max-entries", "50000"` to `args` to keep more of a store that changes on a timer. `whystate mcp` passes the cap only to a daemon it starts; a daemon that is already running keeps its own, and `whystate mcp` says so on stderr. To apply a new cap, stop that daemon and restart the MCP server. To pin the CLI to the library's version, `npm install -D whystate` too, at the same version as `ngx-whystate`.
+   The daemon `whystate mcp` starts outlives it, so closing the agent keeps the history. It runs until you stop it or the machine restarts, even when an MCP health check such as `claude mcp list` started it. `npx whystate stop` stops it (pass the same `--port` if you changed it); its log is lost, and open apps buffer what they record and reconnect once a daemon runs again. An agent session that is still open starts a new daemon on its next query, so close the agent first to keep it stopped.
+
+   Or run `npx whystate` to start just the daemon. Both take `--port` (default 4747) and `--max-entries <n>` (how many log entries the daemon keeps per session, default 10,000): add `"--max-entries", "50000"` to `args` to keep more of a store that changes on a timer. `whystate mcp` passes the cap only to a daemon it starts; a daemon that is already running keeps its own, and `whystate mcp` says so on stderr. To apply a new cap, stop that daemon with `npx whystate stop` and restart the MCP server. To pin the CLI to the library's version, `npm install -D whystate` too, at the same version as `ngx-whystate`.
 
 4. Start the app in dev mode, use it, then ask your agent what happened.
 

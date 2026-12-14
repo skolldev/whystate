@@ -17,7 +17,9 @@ const usage = `Usage:
                                  is already running keeps its own cap
   whystate import <file> [--port <port>]
                                  Load an export into the running daemon as a new imported
-                                 session, and print its id`;
+                                 session, and print its id
+  whystate stop [--port <port>]  Stop the daemon on the port; its log is lost. Apps
+                                 reconnect once a daemon runs there again`;
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -49,6 +51,9 @@ if (values.help) {
   if (file === undefined) fail('whystate import needs the export file to load.');
   if (extra.length > 0) fail(`whystate import loads one file at a time; unexpected: ${extra.join(' ')}`);
   await runImport(file, port);
+} else if (command === 'stop') {
+  if (positionals.length > 1) fail(`whystate stop takes no arguments but --port; unexpected: ${positionals.slice(1).join(' ')}`);
+  await runStop(port);
 } else {
   fail(`Unknown command: ${command}`);
 }
@@ -75,6 +80,18 @@ async function runImport(file: string, port: number): Promise<void> {
     console.error(`whystate import: ${errorMessage(error)}`);
     // Not process.exit(1): after a fetch to the daemon, fetch's connection may still be closing,
     // and exiting under it aborts Node on Windows (0xC0000409). Node exits once that close is done.
+    process.exitCode = 1;
+  }
+}
+
+/** Ends the daemon a `whystate mcp` started, which otherwise runs until the machine restarts (ADR 21). */
+async function runStop(port: number): Promise<void> {
+  try {
+    const stopped = await new DaemonClient(port).stop();
+    console.log(stopped ? `whystate daemon on port ${port} stopped.` : `No whystate daemon on port ${port}.`);
+  } catch (error) {
+    console.error(`whystate stop: ${errorMessage(error)}`);
+    // Not process.exit(1), for the reason in runImport.
     process.exitCode = 1;
   }
 }
