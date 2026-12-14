@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 
 /** The shop's page: the root route, with the `?daemon=` the test opens it with. */
@@ -52,4 +53,27 @@ test('an agent sees every change the demo app makes, with its cause and confiden
     },
   });
   expect(await agent.call('get_state', { store: 'cart' })).toMatchObject({ items: [], total: 0, orders: 1 });
+
+  // The stack starts at the store's code, with the leading frames that are
+  // whystate's, NgRx's or Angular's trimmed, as the dev server names their
+  // files: NgRx and Angular from Vite's prebundled dependencies (`vite/deps/`),
+  // whystate, which the demo excludes from prebundling, from the app's bundle.
+  const search = entries.find((entry) => entry.kind === 'change' && entry['store'] === 'catalog#1')!;
+  const { stack } = (await agent.call('get_change', { id: search.id })) as { stack: string };
+  const [first] = stack.split('\n');
+  expect(stack).not.toMatch(/captureStack/);
+  expect(first).not.toMatch(/@ngrx|@angular|ngx-whystate|vite[\\/]deps/);
+  expect(await sourceOf(page, first!)).toBe('src/app/catalog.store.ts');
 });
+
+/**
+ * The source file a stack frame's line comes from. Frames name the dev
+ * server's bundles (ADR 16), so this reads the bundle and finds the comment
+ * esbuild puts before each module when it doesn't minify (`// src/app/x.ts`).
+ */
+async function sourceOf(page: Page, frame: string): Promise<string | undefined> {
+  const [, url, line] = /\(?(https?:\/\/[^\s()]+):(\d+):\d+\)?$/.exec(frame.trim()) ?? [];
+  if (url === undefined) return undefined;
+  const lines = (await (await page.request.get(url)).text()).split('\n').slice(0, Number(line));
+  return lines.findLast((text) => text.startsWith('// '))?.slice('// '.length);
+}

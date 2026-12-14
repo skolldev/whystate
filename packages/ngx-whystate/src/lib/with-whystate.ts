@@ -276,9 +276,16 @@ const STACK_FRAMES = 10;
  * `notifyWatchers`, `executeWatcher`) and Angular's (`untracked`). Each is
  * matched against a frame's whole line, so against its file location, as a
  * test run gives it (the packages' paths), an install (`node_modules/…`) or a
- * dev server that prebundles dependencies (`…/vite/deps/ngx-whystate.js`,
- * `…/@ngrx_signals.js`, `…/@angular_core.js`, and the `chunk-*.js` files Vite
- * splits shared dependency code into).
+ * dev server that prebundles dependencies (anything under `…/vite/deps/`:
+ * `ngx-whystate.js`, `@ngrx_signals.js`, and the files Vite splits shared
+ * dependency code into, whose names change between versions: `chunk-<hash>.js`
+ * once, `core-<hash>.js` for Angular's core on Angular 22).
+ *
+ * The demo's smoke test checks them against a real dev server, where NgRx's
+ * and Angular's frames all come from `vite/deps/`, so it covers only that
+ * pattern. The `ngx-whystate`, `@ngrx` and `@angular` patterns are covered by a
+ * test run (`src/change-size.spec.ts`), not by a dev server, and an install
+ * from `node_modules` by nothing.
  */
 const INTERNAL_FRAMES: readonly RegExp[] = [
   /ngx-whystate[\\/]src[\\/]lib[\\/]/,
@@ -286,13 +293,20 @@ const INTERNAL_FRAMES: readonly RegExp[] = [
   /[\\/]ngx-whystate\.m?js\b/,
   /@ngrx[\\/_+]signals/,
   /@angular[\\/_+]core/,
-  /[\\/]vite[\\/]deps[\\/]chunk-/,
+  /[\\/]vite[\\/]deps[\\/]/,
 ];
 
 /**
  * The current call stack, from the first frame that isn't whystate's, NgRx's
  * or Angular's on, so that it starts at the code that changed the state; the
  * whole stack if every frame is theirs. Without the `Error` header line.
+ *
+ * Its own first frame says which file whystate is in, and the leading frames
+ * in that file are whystate's even where no pattern knows the file: an app
+ * that bundles whystate from source, as the demo does, has it in the app's
+ * own bundle. They are skipped only when an internal frame (NgRx's) follows
+ * them; a stack that never leaves that file isn't trimmed by it, rather than
+ * started past the app's own frames.
  */
 function captureStack(): string {
   // V8 keeps 10 frames by default, about as many as the internal ones, so it
@@ -306,8 +320,25 @@ function captureStack(): string {
   const lines = stack.split('\n');
   // V8 starts with a header line (`Error`); Firefox and Safari don't.
   if (lines[0]?.startsWith('Error')) lines.shift();
-  const first = lines.findIndex((line) => line.trim() !== '' && !INTERNAL_FRAMES.some((pattern) => pattern.test(line)));
+  const own = frameFile(lines[0]);
+  let start = 0;
+  while (own !== undefined && start < lines.length && frameFile(lines[start]) === own) start += 1;
+  if (!isInternal(lines[start])) start = 0;
+  const first = lines.findIndex((line, index) => index >= start && line.trim() !== '' && !isInternal(line));
   return (first === -1 ? lines : lines.slice(first, first + STACK_FRAMES)).join('\n');
+}
+
+function isInternal(line: string | undefined): boolean {
+  return line !== undefined && INTERNAL_FRAMES.some((pattern) => pattern.test(line));
+}
+
+/**
+ * The file (a URL or a path, with any query) a stack frame's line names, or
+ * undefined if it names none. Reads V8's `    at f (file:1:2)` and
+ * `    at file:1:2`, and Firefox's and Safari's `f@file:1:2`.
+ */
+function frameFile(line: string | undefined): string | undefined {
+  return /[\s(@]([^\s()]+?):\d+:\d+\)?$/.exec(line?.trimEnd() ?? '')?.[1];
 }
 
 /**
