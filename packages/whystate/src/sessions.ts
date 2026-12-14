@@ -1224,7 +1224,9 @@ function parseExport(document: unknown): ParsedExport {
         }
         const moved = movedElements(patch, store.state);
         try {
-          store.state = (state as JsonValue | undefined) ?? applyPatch(store.state, patch);
+          // Applied even when the change carries a snapshot, since queries still read the patch.
+          const patched = applyPatch(store.state, patch);
+          store.state = (state as JsonValue | undefined) ?? patched;
         } catch (error) {
           throw invalid(`the patch of change #${id} does not apply: ${error instanceof Error ? error.message : String(error)}`);
         }

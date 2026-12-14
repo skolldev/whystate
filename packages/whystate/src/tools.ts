@@ -435,7 +435,7 @@ export function tools(frontEnd: FrontEnd): Tool[] {
         'An imported session is read-only: no app ever connects to it, and it stays until the daemon stops. It keeps the exported entry ids, so ids in a bug report still point at the right entries, ' +
         'and list_stores, get_state, list_changes, summarize_changes, get_change, path_history, find_first and diff answer on it as they did on the session that was exported; an entry that had already been dropped from the log is not in the export. Pass its id as `session`, or use the default when there is no live session. ' +
         `${capitalize(frontEnd.self)} reads the file; the daemon never touches disk. ` +
-        'A file in another export format version is refused with an error naming both versions, and a file that is not a whystate export is refused before anything is loaded.',
+        'A file in another export format version is refused with an error naming both versions, and a file that is not a whystate export is refused before anything is loaded, as is an export holding a change whose patch does not apply to its store\'s state before it, even when the change carries a state snapshot.',
       inputSchema: {
         path: filePath('The export file to load.'),
       },

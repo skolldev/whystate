@@ -148,5 +148,27 @@ describe('importing an export', () => {
         expect(await seam.agent.call('get_state', { store: 'cart' })).toMatchObject({ items: [{ name: 'apple' }, { name: 'pear' }] });
       });
     });
+
+    describe('a change that carries a state snapshot', () => {
+      // In the capped fixture the pear's change adds it to a cart that holds only the apple, and carries the state after it.
+      const withPearPatch = (patch: object[]) => {
+        const capped = readFixture('capped');
+        const entries = capped['entries'] as { id: number; kind: string; patch?: { op: string; path: string }[]; state?: unknown }[];
+        const pear = entries.find((entry) => entry.kind === 'change' && entry.state !== undefined && entry.patch?.[0]?.path === '/items/1');
+        if (!pear) throw new Error('The capped fixture no longer adds the pear at /items/1 with a snapshot');
+        return { capped: { ...capped, entries: entries.map((entry) => (entry === pear ? { ...entry, patch } : entry)) }, pear };
+      };
+
+      it.each([
+        ['removes at an index that is not a number', [{ op: 'remove', path: '/items/x' }]],
+        ['names a path below a key the state lacks', [{ op: 'add', path: '/missing/key', value: 1 }]],
+      ])('refuses one whose patch %s', async (_, patch) => {
+        const { capped, pear } = withPearPatch(patch);
+        const path = seam.file('malformed.whystate.json', JSON.stringify(capped));
+
+        expect(await seam.agent.callError('import_session', { path })).toContain(`the patch of change #${pear.id} does not apply`);
+        expect(await seam.agent.call('list_sessions')).toEqual([]);
+      });
+    });
   });
 });
