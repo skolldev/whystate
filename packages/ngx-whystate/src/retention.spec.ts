@@ -59,6 +59,9 @@ describe('retention', () => {
       for (let tick = 0; tick < 25; tick += 1) clock.tick();
       settings.setTheme('light');
       for (let tick = 0; tick < 25; tick += 1) clock.tick();
+      // The log takes the expected shape before the last ticks arrive, which then
+      // evict the oldest ones: wait for the last tick before reading the entries.
+      await expect.poll(() => seam.agent.call('get_state', { store: 'clock' })).toEqual({ ticks: 50 });
       const entries = await seam.agent.entries([
         { store: 'settings#1', kind: 'created' },
         { store: 'settings#1', kind: 'change' },
