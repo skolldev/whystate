@@ -28,7 +28,7 @@ Vitest with Angular TestBed, in `packages/ngx-whystate`. Examples: `src/whystate
 One Playwright test, `packages/demo/e2e/smoke.spec.ts`, drives the demo app in a real browser with the daemon running, and asserts through a real MCP client that the changes are there with their causes and confidence levels. It proves the real WebSocket connection and the dev-mode wiring; everything else is seam 1's job.
 
 - **Its fixtures start everything** (`e2e/fixtures.ts`): the demo app, a daemon and a `whystate mcp`, each on a random free port. Playwright's `webServer` isn't used: it needs a fixed port.
-- **Run it** with `pnpm --filter @whystate/demo test`. It needs Chromium at the version the exact `@playwright/test` pin expects. In the sandbox, `sandboxProvider()` in `.sandcastle/lib/sandbox.mts` mounts the host's `~/.cache/ms-playwright` read-only and points `PLAYWRIGHT_BROWSERS_PATH` at it, so host tooling installs browsers there and nowhere else. Bump the pin only together with the host's browsers: re-run the wizard's (`scripts/setup-wsl-host.sh`) Playwright stage.
+- **Run it** with `pnpm --filter @whystate/demo test`. It needs Chromium at the version the exact `@playwright/test` pin expects. In the sandbox, `sandboxProvider()` in `.sandcastle/lib/sandbox.mts` mounts the host's Playwright cache (`~/.cache/ms-playwright`, or `~/Library/Caches/ms-playwright` on macOS) read-only and points `PLAYWRIGHT_BROWSERS_PATH` at it, so host tooling installs browsers there and nowhere else. Bump the pin only together with the host's browsers: re-run the wizard's (`scripts/setup-wsl-host.sh`) Playwright stage, or on macOS `playwright install chromium`.
 - **Take the page fixture last** in the test's arguments, so the page closes before the daemon stops.
 
 ## Build checks that aren't tests
@@ -58,7 +58,7 @@ Vitest without Angular, in `packages/whystate/test/`. Example: `import.spec.ts`.
 The orchestrator (`.sandcastle/`) is not product code. Tickets for it test only at these two seams, with `node:test` in `.sandcastle/lib/*.test.mts` (`pnpm test:orchestrator`, which `pnpm test` runs). Its GitHub calls and agent turns are not tested.
 
 1. **Its host-side git helpers** in `.sandcastle/lib/rerun.mts`, against real temporary git repos. Example: `rerun.test.mts`. Keep the host's git config out (`GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM`), and assert on the repo afterwards (`HEAD`, the files, whether a merge is in progress), not only on the returned result.
-2. **`sandboxProvider()`'s secret handling** in `.sandcastle/lib/sandbox.mts`, against real bwrap in `sandbox.test.mts`. Nested bwrap works inside the agents' sandbox, so it runs there and in CI; it skips where bwrap can't run, such as the Windows host. A leak check searches for a marker that survives shell quoting, not only the exact value, and its failure messages never print the value.
+2. **`sandboxProvider()`'s secret handling** in `.sandcastle/lib/sandbox.mts`, against the real sandbox in `sandbox.test.mts`: bwrap on Linux, Seatbelt on macOS. Nested bwrap works inside the agents' sandbox, so on Linux it runs there and in CI. macOS refuses to nest Seatbelt, so on a Mac it runs on the host and skips inside an agent's sandbox; it also skips where neither can run, such as the Windows host. A leak check searches for a marker that survives shell quoting, not only the exact value, and its failure messages never print the value.
 
 ## Repo tooling
 

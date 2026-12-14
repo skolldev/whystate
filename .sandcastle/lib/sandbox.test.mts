@@ -6,20 +6,27 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import type { BindMountCreateOptions, BindMountSandboxHandle } from "@ai-hero/sandcastle";
-import { sandboxProvider } from "./sandbox.mts";
+import { SANDBOX_KIND, sandboxProvider } from "./sandbox.mts";
 
-// sandboxProvider()'s secret handling (#102), against real bwrap: the token
+// sandboxProvider()'s secret handling (#102), against real bwrap on Linux and
+// real Seatbelt on macOS: the token
 // reaches a sandboxed shell, but no process command line, on the host or in the
 // sandbox, holds it. The wrapper relies on Sandcastle internals, so this is
-// what catches a Sandcastle upgrade that puts the token back on bwrap's argv.
+// what catches a Sandcastle upgrade that puts the token back on the sandbox's argv.
 // See "Orchestrator" in docs/agents/testing.md.
 //
 // Never print the token in a failure message: name the process or file instead.
 
-// Whether real bwrap can run here. CI sets WHYSTATE_REQUIRE_BWRAP=1, which turns
+// Whether the real sandbox can run here. CI sets WHYSTATE_REQUIRE_BWRAP=1, which turns
 // a skip into a failure: a regression guard that skips where it matters guards nothing.
-function bwrapUnavailable(): string | undefined {
-  if (process.platform !== "linux") return `the platform is ${process.platform}, not linux`;
+function sandboxUnavailable(): string | undefined {
+  if (process.platform === "darwin") {
+    const trial = spawnSync("/usr/bin/sandbox-exec", ["-p", "(version 1)(allow default)", "--", "/usr/bin/true"], { encoding: "utf8" });
+    // Inside another Seatbelt sandbox, such as an agent's: macOS refuses to nest them.
+    if (trial.status !== 0) return `sandbox-exec failed: ${trial.error?.message ?? (trial.stderr.trim() || `exit code ${trial.status}`)}`;
+    return undefined;
+  }
+  if (process.platform !== "linux") return `the platform is ${process.platform}, not linux or darwin`;
   const which = spawnSync("sh", ["-c", "command -v bwrap"], { encoding: "utf8" });
   if (which.status !== 0) return "bwrap isn't on PATH";
   const trial = spawnSync("bwrap", ["--ro-bind", "/", "/", "--unshare-all", "true"], { encoding: "utf8" });
@@ -30,7 +37,7 @@ function bwrapUnavailable(): string | undefined {
   return undefined;
 }
 
-const unavailable = bwrapUnavailable();
+const unavailable = sandboxUnavailable();
 const required = process.env.WHYSTATE_REQUIRE_BWRAP === "1";
 const skip = unavailable !== undefined && !required ? `skipped: ${unavailable}` : false;
 
@@ -48,12 +55,12 @@ let handle: BindMountSandboxHandle | undefined;
 before(async () => {
   if (skip) return;
   if (unavailable !== undefined) throw new Error(`WHYSTATE_REQUIRE_BWRAP=1, but ${unavailable}`);
-  // realpath: the host's /tmp may be a symlink, and bwrap's argv names the real path.
+  // realpath: the host's tmpdir may be a symlink (always, on macOS), and the sandbox uses the real path.
   root = realpathSync(mkdtempSync(join(tmpdir(), "whystate-sandbox-test-")));
   worktree = join(root, "worktree");
   mkdirSync(worktree);
   // create() directly, not createSandbox(): no git branch, no install hook.
-  // bwrap()'s provider has a create() its public type hides.
+  // The provider has a create() its public type hides.
   const provider = sandboxProvider() as unknown as {
     create: (options: BindMountCreateOptions) => Promise<BindMountSandboxHandle>;
   };
@@ -78,6 +85,14 @@ function sandbox(): BindMountSandboxHandle {
 // Every process's command line on the host, keyed by pid, as space-joined argv.
 function hostCmdlines(): Map<string, string> {
   const lines = new Map<string, string>();
+  if (process.platform === "darwin") {
+    const ps = spawnSync("ps", ["-axww", "-o", "pid=,command="], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+    for (const line of ps.stdout.split("\n")) {
+      const match = /^\s*(\d+)\s(.*)$/.exec(line);
+      if (match) lines.set(match[1]!, match[2]!.trim());
+    }
+    return lines;
+  }
   for (const pid of readdirSync("/proc").filter((name) => /^\d+$/.test(name))) {
     try {
       lines.set(pid, readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").join(" ").trim());
@@ -120,21 +135,29 @@ test("$CLAUDE_CODE_OAUTH_TOKEN in a sandboxed sh is the value exactly", { skip }
 });
 
 test("while a sandboxed sleep runs, no process command line holds the token", { skip }, async () => {
-  // A duration unique to this run tells its bwrap apart from any other sandbox's;
+  // A duration unique to this run tells its sandbox apart from any other;
   // close() kills it long before 30 seconds are up.
   const marker = `${30 + Math.random()}`.slice(0, 8);
   const sleeping = sandbox().exec(`sleep ${marker}`);
   try {
-    // Wait for the sleep's bwrap, so its command line is among those read.
+    // Wait for the sleep's sandbox, so its command line is among those read.
+    // bwrap keeps its own argv; sandbox-exec execs the command, leaving `sh -c …`.
     let host = hostCmdlines();
-    const ours = () => [...host.values()].some((line) => line.startsWith("bwrap ") && line.includes(worktree) && line.includes(`sleep ${marker}`));
+    const ours = () =>
+      [...host.values()].some(
+        (line) => line.includes(`sleep ${marker}`) && (SANDBOX_KIND === "seatbelt" || (line.startsWith("bwrap ") && line.includes(worktree))),
+      );
     for (let tries = 0; !ours() && tries < 100; tries++) {
       await new Promise((resolve) => setTimeout(resolve, 100));
       host = hostCmdlines();
     }
-    assert.ok(ours(), "the sandboxed sleep's bwrap process never showed up in the host's /proc");
+    assert.ok(ours(), "the sandboxed sleep never showed up in the host's process list");
     const onHost = [...host].filter(([, line]) => holdsToken(line)).map(([pid, line]) => `pid ${pid} (${line.split(" ")[0]})`);
     assert.deepEqual(onHost, [], `host process command lines hold the token: ${onHost.join(", ")}`);
+
+    // Seatbelt has no PID namespace, so the host's list above holds every
+    // sandboxed process, and the sandbox can't run the setuid /bin/ps itself.
+    if (SANDBOX_KIND === "seatbelt") return;
 
     // Read from a second sandboxed process: its own bwrap and sh are among those it lists.
     const listed = await sandbox().exec(

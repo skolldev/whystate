@@ -2,8 +2,8 @@
 //
 //   node .sandcastle/main.mts [--cap 3] [--only 2,5]
 //
-// Picks workable tickets, runs one Claude Code session per ticket in a bwrap
-// sandbox (implement or resume -> retro -> PR text -> fixes), does every GitHub
+// Picks workable tickets, runs one Claude Code session per ticket in a native
+// sandbox (bwrap on Linux/WSL, Seatbelt on macOS) (implement or resume -> retro -> PR text -> fixes), does every GitHub
 // write on the host, and squash-merges PRs whose CI is green. Agent branches are
 // updated by merging origin/main, never by rebasing, and pushed without force.
 
