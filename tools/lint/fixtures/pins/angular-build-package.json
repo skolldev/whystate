@@ -1,0 +1,9 @@
+{
+  "name": "@angular/build",
+  "version": "22.3.1",
+  "dependencies": {
+    "chokidar": "6.0.0",
+    "sass": "1.108.2",
+    "sass-embedded": "1.108.2"
+  }
+}
