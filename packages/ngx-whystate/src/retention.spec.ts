@@ -84,13 +84,15 @@ describe('retention', () => {
     });
 
     it('lists the entries after a `since` in a gap, or at a time', async () => {
-      const { light, ticks } = await tickAround();
+      const { created, dark, light, ticks } = await tickAround();
 
       expect(ids(await seam.agent.call('list_changes', { since: light.id }))).toEqual(ids(ticks));
       expect(ids(await seam.agent.call('list_changes', { since: light.id + 1 }))).toEqual(ids(ticks));
       expect(ids(await seam.agent.call('list_changes', { since: ticks[0]!.id - 1, limit: 2 }))).toEqual(ids(ticks.slice(0, 2)));
-      expect(ids(await seam.agent.call('list_changes', { since: ticks[5]!['time'] }))).toEqual(
-        ids(ticks.filter((tick) => tick['time']! >= ticks[5]!['time']!)),
+      // The clock ticks synchronously, so `light` and early ticks can share a millisecond with ticks[5].
+      const time = ticks[5]!['time']!;
+      expect(ids(await seam.agent.call('list_changes', { since: time }))).toEqual(
+        ids([created, dark, light, ...ticks].filter((entry) => entry['time']! >= time)),
       );
     });
 
