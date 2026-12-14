@@ -14,6 +14,12 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 
+/** One entry of the `overrides` map: the selector as written, such as `chokidar@^6`, and the version it forces. */
+interface Override {
+  selector: string;
+  version: string;
+}
+
 interface PackageJson {
   version?: string;
   dependencies?: Record<string, string>;
@@ -25,20 +31,19 @@ const buildManifest =
 
 const build = JSON.parse(readFileSync(buildManifest, 'utf8')) as PackageJson;
 const pins = build.dependencies ?? {};
-const builder = `@angular/build ${build.version ?? '(unknown version)'} (${buildManifest})`;
-const overrides = readOverrides(workspaceFile);
-
+const builderLabel = `@angular/build ${build.version ?? '(unknown version)'} (${buildManifest})`;
 const problems: string[] = [];
-if (overrides.length === 0) {
-  problems.push(`${workspaceFile}: has no overrides; expected one for each package ${builder} pins that has a peer`);
+const overrides = readOverrides(workspaceFile, problems);
+if (overrides.length === 0 && problems.length === 0) {
+  problems.push(`${workspaceFile}: has no top-level overrides map of \`key: value\` lines; expected the overrides of ${builderLabel}'s pins there`);
 }
 for (const { selector, version } of overrides) {
   const name = packageName(selector);
-  const pin = pins[name];
+  const pin = Object.hasOwn(pins, name) ? pins[name] : undefined;
   if (pin === undefined) {
-    problems.push(`${workspaceFile}: override ${selector} names ${name}, which ${builder} doesn't depend on; remove the override`);
+    problems.push(`${workspaceFile}: override ${selector} names ${name}, which ${builderLabel} doesn't depend on; remove the override`);
   } else if (version !== pin) {
-    problems.push(`${workspaceFile}: override ${selector} is ${version}, but ${builder} pins ${name} ${pin}; change it to ${pin}`);
+    problems.push(`${workspaceFile}: override ${selector} is ${version}, but ${builderLabel} pins ${name} ${pin}; change it to ${pin}`);
   }
 }
 
@@ -50,18 +55,21 @@ if (problems.length > 0) {
 /**
  * The entries of the top-level `overrides` map in a pnpm workspace file. Reads
  * only the flat `key: value` lines pnpm-workspace.yaml uses, quoted or not, so
- * the lint needs no YAML parser, and throws on any other line in the map.
+ * the lint needs no YAML parser, and adds a problem for any other line in the map.
  */
-function readOverrides(file: string): { selector: string; version: string }[] {
+function readOverrides(file: string, problems: string[]): Override[] {
   const lines = readFileSync(file, 'utf8').split(/\r?\n/);
-  const start = lines.findIndex((line) => /^overrides:\s*(#.*)?$/.test(line));
+  const start = lines.findIndex((line) => /^overrides:(\s+#.*)?\s*$/.test(line));
   if (start === -1) return [];
-  const entries: { selector: string; version: string }[] = [];
+  const entries: Override[] = [];
   for (const line of lines.slice(start + 1)) {
     if (/^\s*(#.*)?$/.test(line)) continue;
     if (!/^\s/.test(line)) break;
-    const match = /^\s+(['"]?)(.+?)\1:\s*(['"]?)(.+?)\3\s*(#.*)?$/.exec(line);
-    if (match === null) throw new Error(`${file}: can't read override line: ${line}`);
+    const match = /^\s+(['"]?)(.+?)\1:\s*(['"]?)(.+?)\3(\s+#.*)?\s*$/.exec(line);
+    if (match === null) {
+      problems.push(`${file}: can't read override line \`${line.trim()}\`; write each override as a flat \`key: value\` line`);
+      continue;
+    }
     entries.push({ selector: match[2]!, version: match[4]! });
   }
   return entries;

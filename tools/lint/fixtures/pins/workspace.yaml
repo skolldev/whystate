@@ -2,12 +2,14 @@ packages:
   - packages/*
 
 # sass is behind @angular/build's pin, sass-embedded matches it, chokidar's
-# selector names a version range and matches, and left-pad isn't a dependency.
+# selector names a version range and matches, and neither left-pad nor
+# constructor (a key every plain object inherits) is a dependency.
 overrides:
   sass: 1.100.0
   "sass-embedded": 1.108.2 # quoted key, trailing comment
   'chokidar@^6': 6.0.0
   left-pad: 1.3.0
+  constructor: 1.0.0
 
 onlyBuiltDependencies:
   - esbuild
