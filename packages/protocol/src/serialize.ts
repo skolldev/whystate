@@ -45,6 +45,13 @@ export const TAGGED_VALUES_GUIDE =
   'These are markers for what was not recorded: `{ $type: "Function", name }`, `{ $type: "Circular", path }` (the path of the enclosing value it refers back to, "" for the root), ' +
   '`{ $type: "Excluded" }` (left out by the store\'s `exclude` option) and `{ $type: "Unserializable", reason }` (reading it threw).';
 
+/**
+ * What the MCP tools that return serialized values, other than get_state, say
+ * about tags: they point to TAGGED_VALUES_GUIDE in get_state's description.
+ */
+export const TAGGED_VALUES_POINTER =
+  "Values JSON cannot hold, such as a Date, a Map or NaN, are tagged as get_state's description explains.";
+
 class Walk {
   /** Where the value being serialized sits, as keys and indexes from the root. */
   readonly #path: (string | number)[] = [];

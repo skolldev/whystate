@@ -185,6 +185,14 @@ export const CAUSE_GUIDE =
   'Work an `rxMethod` starts later (after `debounceTime`, queued by `concatMap`, or from a signal or observable input) belongs to no running call, so its changes are `unknown`.';
 
 /**
+ * What the MCP tools that return causes, other than get_change, say about
+ * confidence: they name the levels and point to CAUSE_GUIDE in get_change's
+ * description. Keep it in step with `Cause` above.
+ */
+export const CAUSE_GUIDE_POINTER =
+  "A cause's `confidence` is `exact`, `likely`, `ambiguous` or `unknown`, as get_change's description explains.";
+
+/**
  * One link of a cause's chain: a call of a wrapped store method, an NgRx event
  * being dispatched, or a label the app put on the work it ran with `causedBy`.
  */

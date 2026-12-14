@@ -19,6 +19,7 @@ try {
       if (match) resolve(Number(match[1]));
     });
     daemon.once('exit', (code) => reject(new Error(`the daemon exited with code ${code} before listening`)));
+    setTimeout(() => reject(new Error('the daemon did not say it was listening within 30 s')), 30_000).unref();
   });
   const client = new Client({ name: 'whystate-tools-list-size', version: '0.0.0' });
   await client.connect(

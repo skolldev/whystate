@@ -4,7 +4,14 @@ import { z } from 'zod';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import { CAUSE_GUIDE, STATE_PATH_GUIDE, TAGGED_VALUES_GUIDE } from '@whystate/protocol';
+import {
+  CAUSE_GUIDE,
+  CAUSE_GUIDE_POINTER,
+  STATE_PATH_GUIDE,
+  STATE_PATH_POINTER,
+  TAGGED_VALUES_GUIDE,
+  TAGGED_VALUES_POINTER,
+} from '@whystate/protocol';
 import { DaemonClient, errorMessage, type Answer } from './daemon-api.ts';
 import { importFile } from './import-file.ts';
 import type { SessionExport } from './sessions.ts';
@@ -12,27 +19,10 @@ import { WHYSTATE_VERSION } from './version.ts';
 
 /** How a cause's compact chain reads, as `list_changes`, `path_history` and `find_first` give it. */
 const CHAIN_FORMAT =
-  "method calls as `store.method` (`cart.checkout`, the store's name, not its instance id), event types and `causedBy` labels joined by ` > `";
+  "method calls as `store.method` (`cart.checkout`, the store's name, not its instance id), event types and `causedBy` labels, outermost first, joined by ` > `";
 
-/**
- * Points a tool that returns causes at get_change's description, the one that
- * carries CAUSE_GUIDE, so the guide is in tools/list once.
- */
-const CAUSE_POINTER = ' Its `confidence` is `exact`, `likely`, `ambiguous` or `unknown`, as get_change\'s description explains.';
-
-/**
- * Points a tool that returns state values at get_state's description, the one
- * that carries TAGGED_VALUES_GUIDE, so the guide is in tools/list once.
- */
-const TAGGED_POINTER = 'Values JSON cannot hold, such as a Date, a Map or NaN, are tagged as get_state\'s description explains.';
-
-/**
- * Describes a `path` input of a tool other than get_state, whose `path` input
- * carries STATE_PATH_GUIDE, so the guide is in tools/list once. `rest` says
- * what the path does in this tool.
- */
-const pathInput = (rest: string) =>
-  `A path into the state, such as \`items[0].price\` or \`items.0.price\`, written as get_state's \`path\` input describes. ${rest}`;
+/** The description of a `path` input of a tool other than get_state; `rest` says what the path does in this tool. */
+const pathInput = (rest: string) => `${STATE_PATH_POINTER} ${rest}`;
 
 /**
  * Serves MCP over stdio. Holds no data: every tool call is forwarded to the
@@ -88,7 +78,7 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
     .string()
     .optional()
     .describe(
-      'A session id from list_sessions. Omit it for the default session, as list_sessions\' description defines it; then, while several live sessions exist, a second text block after the JSON names the one that answered.',
+      'A session id from list_sessions. Omit it for the default session, as list_sessions\' description defines it; when that default is a live session and several live sessions exist, a second text block after the JSON names the one that answered.',
     );
 
   server.registerTool(
@@ -162,7 +152,8 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
         'A change\'s `cause` has its `confidence`; an `exact` or `likely` cause names its chain in `chain`, ' +
         CHAIN_FORMAT +
         '; an `ambiguous` one lists each candidate\'s chain in `candidates`.' +
-        CAUSE_POINTER +
+        ' ' +
+        CAUSE_GUIDE_POINTER +
         ' ' +
         'Without `since` it returns the newest `limit` matches; with `since`, the first `limit` matches after it. Use get_change for the details of one, including the arguments of each call.',
       inputSchema: {
@@ -201,13 +192,14 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
         'A change item also has its `cause`: its `confidence`, and the `chain` of an `exact` or `likely` cause, ' +
         CHAIN_FORMAT +
         ', or each candidate\'s chain in `candidates` for an `ambiguous` one.' +
-        CAUSE_POINTER +
+        ' ' +
+        CAUSE_GUIDE_POINTER +
         ' A change that touched the path is listed even if it left the value as it was, such as one that replaced a parent with an equal value. ' +
         'The store is one of the instances list_stores lists. A destroyed instance\'s history ends with its last change; list_stores says when it was destroyed. ' +
         'It is an error if the path has no value at any item, such as a misspelt path. ' +
         'Without `since` it returns the newest `limit` items; with `since`, the first `limit` items after it, so the start item is left out when it is older than `since` or than the newest `limit` changes, and a `since` after the last item gives an empty list. ' +
         'Pass an item\'s id to get_change for the change in full, or as `at` to get_state for the whole state then. ' +
-        TAGGED_POINTER,
+        TAGGED_VALUES_POINTER,
       inputSchema: {
         store: storeRef(''),
         path: z.string().describe(pathInput('An empty path follows the whole state.')),
@@ -233,13 +225,14 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
         '`found: "change"` for the first change after which the value meets it: its entry `id`, `time`, the `value` after it, and its `cause`: its `confidence`, and the `chain` of an `exact` or `likely` cause, ' +
         CHAIN_FORMAT +
         ', or each candidate\'s chain in `candidates` for an `ambiguous` one.' +
-        CAUSE_POINTER +
+        ' ' +
+        CAUSE_GUIDE_POINTER +
         ' `found: "none"` when nothing meets it, which is an answer, not an error: the `start` entry id and `changesTested`, the number of changes after it that touched the path. ' +
         'Where the path has no value (a missing key, or below a `null`), no condition is met. ' +
         'Times are ISO. The store is one of the instances list_stores lists; a destroyed instance is searched up to its last change. ' +
         'It is an error if the path has no value at any point of the instance\'s history, such as a misspelt path. ' +
         'Pass an id to get_change for the change in full, or as `at` to get_state for the whole state then. ' +
-        TAGGED_POINTER,
+        TAGGED_VALUES_POINTER,
       inputSchema: {
         store: storeRef(''),
         path: z.string().describe(pathInput('An empty path tests the whole state.')),
@@ -302,7 +295,7 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
         'It compares the two states, not the changes between them: a value changed and changed back is not listed, and an empty `diff` means the instance, or the part at `path`, is the same at both points. ' +
         '`before` is always the state at `at1`, so an `at1` newer than `at2` shows the changes undone. ' +
         'It covers one store instance only; there is no session-wide diff. Use list_changes with `store`, `path` and `since` to see the changes in between, and get_change for their causes. ' +
-        TAGGED_POINTER,
+        TAGGED_VALUES_POINTER,
       inputSchema: {
         store: storeRef(
           ' at `at1`, and at `at2` or now; it is an error if it picks different instances at the two points, such as a destroyed one and the one that replaced it',
@@ -337,7 +330,7 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
         CAUSE_GUIDE +
         " An `exact` or `likely` cause has its `chain` and lists its `calls`, outermost first: each method call's `store` instance, `method` name and `args`, each dispatched event's type in `event` and its `payload`, all tagged like state, and each `causedBy` label as `{ label }`. " +
         'An `ambiguous` cause lists its `candidates` in the order they started, each with its `chain` and `calls`. ' +
-        TAGGED_POINTER,
+        TAGGED_VALUES_POINTER,
       inputSchema: {
         id: z.number().int().positive().describe('An entry id from list_changes.'),
         session,
