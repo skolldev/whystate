@@ -7,6 +7,7 @@ import {
   PROTOCOL_VERSION,
   applyPatch,
   type AppMessage,
+  type GuessedCause,
   type ChangeMessage,
   type EventDispatch,
   type FocusMessage,
@@ -146,9 +147,9 @@ export class WhyStateConnection {
     this.#send({ type: 'navigation', url, ...(href === undefined ? {} : { href }), time: Date.now() });
   }
 
-  /** An NgRx event was dispatched: records it, ahead of the changes its reducers make. */
-  dispatched(event: EventDispatch): void {
-    this.#send({ type: 'event', ...event, time: Date.now() });
+  /** An NgRx event was dispatched: records it, with its guessed origin if any, ahead of the changes its reducers make. */
+  dispatched(event: EventDispatch, origin: GuessedCause | undefined): void {
+    this.#send({ type: 'event', ...event, ...(origin === undefined ? {} : { cause: origin }), time: Date.now() });
   }
 
   storeCreated(message: StoreCreatedMessage): void {

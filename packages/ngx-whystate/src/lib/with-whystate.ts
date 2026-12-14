@@ -175,6 +175,7 @@ function recordStore<Input extends SignalStoreFeatureResult>(
       });
     },
     onDestroy() {
+      tracked.destroyed();
       connection.storeDestroyed({ type: 'store-destroyed', storeId: id, time: Date.now() });
     },
   })(wrapped);

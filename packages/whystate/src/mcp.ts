@@ -133,7 +133,9 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
         'Kind `reload` records the tab reloading, with the `url` the reloaded page runs on (null if unknown); the `destroyed` entries of the instances that died with the old page follow it, and it has no store, so a store, path or method filter leaves it out. ' +
         'In apps that use the router, kind `navigation` records the app moving to a `route` (URL after redirects); it has no store, and a store, path or method filter leaves it out. ' +
         'In apps that use the NgRx events plugin, kind `event` records an event dispatched to the app\'s global dispatcher, with its type in `event` (such as `[Cart] itemAdded`); ' +
-        'it comes before the changes its `withReducer` and `withEventHandlers` handlers made synchronously, which have it in their chain. It has no store, and a store, path or method filter leaves it out. ' +
+        'it comes before the changes its `withReducer` and `withEventHandlers` handlers made synchronously, which have it in their chain. ' +
+        'An event dispatched outside any method, event or `causedBy` label while async methods of any store were running has their chains as its guessed origin in `cause`, `likely` or `ambiguous` as for a change; an event dispatched inside one has none, its chain being known. ' +
+        'It has no store, and a store, path or method filter leaves it out: the method filter finds the changes its handlers made instead, through the origin in their chains. ' +
         CAUSE_GUIDE +
         ' An `exact` or `likely` cause names its chain in `chain`, method names, event types and `causedBy` labels joined by ` > `; an `ambiguous` one lists each candidate\'s chain in `candidates`. ' +
         'Without `since` it returns the newest `limit` matches; with `since`, the first `limit` matches after it. Use get_change for the details of one, including the arguments of each call.',
@@ -298,7 +300,7 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
     {
       description:
         'Returns one log entry in full. For a change: its diff (each changed path with its value before and after), its cause, the route it happened on and the stack trace captured when it happened (for a change made without a `patchState`, which is recorded later, the stack of the check whystate runs rather than of the code that changed it). For a `created` or `destroyed` entry: its store instance, time and providing component. For a `navigation`: its time and route. For a `reload`: its time and url. ' +
-        'For an `event`: its time, its type in `event` and its `payload`, tagged like state, left out for an event without one. ' +
+        'For an `event`: its time, its type in `event`, its `payload`, tagged like state, left out for an event without one, and its guessed origin in `cause`, `likely` or `ambiguous`, left out for an event dispatched inside a method, event or label, or while no async method was running. ' +
         CAUSE_GUIDE +
         " An `exact` or `likely` cause has its `chain` and lists its `calls`, outermost first: each method call's `store` instance, `method` name and `args`, each dispatched event's type in `event` and its `payload`, all tagged like state, and each `causedBy` label as `{ label }`. " +
         'An `ambiguous` cause lists its `candidates` in the order they started, each with its `chain` and `calls`. ' +

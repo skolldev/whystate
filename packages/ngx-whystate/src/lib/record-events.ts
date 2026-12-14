@@ -28,8 +28,10 @@ export function recordEvents(): void {
     // Something that isn't an event goes to NgRx untouched, to fail there as it would without us.
     if (!recording || !isEvent(args[0])) return dispatch.apply(this, args);
     const event = toEventDispatch(args[0]);
-    connection.dispatched(event);
-    return dispatchTracked(event, () => dispatch.apply(this, args));
+    return dispatchTracked(event, (origin) => {
+      connection.dispatched(event, origin);
+      return dispatch.apply(this, args);
+    });
   };
   dispatcher.dispatch = recorded;
   // The global dispatcher can outlive the app, as it does between tests: put

@@ -17,6 +17,7 @@ import {
   type EventDispatch,
   type HelloMessage,
   type MethodCall,
+  type GuessedCause,
 } from '@whystate/protocol';
 import { WHYSTATE_VERSION } from './version.ts';
 
@@ -132,6 +133,8 @@ interface EventEntry {
   /** The event's type, such as `[Cart] itemAdded`. */
   event: string;
   payload: JsonValue | undefined;
+  /** Its guessed origin, for an event dispatched outside any method while async methods were in flight (ADR 16). */
+  cause: GuessedCause | undefined;
 }
 
 /** How many entries a session's log keeps by default (ADR 6). */
@@ -254,12 +257,14 @@ export class Sessions {
         break;
       case 'event':
         if (typeof message.event !== 'string') throw new Error('An event must carry its type');
+        if (!isOptional(message.cause, isGuessedCause)) throw new Error('An event\'s cause must be likely or ambiguous, if any');
         this.#append(session, {
           kind: 'event',
           id: session.lastEntryId + 1,
           time: timeOf(message.time, now),
           event: message.event,
           payload: message.payload,
+          cause: message.cause,
         });
         break;
     }
@@ -464,12 +469,18 @@ export class Sessions {
   /**
    * One log entry in full. For a change: what it changed (with the values
    * before and after), its cause, its route and its stack trace. For an NgRx
-   * event: its type and payload.
+   * event: its type and payload, and its guessed origin if it has one.
    */
   getEntry(sessionId: string | undefined, id: number) {
     const session = this.#session(sessionId);
     const entry = this.#retained(session, id);
-    if (entry.kind === 'event') return entry.payload === undefined ? summarize(entry) : { ...summarize(entry), payload: entry.payload };
+    if (entry.kind === 'event') {
+      return {
+        ...summarize(entry),
+        ...(entry.payload === undefined ? {} : { payload: entry.payload }),
+        ...(entry.cause === undefined ? {} : { cause: causeInFull(entry.cause) }),
+      };
+    }
     if (entry.kind !== 'change') return summarize(entry);
     const before = stateAt(session, entry.store, id - 1);
     return {
@@ -877,7 +888,7 @@ const EXPORT_FORMAT = 'whystate-export';
  * The version of the export format. Bump it on any change to {@link SessionExport}:
  * an export in any other version is refused, with no migration during 0.x (ADR 29).
  */
-export const EXPORT_FORMAT_VERSION = 4;
+export const EXPORT_FORMAT_VERSION = 5;
 
 /** What `import_session` answers: the new imported session's id, its entry count and its ISO export time. */
 export interface ImportedSession {
@@ -1090,7 +1101,15 @@ function parseExport(document: unknown): ParsedExport {
         return { kind: 'navigation', id, time, route: value['route'] };
       case 'event':
         if (typeof value['event'] !== 'string') throw invalid(`event #${id} must have its type`);
-        return { kind: 'event', id, time, event: value['event'], payload: value['payload'] as JsonValue | undefined };
+        if (!isOptional(value['cause'], isGuessedCause)) throw invalid(`event #${id} must have a likely or ambiguous cause, or none`);
+        return {
+          kind: 'event',
+          id,
+          time,
+          event: value['event'],
+          payload: value['payload'] as JsonValue | undefined,
+          cause: value['cause'] as GuessedCause | undefined,
+        };
       case 'reload':
         if (!isOptional(value['url'], isString)) throw invalid(`reload #${id} must have a URL or none`);
         return { kind: 'reload', id, time, url: value['url'] as string | undefined };
@@ -1132,7 +1151,10 @@ function isOptional(value: unknown, check: (value: unknown) => boolean): boolean
 function summarize(entry: LogEntry) {
   const time = new Date(entry.time).toISOString();
   if (entry.kind === 'navigation') return { id: entry.id, kind: entry.kind, time, route: entry.route };
-  if (entry.kind === 'event') return { id: entry.id, kind: entry.kind, time, event: entry.event };
+  if (entry.kind === 'event') {
+    const summary = { id: entry.id, kind: entry.kind, time, event: entry.event };
+    return entry.cause === undefined ? summary : { ...summary, cause: causeSummary(entry.cause) };
+  }
   if (entry.kind === 'reload') return { id: entry.id, kind: entry.kind, time, url: entry.url ?? null };
   const summary = { id: entry.id, kind: entry.kind, store: entry.store.id, time };
   // A change's route is null without the router or before its first navigation.
@@ -1392,6 +1414,11 @@ function isCause(value: unknown): value is Cause {
     default:
       return false;
   }
+}
+
+/** Whether `value` is a cause guessed from the async methods in flight, as an event's origin is. */
+function isGuessedCause(value: unknown): value is GuessedCause {
+  return isCause(value) && (value.confidence === 'likely' || value.confidence === 'ambiguous');
 }
 
 /** Whether `value` is a non-empty chain of method calls, event dispatches and `causedBy` labels. */

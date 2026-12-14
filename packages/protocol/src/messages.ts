@@ -117,6 +117,14 @@ export interface FocusMessage {
  */
 export interface EventMessage extends EventDispatch {
   type: 'event';
+  /**
+   * Its guessed origin, for an event dispatched outside any wrapped method,
+   * event or `causedBy` label while async methods were in flight on any store
+   * instance: `likely` with one, the chain that started it, or `ambiguous`
+   * with several. Absent when nothing was in flight, or the event was
+   * dispatched inside a method, event or label, whose chain is known.
+   */
+  cause?: GuessedCause;
   time: number;
 }
 
@@ -133,6 +141,10 @@ export interface EventMessage extends EventDispatch {
  *   started that method.
  * - `ambiguous`: as `likely`, but several were in flight; `candidates` holds
  *   two or more chains, one per method in flight, in the order they started.
+ * - A change made while an event with a guessed origin (`EventMessage.cause`)
+ *   was dispatched or delivered is `likely` or `ambiguous` like that origin,
+ *   rather than `exact`: each chain is a candidate's, then the stack's.
+ *   An async method called then is in flight with those chains.
  * - `unknown`: made outside any wrapped method with none in flight, or made
  *   without a `patchState` at all, such as `withLinkedState` following another
  *   store's state; such a change is recorded on its own when effects next run.
@@ -147,6 +159,9 @@ export type Cause =
   | { confidence: 'ambiguous'; candidates: Call[][] }
   | { confidence: 'unknown' };
 
+/** A cause that is a guess from the async methods in flight: `likely` or `ambiguous`. */
+export type GuessedCause = Extract<Cause, { confidence: 'likely' | 'ambiguous' }>;
+
 /**
  * What an agent is told a cause's confidence means. MCP tool descriptions
  * import it, so keep it in step with `Cause` above.
@@ -159,6 +174,8 @@ export const CAUSE_GUIDE =
   '`likely` when it was made later, after an `await` or inside an `rxMethod` pipeline, while exactly one async method of that store instance was still running, ' +
   'with the chain that started that method (a guess: the change came from no method directly); ' +
   '`ambiguous` when several were running, with each candidate\'s chain and no way to tell which one made the change; ' +
+  'an event dispatched outside any method, event or label, such as from an `rxMethod` callback or after an `await`, while async methods of any store were running, gets them as its guessed origin, ' +
+  '`likely` with one (`commitPlan`) or `ambiguous` with several, and the changes made while it is dispatched or delivered, by its reducers and handlers and the events they emit, get the same confidence, with the event after each candidate\'s chain (`likely`, `commitPlan > [Contracts] planCommitted`); ' +
   '`unknown` when it was made outside any method with none running, ' +
   'or when the state changed without a `patchState` at all, such as `withLinkedState` following another store\'s state: such a change is recorded on its own soon after, whatever method is running, and a `patchState` made before then includes it in its own change. ' +
   'A chain can also hold a label the app put on work no method call explains, with `causedBy(label, fn)` (such as a timer or a DOM listener): it is a link like a method call, so a change made synchronously inside it is `exact` (`telemetry sampler > applyTelemetry`, or `telemetry sampler` alone for a `patchState` made directly inside it); what `fn` itself does later, after an `await` or on a timer, does not carry the label, but an async method called inside it does, as the start of that method\'s chain (`likely`, `telemetry sampler > load`). ' +
