@@ -168,13 +168,13 @@ export const CONFIDENCE_LEVELS = ['exact', 'likely', 'ambiguous', 'unknown'] as 
 true satisfies Exclude<Cause['confidence'], (typeof CONFIDENCE_LEVELS)[number]> extends never ? true : false;
 
 /**
- * What an agent is told a cause's confidence means. get_change's MCP tool
+ * What an agent is told a cause's confidence means. get_entry's MCP tool
  * description includes it, and the other tools that return causes point there,
  * so it is in tools/list once. Keep it in step with `Cause` above.
  */
 export const CAUSE_GUIDE =
   'A cause has a confidence: `exact` when the change was made synchronously inside a store method, by a `withReducer` handler of an NgRx event, by a `withEventHandlers` handler of one, or inside `causedBy`, ' +
-  'with the chain of method calls, dispatched events and labels that led to it, outermost first, across stores, each method call as its store\'s name and the method (`cart.checkout`; the call\'s store instance is in get_change\'s `calls`) ' +
+  'with the chain of method calls, dispatched events and labels that led to it, outermost first, across stores, each method call as its store\'s name and the method (`cart.checkout`; the call\'s store instance is in get_entry\'s `calls`) ' +
   '(`cart.checkout > catalog.recordSale`, or `cart.checkout > [Order] placed` for a reducer or handler of the event `[Order] placed` that `cart.checkout` dispatched; ' +
   'an event a handler emits, or a service dispatches synchronously in reaction, comes after the event it reacts to: `[Clock] ticked > [Fleet] arrived`); ' +
   '`likely` when it was made later, after an `await` or inside an `rxMethod` pipeline, while exactly one async method of that store instance was still running, ' +
@@ -190,12 +190,12 @@ export const CAUSE_GUIDE =
   'Work an `rxMethod` starts later (after `debounceTime`, queued by `concatMap`, or from a signal or observable input) belongs to no running call, so its changes are `unknown`.';
 
 /**
- * What the MCP tools that return causes, other than get_change, say about
- * confidence: they name the levels and point to CAUSE_GUIDE in get_change's
+ * What the MCP tools that return causes, other than get_entry, say about
+ * confidence: they name the levels and point to CAUSE_GUIDE in get_entry's
  * description. Keep it in step with `Cause` above.
  */
 export const CAUSE_GUIDE_POINTER =
-  "A cause's `confidence` is `exact`, `likely`, `ambiguous` or `unknown`, as get_change's description explains.";
+  "A cause's `confidence` is `exact`, `likely`, `ambiguous` or `unknown`, as get_entry's description explains.";
 
 /**
  * One link of a cause's chain: a call of a wrapped store method, an NgRx event

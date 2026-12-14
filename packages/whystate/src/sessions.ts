@@ -6,7 +6,6 @@ import {
   formatStatePath,
   parsePointer,
   parseStatePath,
-  serialize,
   storeNameOf,
   type AppMessage,
   type Cause,
@@ -327,9 +326,9 @@ export class Sessions {
     }
   }
 
-  /** Live sessions, newest activity first, then imported ones, newest import first. */
+  /** Live sessions, newest activity first, then imported ones, newest import first. Exactly one is the default, if any exists. */
   listSessions() {
-    const latest = this.#defaultLive();
+    const chosen = this.#defaultLive() ?? this.#mostRecentlyImported();
     const all = [...this.#sessions.values()];
     const live = all.filter((session) => session.imported === undefined).sort((a, b) => b.lastActiveAt - a.lastActiveAt);
     const imported = all.filter((session) => session.imported !== undefined).sort((a, b) => b.imported!.order - a.imported!.order);
@@ -337,7 +336,7 @@ export class Sessions {
       id: session.id,
       url: session.url ?? null,
       connected: session.sockets > 0,
-      mostRecentlyActive: session === latest,
+      default: session === chosen,
       imported: session.imported !== undefined,
       ...(session.imported === undefined ? {} : { exportedAt: new Date(session.imported.exportedAt).toISOString() }),
       firstSeenAt: new Date(session.firstSeenAt).toISOString(),
@@ -351,11 +350,9 @@ export class Sessions {
   /** The store instances of a session, in creation order. */
   listStores(sessionId: string | undefined) {
     return [...this.#session(sessionId).stores.values()].map((store) => ({
-      store: store.id,
+      id: store.id,
       name: store.name,
-      instance: store.instance,
       component: store.component ?? null,
-      alive: store.destroyedAt === undefined,
       createdAt: new Date(store.createdAt).toISOString(),
       destroyedAt: store.destroyedAt === undefined ? null : new Date(store.destroyedAt).toISOString(),
     }));
@@ -376,48 +373,53 @@ export class Sessions {
   }
 
   /**
-   * What changed in one store instance between entry `at1` and entry `at2`
-   * (after each), or its current state if `at2` is undefined: each changed
-   * path with its value before (at `at1`) and after (at `at2`), as
+   * What changed in one store instance between entry `from` and entry `to`
+   * (after each), or its current state if `to` is undefined: each changed
+   * path with its value before (at `from`) and after (at `to`), as
    * `getEntry` gives a change's diff, limited to `path` and what is inside
    * it. The store resolves as in `getState` at each end, and must resolve
    * to the same instance at both.
    */
-  diff(sessionId: string | undefined, store: string, at1: number, at2: number | undefined, path: string | undefined) {
+  diff(sessionId: string | undefined, store: string, from: number, to: number | undefined, path: string | undefined) {
     const session = this.#session(sessionId);
-    const from = this.#storeAt(session, store, at1);
-    const to = at2 === undefined ? this.#currentStore(session, store) : this.#storeAt(session, store, at2);
-    if (from !== to) {
+    const first = this.#storeAt(session, store, from);
+    const second = to === undefined ? this.#currentStore(session, store) : this.#storeAt(session, store, to);
+    if (first !== second) {
       throw new QueryError(
-        `${store} is ${from.id} at #${at1} but ${to.id} ${at2 === undefined ? 'now' : `at #${at2}`}, and diff compares one store instance. Pass one of these ids as store.`,
+        `${store} is ${first.id} at #${from} but ${second.id} ${to === undefined ? 'now' : `at #${to}`}, and diff compares one store instance. Pass one of these ids as store.`,
       );
     }
     const segments = path === undefined ? [] : parseStatePath(path);
-    const before = lookup(stateAt(session, from, at1), segments);
-    const after = lookup(at2 === undefined ? to.state : stateAt(session, to, at2), segments);
+    const before = lookup(stateAt(session, first, from), segments);
+    const after = lookup(to === undefined ? second.state : stateAt(session, second, to), segments);
     if (before === undefined && after === undefined) {
-      throw new QueryError(`${from.id} has no value at ${path} at #${at1}, nor ${at2 === undefined ? 'now' : `at #${at2}`}.`);
+      throw new QueryError(`${first.id} has no value at ${path} at #${from}, nor ${to === undefined ? 'now' : `at #${to}`}.`);
     }
     const changes: DiffItem[] =
       before === undefined ? [{ op: 'add', path: formatPath(segments), after: after! }]
       : after === undefined ? [{ op: 'remove', path: formatPath(segments), before }]
       : diff(before, after).map((operation) => diffItem(operation, before, segments));
-    return { store: from.id, diff: changes };
+    return { store: first.id, diff: changes };
   }
 
   /**
    * The entries in a session's log, oldest first, filtered: changes, the
    * creation and destruction of store instances, navigations, NgRx events and
    * reloads. With `since`, the first `limit` entries after it; without, the
-   * newest `limit`. A store filter leaves out navigations, events and reloads; a path,
-   * method or confidence filter keeps only changes.
+   * newest `limit`; and the `total` that matched. A store filter leaves out
+   * navigations, events and reloads; a path, cause or confidence filter keeps
+   * only changes.
    */
   listEntries(sessionId: string | undefined, filter: EntryFilter) {
-    return page(matching(this.#session(sessionId), filter), filter).map((entry) =>
-      entry.kind === 'change' ?
-        { ...summarize(entry), paths: entry.patch.map((operation) => formatPath(parsePointer(operation.path))) }
-      : summarize(entry),
-    );
+    const { total, items } = page(matching(this.#session(sessionId), filter), filter);
+    return {
+      total,
+      entries: items.map((entry) =>
+        entry.kind === 'change' ?
+          { ...summarize(entry), paths: entry.patch.map((operation) => formatPath(parsePointer(operation.path))) }
+        : summarize(entry),
+      ),
+    };
   }
 
   /**
@@ -460,7 +462,7 @@ export class Sessions {
       confidence: counts(CONFIDENCE_LEVELS, confidence),
       stores: [...stores]
         .sort(([a, x], [b, y]) => y.changes - x.changes || (a < b ? -1 : a > b ? 1 : 0))
-        .map(([store, { changes, confidence }]) => ({ store, changes, confidence: counts(CONFIDENCE_LEVELS, confidence) })),
+        .map(([name, { changes, confidence }]) => ({ name, changes, confidence: counts(CONFIDENCE_LEVELS, confidence) })),
       // A stable sort: chains with the same count stay oldest first.
       chains: [...chains.values()]
         .sort((a, b) => b.count - a.count)
@@ -473,14 +475,15 @@ export class Sessions {
    * How the value at `path` in a store instance evolved: its value when the
    * instance was created, or at the oldest entry its state is known at if
    * its creation was dropped, then its value after each change that touched the
-   * path (as `list_changes`' path filter means it), with the change's cause.
+   * path (as `list_entries`' path filter means it), with the change's cause.
    * The store resolves as in `getState` without `at`; `since` and `limit`
    * page through the items as `listEntries` pages through entries.
    */
   pathHistory(sessionId: string | undefined, store: string, path: string, paging: Paging) {
     const session = this.#session(sessionId);
     const { start, changes } = history(session, this.#currentStore(session, store), path);
-    return page<HistoryItem>([start, ...changes], paging).map(withIsoTime);
+    const { total, items } = page<HistoryItem>([start, ...changes], paging);
+    return { total, items: items.map(withIsoTime) };
   }
 
   /**
@@ -496,22 +499,25 @@ export class Sessions {
     // An id the cap dropped starts at the newest entry before it, which has the same value: the instance's dropped changes are older than its start.
     const startId = since === undefined ? 0 : newestUpTo(session, this.#searchStart(session, since));
 
-    let start = full.start;
+    const { kind, ...first } = full.start;
+    let start: SearchStart = { ...first, from: kind };
     if (startId > start.id) {
       // The value at `since` is the value after the last change before it, since no other change touched the path.
       const before = full.changes.findLast((change) => change.id <= startId) ?? full.start;
       const time = session.log.get(startId)!.time;
-      start = { id: startId, kind: 'start', from: 'since', time, ...valueOrAbsent(valueOf(before)) };
+      start = { id: startId, from: 'since', time, ...valueOrAbsent(valueOf(before)) };
     }
     const changes = full.changes.filter((change) => change.id > start.id);
 
     const index = firstMeeting(condition, [start, ...changes].map(valueOf));
+    // The condition as it was understood, echoed in every answer.
+    const asked = 'matches' in condition ? { matches: condition.matches } : { equals: condition.equals };
     if (index === 0) {
-      return { found: 'already true' as const, id: start.id, from: start.from, time: iso(start.time), value: valueOf(start)! };
+      return { found: 'already true' as const, ...asked, id: start.id, from: start.from, time: iso(start.time), value: valueOf(start)! };
     }
-    if (index === -1) return { found: 'none' as const, start: start.id, changesTested: changes.length };
+    if (index === -1) return { found: 'none' as const, ...asked, searchedFrom: start.id, changesTested: changes.length };
     const match = changes[index - 1]!;
-    return { found: 'change' as const, id: match.id, time: iso(match.time), value: valueOf(match)!, cause: match.cause };
+    return { found: 'change' as const, ...asked, id: match.id, time: iso(match.time), value: valueOf(match)!, cause: match.cause };
   }
 
   /**
@@ -526,7 +532,7 @@ export class Sessions {
       return {
         ...summarize(entry),
         ...(entry.payload === undefined ? {} : { payload: entry.payload }),
-        ...(entry.cause === undefined ? {} : { cause: causeInFull(entry.cause) }),
+        ...(entry.cause === undefined ? {} : { origin: causeInFull(entry.cause) }),
       };
     }
     if (entry.kind !== 'change') return summarize(entry);
@@ -780,16 +786,20 @@ export class Sessions {
     };
     for (const entry of parsed.log) keep(session, entry);
     this.#sessions.set(id, session);
-    return { session: id, entries: session.log.size, exportedAt: new Date(parsed.exportedAt).toISOString() };
+    return { session: id, entryCount: session.log.size, exportedAt: new Date(parsed.exportedAt).toISOString() };
   }
 }
 
-/** What `list_changes` and `summarize_changes` keep of a log, before paging. */
+/** What `list_entries` and `summarize_entries` keep of a log, before paging. */
 export interface EntryMatch {
   /** A store instance id (`cart#2`) or a store name (`cart`, all its instances). */
   store?: string;
-  /** Changes with a call of this method (`checkout`, any store's, or `cart.checkout`, only that store's), or a `causedBy` label with this text, anywhere in their cause's chain. */
-  method?: string;
+  /**
+   * Changes with this link anywhere in their cause's chain: a call of this
+   * method (`checkout`, any store's, or `cart.checkout`, only that store's),
+   * an event of this type, or a `causedBy` label with this text.
+   */
+  cause?: string;
   /** Changes that touched this path, a parent of it or a child of it. */
   path?: string;
   /** Changes whose cause has one of these confidence levels. */
@@ -815,7 +825,7 @@ true satisfies Exclude<EntryKind, (typeof ENTRY_KINDS)[number]> extends never ? 
 /**
  * The entries of a session's log that `match` keeps, oldest first, before
  * `since` and `limit` page them. Linear in the log: each test is a lookup
- * in a set, apart from the method and path filters, which walk one change.
+ * in a set, apart from the cause and path filters, which walk one change.
  */
 function matching(session: Session, match: EntryMatch): LogEntry[] {
   const path = match.path === undefined ? undefined : parseStatePath(match.path);
@@ -827,23 +837,30 @@ function matching(session: Session, match: EntryMatch): LogEntry[] {
       (match.store === undefined || ('store' in entry && (entry.store.id === match.store || entry.store.name === match.store))) &&
       !('store' in entry && (excluded.has(entry.store.id) || excluded.has(entry.store.name))) &&
       (kind === undefined || kind.has(entry.kind)) &&
-      // Only changes have paths and causes; a path, method or confidence filter leaves out every other kind.
+      // Only changes have paths and causes; a path, cause or confidence filter leaves out every other kind.
       (confidence === undefined || (entry.kind === 'change' && confidence.has(entry.cause.confidence))) &&
-      (match.method === undefined || (entry.kind === 'change' && callsOf(entry.cause).some((call) => matchesMethod(call, match.method!)))) &&
+      (match.cause === undefined || (entry.kind === 'change' && callsOf(entry.cause).some((call) => matchesLink(call, match.cause!)))) &&
       (path === undefined || (entry.kind === 'change' && touches(entry, path))),
   );
 }
 
-/** A page of a list ordered by entry id: as `list_changes` pages its entries. */
+/** A page of a list ordered by entry id: as `list_entries` pages its entries. */
 export interface Paging {
   /** Only items after this entry id, or at or after this ISO time. */
   since?: number | string;
   limit?: number;
 }
 
-/** With `since`, the first `limit` items after it; without, the newest `limit`. */
-function page<Item extends { id: number; time: number }>(items: Item[], { since, limit = DEFAULT_LIST_LIMIT }: Paging): Item[] {
-  return since === undefined ? items.slice(-limit) : after(items, since).slice(0, limit);
+/**
+ * With `since`, the first `limit` items after it; without, the newest
+ * `limit`. `total` counts every item after `since`, not only the page.
+ */
+function page<Item extends { id: number; time: number }>(
+  items: Item[],
+  { since, limit = DEFAULT_LIST_LIMIT }: Paging,
+): { total: number; items: Item[] } {
+  const matched = after(items, since);
+  return { total: matched.length, items: since === undefined ? matched.slice(-limit) : matched.slice(0, limit) };
 }
 
 /** The items after entry id `since` (all of them for 0), or at or after ISO time `since`; all of them without `since`. */
@@ -854,7 +871,7 @@ function after<Item extends { id: number; time: number }>(items: Item[], since: 
   return items.filter((item) => item.time >= time);
 }
 
-/** How many chains `summarize_changes` gives, the most frequent first. */
+/** How many chains `summarize_entries` gives, the most frequent first. */
 const TOP_CHAINS = 20;
 
 function increment<Key>(counts: Map<Key, number>, key: Key): void {
@@ -909,8 +926,13 @@ const DEFAULT_LIST_LIMIT = 50;
 /** The value at a path at one point, or that the path has no value there (below a missing key or a `null`). */
 type ValueOrAbsent = { value: JsonValue } | { absent: true };
 
-/** The first item of `pathHistory`: the value where it starts. */
-type StartItem = { id: number; time: number; kind: 'start'; from: 'created' | 'oldest' | 'since' } & ValueOrAbsent;
+/**
+ * The first item of `pathHistory`: the value when the instance was created,
+ * or, if the cap dropped its creation, at the oldest entry the log still holds.
+ */
+type StartItem = { id: number; time: number; kind: 'created' | 'log start' } & ValueOrAbsent;
+/** Where `findFirst` starts: `pathHistory`'s first item, or the entry `since` names. */
+type SearchStart = { id: number; time: number; from: StartItem['kind'] | 'since' } & ValueOrAbsent;
 /** An item of `pathHistory` after the start: the value after a change that touched the path, with its cause. */
 type ChangeItem = { id: number; time: number; kind: 'change'; cause: ReturnType<typeof causeSummary> } & ValueOrAbsent;
 type HistoryItem = StartItem | ChangeItem;
@@ -927,8 +949,7 @@ function history(session: Session, target: StoreInstance, path: string): { start
   let state = stateAt(session, target, first.id);
   const start: StartItem = {
     id: first.id,
-    kind: 'start',
-    from: first.id === target.createdEntry ? 'created' : 'oldest',
+    kind: first.id === target.createdEntry ? 'created' : 'log start',
     time: first.time,
     ...valueOrAbsent(lookup(state, segments)),
   };
@@ -965,14 +986,11 @@ function withIsoTime<Item extends { time: number }>(item: Item): Omit<Item, 'tim
 }
 
 /**
- * What `find_first` tests a value with: one of a fixed set, so that no
- * code an agent sends runs in the daemon (ADR 11).
+ * What `find_first` tests a value with: a value it must equal (`null` and the
+ * tagged NaN included), or a regular expression a string must match. Only data
+ * comes in, so no code an agent sends runs in the daemon (ADR 11).
  */
-export type Condition =
-  | { type: 'equals'; value: JsonValue }
-  | { type: 'is null' }
-  | { type: 'is NaN' }
-  | { type: 'matches'; pattern: string; flags?: string };
+export type Condition = { equals: JsonValue } | { matches: string };
 
 /** How long `matches` may run its pattern over one search before it is refused, so a slow pattern can't hang the daemon. */
 const MATCHES_TIME_LIMIT_MS = 1000;
@@ -983,39 +1001,27 @@ const MATCHES_TIME_LIMIT_MS = 1000;
  * `matches` pattern is invalid, or runs longer than its time limit.
  */
 function firstMeeting(condition: Condition, values: (JsonValue | undefined)[]): number {
-  switch (condition.type) {
-    case 'equals':
-      return values.findIndex((value) => value !== undefined && jsonEqual(value, condition.value));
-    case 'is null':
-      return values.indexOf(null);
-    case 'is NaN': {
-      const nan = serialize(Number.NaN);
-      return values.findIndex((value) => value !== undefined && jsonEqual(value, nan));
-    }
-    case 'matches': {
-      const { pattern, flags } = condition;
-      try {
-        new RegExp(pattern, flags);
-      } catch (error) {
-        throw new QueryError(`The pattern is not a valid regular expression: ${(error as Error).message}`);
-      }
-      // The script is fixed: the pattern and values go in as data, so no code an agent sends runs (ADR 11).
-      // Only a timeout set on a script stops a regular expression that backtracks without end, so the search runs as one.
-      // `search` starts at the first character each time, where `test` would carry on from the last match under the `g` or `y` flag.
-      const strings = values.map((value) => (typeof value === 'string' ? value : null));
-      try {
-        return runInNewContext(
-          'const regex = new RegExp(pattern, flags); strings.findIndex((value) => value !== null && value.search(regex) !== -1)',
-          { strings, pattern, flags },
-          { timeout: MATCHES_TIME_LIMIT_MS },
-        ) as number;
-      } catch (error) {
-        if ((error as { code?: unknown }).code !== 'ERR_SCRIPT_EXECUTION_TIMEOUT') throw error;
-        throw new QueryError(
-          `The pattern ran for over ${MATCHES_TIME_LIMIT_MS / 1000} s without finishing, so the search was stopped. Simplify it, such as by removing nested repetition like \`(a+)+\`.`,
-        );
-      }
-    }
+  if (!('matches' in condition)) return values.findIndex((value) => value !== undefined && jsonEqual(value, condition.equals));
+  const pattern = condition.matches;
+  try {
+    new RegExp(pattern);
+  } catch (error) {
+    throw new QueryError(`The pattern is not a valid regular expression: ${(error as Error).message}`);
+  }
+  // The script is fixed: the pattern and values go in as data, so no code an agent sends runs (ADR 11).
+  // Only a timeout set on a script stops a regular expression that backtracks without end, so the search runs as one.
+  const strings = values.map((value) => (typeof value === 'string' ? value : null));
+  try {
+    return runInNewContext(
+      'const regex = new RegExp(pattern); strings.findIndex((value) => value !== null && value.search(regex) !== -1)',
+      { strings, pattern },
+      { timeout: MATCHES_TIME_LIMIT_MS },
+    ) as number;
+  } catch (error) {
+    if ((error as { code?: unknown }).code !== 'ERR_SCRIPT_EXECUTION_TIMEOUT') throw error;
+    throw new QueryError(
+      `The pattern ran for over ${MATCHES_TIME_LIMIT_MS / 1000} s without finishing, so the search was stopped. Simplify it, such as by removing nested repetition like \`(a+)+\`.`,
+    );
   }
 }
 
@@ -1041,7 +1047,7 @@ export const EXPORT_FORMAT_VERSION = 5;
 /** What `import_session` answers: the new imported session's id, its entry count and its ISO export time. */
 export interface ImportedSession {
   session: string;
-  entries: number;
+  entryCount: number;
   exportedAt: string;
 }
 
@@ -1298,13 +1304,14 @@ function isOptional(value: unknown, check: (value: unknown) => boolean): boolean
   return value === undefined || check(value);
 }
 
-/** What `list_changes` and `get_change` both say about a log entry. */
+/** What `list_entries` and `get_entry` both say about a log entry. */
 function summarize(entry: LogEntry) {
   const time = new Date(entry.time).toISOString();
   if (entry.kind === 'navigation') return { id: entry.id, kind: entry.kind, time, route: entry.route };
   if (entry.kind === 'event') {
     const summary = { id: entry.id, kind: entry.kind, time, event: entry.event };
-    return entry.cause === undefined ? summary : { ...summary, cause: causeSummary(entry.cause) };
+    // An event's guessed origin, not a cause: nothing is known to have dispatched it.
+    return entry.cause === undefined ? summary : { ...summary, origin: causeSummary(entry.cause) };
   }
   if (entry.kind === 'reload') return { id: entry.id, kind: entry.kind, time, url: entry.url ?? null };
   const summary = { id: entry.id, kind: entry.kind, store: entry.store.id, time };
@@ -1314,23 +1321,23 @@ function summarize(entry: LogEntry) {
 }
 
 /**
- * A cause as `list_changes` shows it: its confidence and the chain of method
+ * A cause as `list_entries` shows it: its confidence and the chain of method
  * calls and event types (`cart.checkout > [Order] placed`), or for an ambiguous
- * cause each candidate's.
+ * cause each candidate's, as `chains`.
  */
 function causeSummary(cause: Cause) {
   switch (cause.confidence) {
     case 'unknown':
       return { confidence: cause.confidence };
     case 'ambiguous':
-      return { confidence: cause.confidence, candidates: cause.candidates.map(chainOf) };
+      return { confidence: cause.confidence, chains: cause.candidates.map(chainOf) };
     case 'exact':
     case 'likely':
       return { confidence: cause.confidence, chain: chainOf(cause.calls) };
   }
 }
 
-/** A cause as `get_change` shows it: with each call's store and arguments, for its chain or each candidate's. */
+/** A cause as `get_entry` shows it: with each call's store and arguments, for its chain or each candidate's. */
 function causeInFull(cause: Cause) {
   switch (cause.confidence) {
     case 'unknown':
@@ -1357,16 +1364,16 @@ function qualifiedMethod(call: { storeId: string; method: string }): string {
 }
 
 /**
- * Whether a link matches `list_changes`' method filter: a method call by its
+ * Whether a link matches `list_entries`' cause filter: a method call by its
  * bare name (`checkout`, any store's) or qualified (`cart.checkout`, only that
- * store's), or a `causedBy` label by its exact text. Events never match.
+ * store's), an event by its exact type, or a `causedBy` label by its exact text.
  */
-function matchesMethod(call: Call, filter: string): boolean {
+function matchesLink(call: Call, filter: string): boolean {
   if ('method' in call) return call.method === filter || qualifiedMethod(call) === filter;
-  return !('event' in call) && call.label === filter;
+  return 'event' in call ? call.event === filter : call.label === filter;
 }
 
-/** Each call as `get_change` shows it: a method call's store, method and arguments, a `causedBy` label, or an event's type and payload. */
+/** Each call as `get_entry` shows it: a method call's store, method and arguments, a `causedBy` label, or an event's type and payload. */
 function callsInFull(calls: Call[]) {
   return calls.map((call) =>
     'method' in call ? { store: call.storeId, method: call.method, args: call.args }
@@ -1390,7 +1397,7 @@ function callsOf(cause: Cause): Call[] {
   }
 }
 
-/** One item of a diff, as `get_change` and `diff` give it: a changed path with its value before and after. */
+/** One item of a diff, as `get_entry` and `diff` give it: a changed path with its value before and after. */
 type DiffItem = { op: JsonPatchOperation['op']; path: string; before?: JsonValue; after?: JsonValue };
 
 /**

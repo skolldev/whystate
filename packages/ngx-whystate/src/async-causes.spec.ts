@@ -107,7 +107,7 @@ describe('async causes', () => {
         { kind: 'created' },
         { kind: 'change', store: 'catalog#1', cause: { confidence: 'likely', chain: 'catalog.load' } },
       ]);
-      expect(await seam.agent.call('get_change', { id: change!.id })).toMatchObject({
+      expect(await seam.agent.call('get_entry', { id: change!.id })).toMatchObject({
         cause: { confidence: 'likely', chain: 'catalog.load', calls: [{ store: 'catalog#1', method: 'load', args: ['apples'] }] },
       });
     });
@@ -123,7 +123,7 @@ describe('async causes', () => {
         { kind: 'change', store: 'shelf#1', cause: { confidence: 'exact', chain: 'shelf.restock' } },
         { kind: 'change', store: 'catalog#1', cause: { confidence: 'likely', chain: 'shelf.restock > catalog.load' } },
       ]);
-      expect(await seam.agent.call('get_change', { id: change!.id })).toMatchObject({
+      expect(await seam.agent.call('get_entry', { id: change!.id })).toMatchObject({
         cause: {
           calls: [
             { store: 'shelf#1', method: 'restock', args: ['fruit'] },
@@ -145,10 +145,10 @@ describe('async causes', () => {
 
       const [, first] = await seam.agent.entries([
         { kind: 'created' },
-        { kind: 'change', cause: { confidence: 'ambiguous', candidates: ['catalog.load', 'catalog.loadFeatured'] } },
+        { kind: 'change', cause: { confidence: 'ambiguous', chains: ['catalog.load', 'catalog.loadFeatured'] } },
         { kind: 'change', cause: { confidence: 'likely', chain: 'catalog.load' } },
       ]);
-      expect(await seam.agent.call('get_change', { id: first!.id })).toMatchObject({
+      expect(await seam.agent.call('get_entry', { id: first!.id })).toMatchObject({
         cause: {
           confidence: 'ambiguous',
           candidates: [
@@ -157,7 +157,7 @@ describe('async causes', () => {
           ],
         },
       });
-      expect(await seam.agent.call('list_changes', { method: 'loadFeatured' })).toMatchObject([{ id: first!.id }]);
+      expect(await seam.agent.call('list_entries', { cause: 'loadFeatured' })).toMatchObject({ entries: [{ id: first!.id }] });
     });
 
     it('marks a change unknown once the methods have settled, whether they resolved or rejected', async () => {
@@ -214,7 +214,7 @@ describe('async causes', () => {
         { kind: 'created' },
         { kind: 'change', cause: { confidence: 'likely', chain: 'catalog.search' } },
       ]);
-      expect(await seam.agent.call('get_change', { id: change!.id })).toMatchObject({
+      expect(await seam.agent.call('get_entry', { id: change!.id })).toMatchObject({
         cause: { confidence: 'likely', calls: [{ store: 'catalog#1', method: 'search', args: ['apples'] }] },
       });
     });
@@ -231,10 +231,10 @@ describe('async causes', () => {
 
       const [, first] = await seam.agent.entries([
         { kind: 'created' },
-        { kind: 'change', cause: { confidence: 'ambiguous', candidates: ['catalog.searchAll', 'catalog.searchAll'] } },
+        { kind: 'change', cause: { confidence: 'ambiguous', chains: ['catalog.searchAll', 'catalog.searchAll'] } },
         { kind: 'change', cause: { confidence: 'likely', chain: 'catalog.searchAll' } },
       ]);
-      expect(await seam.agent.call('get_change', { id: first!.id })).toMatchObject({
+      expect(await seam.agent.call('get_entry', { id: first!.id })).toMatchObject({
         cause: {
           candidates: [
             { calls: [{ method: 'searchAll', args: ['apples'] }] },

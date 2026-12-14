@@ -60,14 +60,14 @@ describe('event origins', () => {
     const [, , dispatched, launched] = await seam.agent.entries([
       { kind: 'created', store: 'fleet#1' },
       { kind: 'created', store: 'contracts#1' },
-      { kind: 'event', event: '[Contracts] planCommitted', cause: { confidence: 'likely', chain: 'contracts.commitPlan' } },
+      { kind: 'event', event: '[Contracts] planCommitted', origin: { confidence: 'likely', chain: 'contracts.commitPlan' } },
       { kind: 'change', store: 'fleet#1', cause: { confidence: 'likely', chain: 'contracts.commitPlan > [Contracts] planCommitted' } },
     ]);
 
-    expect(await seam.agent.call('get_change', { id: dispatched!.id })).toMatchObject({
-      cause: { confidence: 'likely', chain: 'contracts.commitPlan', calls: [{ store: 'contracts#1', method: 'commitPlan', args: ['p-1'] }] },
+    expect(await seam.agent.call('get_entry', { id: dispatched!.id })).toMatchObject({
+      origin: { confidence: 'likely', chain: 'contracts.commitPlan', calls: [{ store: 'contracts#1', method: 'commitPlan', args: ['p-1'] }] },
     });
-    expect((await seam.agent.call('list_changes', { method: 'commitPlan' })) as Entry[]).toMatchObject([
+    expect(((await seam.agent.call('list_entries', { cause: 'commitPlan' })) as { entries: Entry[] }).entries).toMatchObject([
       { id: launched!.id, kind: 'change' },
     ]);
   });
@@ -79,7 +79,7 @@ describe('event origins', () => {
     await seam.agent.entries([
       { kind: 'created', store: 'planner#1' },
       { kind: 'created', store: 'contracts#1' },
-      { kind: 'event', event: '[Contracts] planCommitted', cause: { confidence: 'likely', chain: 'contracts.commitPlan' } },
+      { kind: 'event', event: '[Contracts] planCommitted', origin: { confidence: 'likely', chain: 'contracts.commitPlan' } },
       { kind: 'event', event: '[Planner] draftCleared' },
       {
         kind: 'change',
@@ -96,7 +96,7 @@ describe('event origins', () => {
     await seam.agent.entries([
       { kind: 'created', store: 'planner#1' },
       { kind: 'created', store: 'contracts#1' },
-      { kind: 'event', event: '[Contracts] planCommitted', cause: { confidence: 'likely', chain: 'contracts.commitQueued' } },
+      { kind: 'event', event: '[Contracts] planCommitted', origin: { confidence: 'likely', chain: 'contracts.commitQueued' } },
       { kind: 'event', event: '[Planner] draftCleared' },
       {
         kind: 'change',
@@ -113,13 +113,13 @@ describe('event origins', () => {
     await seam.agent.entries([
       { kind: 'created', store: 'fleet#1' },
       { kind: 'created', store: 'contracts#1' },
-      { kind: 'event', event: '[Contracts] planCommitted', cause: { confidence: 'ambiguous', candidates: ['fleet.refuel', 'contracts.commitPlan'] } },
+      { kind: 'event', event: '[Contracts] planCommitted', origin: { confidence: 'ambiguous', chains: ['fleet.refuel', 'contracts.commitPlan'] } },
       {
         kind: 'change',
         store: 'fleet#1',
         cause: {
           confidence: 'ambiguous',
-          candidates: ['fleet.refuel > [Contracts] planCommitted', 'contracts.commitPlan > [Contracts] planCommitted'],
+          chains: ['fleet.refuel > [Contracts] planCommitted', 'contracts.commitPlan > [Contracts] planCommitted'],
         },
       },
     ]);
@@ -135,7 +135,7 @@ describe('event origins', () => {
       { kind: 'change', store: 'fleet#1', cause: { confidence: 'exact', chain: '[Contracts] planCommitted' } },
     ]);
 
-    expect(dispatched).not.toHaveProperty('cause');
-    expect(await seam.agent.call('get_change', { id: dispatched!.id })).not.toHaveProperty('cause');
+    expect(dispatched).not.toHaveProperty('origin');
+    expect(await seam.agent.call('get_entry', { id: dispatched!.id })).not.toHaveProperty('origin');
   });
 });

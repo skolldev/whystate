@@ -71,12 +71,12 @@ describe('route changes', () => {
       { kind: 'navigation', route: '/products' },
       { kind: 'change', store: 'cart#1', paths: ['coupon'], route: '/products' },
     ]);
-    expect(await seam.agent.call('get_change', { id: change!.id })).toMatchObject({
+    expect(await seam.agent.call('get_entry', { id: change!.id })).toMatchObject({
       id: change!.id,
       kind: 'change',
       route: '/products',
     });
-    expect(await seam.agent.call('get_change', { id: navigation!.id })).toMatchObject({
+    expect(await seam.agent.call('get_entry', { id: navigation!.id })).toMatchObject({
       id: navigation!.id,
       kind: 'navigation',
       route: '/products',
@@ -100,15 +100,17 @@ describe('route changes', () => {
       { kind: 'change', route: '/checkout?step=2' },
     ]);
     // A path filter keeps only that store's changes; each still says where it happened.
-    const coupons = await seam.agent.call('list_changes', { path: 'coupon' });
-    expect(coupons).toMatchObject([
-      { kind: 'change', route: null },
-      { kind: 'change', route: '/products' },
-      { kind: 'change', route: '/checkout?step=2' },
-    ]);
+    const coupons = await seam.agent.call('list_entries', { path: 'coupon' });
+    expect(coupons).toMatchObject({
+      entries: [
+        { kind: 'change', route: null },
+        { kind: 'change', route: '/products' },
+        { kind: 'change', route: '/checkout?step=2' },
+      ],
+    });
     expect(ids(coupons)).toEqual(ids([early, onProducts, onCheckout]));
     // A store filter leaves navigations out.
-    expect(ids(await seam.agent.call('list_changes', { store: 'cart' }))).toEqual(
+    expect(ids(await seam.agent.call('list_entries', { store: 'cart' }))).toEqual(
       ids([created, early, onProducts, onCheckout]),
     );
     // The state as of a navigation is the state the new page started with.
@@ -121,7 +123,7 @@ describe('route changes', () => {
     await router.navigateByUrl('/products');
     await router.navigateByUrl('/order');
 
-    await expect.poll(() => seam.agent.call('list_changes')).toMatchObject([
+    await seam.agent.entries([
       { kind: 'created', store: 'cart#1' },
       { kind: 'navigation', route: '/products' },
       { kind: 'navigation', route: '/order' },
@@ -135,6 +137,6 @@ describe('route changes', () => {
     TestBed.inject(CartStore).applyCoupon('SAVE10');
 
     await seam.agent.entries([{ kind: 'created' }, { kind: 'change', route: null }]);
-    expect(await seam.agent.call('list_changes')).toHaveLength(2);
+    expect(await seam.agent.call('list_entries')).toMatchObject({ total: 2, entries: [{}, {}] });
   });
 });

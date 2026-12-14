@@ -2,7 +2,7 @@ import { parseArgs, type ParseArgsOptionsConfig } from 'node:util';
 import { z } from 'zod';
 import { DEFAULT_PORT } from '@whystate/protocol';
 import { DaemonClient, errorMessage } from './daemon-api.ts';
-import { CLI_FRONT_END, tools, type Tool } from './tools.ts';
+import { CLI_FRONT_END, parseInput, tools, type Tool } from './tools.ts';
 
 /** How `whystate query` reads a flag's value for an input, from the input's schema. */
 type InputKind = 'text' | 'integer' | 'id or time' | 'list' | 'json';
@@ -17,7 +17,7 @@ interface Input {
 
 /**
  * `whystate query`: the tools for agents that can't use MCP, one call per run.
- * The tool's result goes to stdout as JSON; the daemon's notice, if any, and
+ * The tool's result goes to stdout as compact JSON; the daemon's notice, if any, and
  * every error go to stderr, and an error exits with 1. It never starts a
  * daemon: one it started would have no app connected (ADR 21).
  */
@@ -70,7 +70,7 @@ export async function runQuery(argv: string[]): Promise<void> {
       return fail(`whystate query ${tool.name}: --${input.name} is not JSON: ${errorMessage(error)}. ${helpHint}`);
     }
   }
-  const checked = z.object(tool.inputSchema ?? {}).safeParse(args);
+  const checked = parseInput(tool, args);
   if (!checked.success) {
     return fail(`whystate query ${tool.name}: ${flagNames(z.prettifyError(checked.error), inputs)}\n${helpHint}`);
   }
@@ -78,7 +78,7 @@ export async function runQuery(argv: string[]): Promise<void> {
   const daemon = new DaemonClient(port);
   try {
     const { result, notice } = await tool.run(checked.data, (query, input) => daemon.answer(query, input, { start: false }));
-    console.log(JSON.stringify(result, null, 2));
+    console.log(JSON.stringify(result));
     if (notice !== undefined) console.error(notice);
   } catch (error) {
     // Not process.exit(1): see runImport in cli.ts.
@@ -106,7 +106,7 @@ function inputsOf(tool: Tool): Input[] {
   return Object.entries(tool.inputSchema ?? {}).map(([name, schema]) => {
     let inner = schema as z.ZodType;
     let description = inner.description;
-    while (inner instanceof z.ZodOptional) {
+    while (inner instanceof z.ZodOptional || inner instanceof z.ZodDefault) {
       inner = inner.unwrap() as z.ZodType;
       description ??= inner.description;
     }

@@ -23,7 +23,7 @@ class ProductsPage {}
 interface Session {
   id: string;
   url: string | null;
-  mostRecentlyActive: boolean;
+  default: boolean;
   lastFocusedAt: string | null;
 }
 
@@ -88,9 +88,9 @@ describe('the default session', () => {
       `Answered from session ${first!.id} (${first!.url}), the most recently focused of 2 live sessions. Pass session to choose another; list_sessions lists them.`,
     ]);
     expect(await sessions()).toMatchObject(
-      expect.arrayContaining([expect.objectContaining({ id: first!.id, mostRecentlyActive: true })]),
+      expect.arrayContaining([expect.objectContaining({ id: first!.id, default: true })]),
     );
-    expect((await sessions()).filter((session) => session.mostRecentlyActive)).toHaveLength(1);
+    expect((await sessions()).filter((session) => session.default)).toHaveLength(1);
 
     // Naming the session is never a guess, so nothing is added.
     const named = await seam.agent.callWithNotes('get_state', { store: 'cart', path: 'total', session: first!.id });

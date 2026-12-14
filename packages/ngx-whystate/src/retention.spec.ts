@@ -79,22 +79,25 @@ describe('retention', () => {
       expect(await seam.agent.call('get_state', { store: 'clock' })).toEqual({ ticks: 50 });
       // The clock's creation and its oldest 33 ticks were dropped, leaving gaps between the ids.
       expect(ticks[0]!.id).toBeGreaterThan(light.id + 1);
-      expect(await seam.agent.call('list_changes', { store: 'settings' })).toMatchObject([
-        { id: created.id, kind: 'created' },
-        { id: dark.id, kind: 'change', paths: ['theme'] },
-        { id: light.id, kind: 'change', paths: ['theme'] },
-      ]);
+      expect(await seam.agent.call('list_entries', { store: 'settings' })).toMatchObject({
+        total: 3,
+        entries: [
+          { id: created.id, kind: 'created' },
+          { id: dark.id, kind: 'change', paths: ['theme'] },
+          { id: light.id, kind: 'change', paths: ['theme'] },
+        ],
+      });
     });
 
     it('lists the entries after a `since` in a gap, or at a time', async () => {
       const { entries, light, ticks } = await tickAround();
 
-      expect(ids(await seam.agent.call('list_changes', { since: light.id }))).toEqual(ids(ticks));
-      expect(ids(await seam.agent.call('list_changes', { since: light.id + 1 }))).toEqual(ids(ticks));
-      expect(ids(await seam.agent.call('list_changes', { since: ticks[0]!.id - 1, limit: 2 }))).toEqual(ids(ticks.slice(0, 2)));
+      expect(ids(await seam.agent.call('list_entries', { since: light.id }))).toEqual(ids(ticks));
+      expect(ids(await seam.agent.call('list_entries', { since: light.id + 1 }))).toEqual(ids(ticks));
+      expect(ids(await seam.agent.call('list_entries', { since: ticks[0]!.id - 1, limit: 2 }))).toEqual(ids(ticks.slice(0, 2)));
       // Everything runs synchronously, so any entry, settings' included, can share a millisecond with ticks[5].
       const sixthTick = ticks[5]!['time']!;
-      expect(ids(await seam.agent.call('list_changes', { since: sixthTick }))).toEqual(
+      expect(ids(await seam.agent.call('list_entries', { since: sixthTick }))).toEqual(
         ids(entries.filter((entry) => entry['time']! >= sixthTick)),
       );
     });
@@ -102,32 +105,34 @@ describe('retention', () => {
     it("gives each store's path_history from its own oldest entry", async () => {
       const { created, dark, light, ticks } = await tickAround();
 
-      expect(await seam.agent.call('path_history', { store: 'settings', path: 'theme' })).toMatchObject([
-        { id: created.id, kind: 'start', from: 'created', value: 'light' },
-        { id: dark.id, kind: 'change', value: 'dark' },
-        { id: light.id, kind: 'change', value: 'light' },
-      ]);
-      const clock = (await seam.agent.call('path_history', { store: 'clock', path: 'ticks' })) as Entry[];
-      expect(clock[0]).toMatchObject({ id: ticks[0]!.id, kind: 'start', from: 'oldest', value: 34 });
+      expect(await seam.agent.call('path_history', { store: 'settings', path: 'theme' })).toMatchObject({
+        items: [
+          { id: created.id, kind: 'created', value: 'light' },
+          { id: dark.id, kind: 'change', value: 'dark' },
+          { id: light.id, kind: 'change', value: 'light' },
+        ],
+      });
+      const clock = ((await seam.agent.call('path_history', { store: 'clock', path: 'ticks' })) as { items: Entry[] }).items;
+      expect(clock[0]).toMatchObject({ id: ticks[0]!.id, kind: 'log start', value: 34 });
       expect(clock.slice(1)).toMatchObject(ticks.slice(1).map((tick, index) => ({ id: tick.id, kind: 'change', value: 35 + index })));
     });
 
     it('finds the first change across the gaps', async () => {
       const { light, ticks } = await tickAround();
 
-      expect(await seam.agent.call('find_first', { store: 'settings', path: 'theme', condition: { type: 'equals', value: 'light' }, since: light.id - 1 })).toMatchObject({
+      expect(await seam.agent.call('find_first', { store: 'settings', path: 'theme', equals: 'light', since: light.id - 1 })).toMatchObject({
         found: 'change',
         id: light.id,
       });
-      expect(await seam.agent.call('find_first', { store: 'clock', path: 'ticks', condition: { type: 'equals', value: 40 } })).toMatchObject({
+      expect(await seam.agent.call('find_first', { store: 'clock', path: 'ticks', equals: 40 })).toMatchObject({
         found: 'change',
         id: ticks[6]!.id,
       });
       // A `since` dropped before the clock's oldest entry is the same as none.
-      expect(await seam.agent.call('find_first', { store: 'clock', path: 'ticks', condition: { type: 'equals', value: 34 }, since: light.id + 1 })).toMatchObject({
+      expect(await seam.agent.call('find_first', { store: 'clock', path: 'ticks', equals: 34, since: light.id + 1 })).toMatchObject({
         found: 'already true',
         id: ticks[0]!.id,
-        from: 'oldest',
+        from: 'log start',
       });
     });
 
@@ -138,15 +143,15 @@ describe('retention', () => {
       expect(await seam.agent.call('get_state', { store: 'settings', at: dark.id })).toEqual({ theme: 'dark' });
       expect(await seam.agent.call('get_state', { store: 'settings', at: newest.id })).toEqual({ theme: 'light' });
       expect(await seam.agent.call('get_state', { store: 'clock', at: ticks[3]!.id })).toEqual({ ticks: 37 });
-      expect(await seam.agent.call('diff', { store: 'settings', at1: created.id, at2: newest.id })).toEqual({
+      expect(await seam.agent.call('diff', { store: 'settings', from: created.id, to: newest.id })).toEqual({
         store: 'settings#1',
         diff: [],
       });
-      expect(await seam.agent.call('diff', { store: 'settings', at1: dark.id })).toEqual({
+      expect(await seam.agent.call('diff', { store: 'settings', from: dark.id })).toEqual({
         store: 'settings#1',
         diff: [{ op: 'replace', path: 'theme', before: 'dark', after: 'light' }],
       });
-      expect(await seam.agent.call('diff', { store: 'clock', at1: ticks[0]!.id, at2: newest.id })).toEqual({
+      expect(await seam.agent.call('diff', { store: 'clock', from: ticks[0]!.id, to: newest.id })).toEqual({
         store: 'clock#1',
         diff: [{ op: 'replace', path: 'ticks', before: 34, after: 50 }],
       });
@@ -156,7 +161,7 @@ describe('retention', () => {
       const { light, ticks } = await tickAround();
 
       const dropped = ticks[0]!.id - 1;
-      expect(await seam.agent.callError('get_change', { id: dropped })).toContain(`#${dropped} has been dropped from the log`);
+      expect(await seam.agent.callError('get_entry', { id: dropped })).toContain(`#${dropped} has been dropped from the log`);
       expect(await seam.agent.callError('get_state', { store: 'clock', at: dropped })).toContain(
         `The oldest entry of clock still in the log is #${ticks[0]!.id}.`,
       );
@@ -164,7 +169,7 @@ describe('retention', () => {
       expect(await seam.agent.callError('get_state', { store: 'clock', at: light.id })).toContain(
         `its state is known only from #${ticks[0]!.id}`,
       );
-      expect(await seam.agent.callError('diff', { store: 'clock', at1: light.id })).toContain(`its state is known only from #${ticks[0]!.id}`);
+      expect(await seam.agent.callError('diff', { store: 'clock', from: light.id })).toContain(`its state is known only from #${ticks[0]!.id}`);
     });
 
     it('exports and imports the log with its gaps', async () => {
@@ -172,10 +177,10 @@ describe('retention', () => {
       const answers = async (session?: string) => {
         const inSession = session === undefined ? {} : { session };
         return {
-          entries: await seam.agent.call('list_changes', inSession),
+          entries: await seam.agent.call('list_entries', inSession),
           clock: await seam.agent.call('path_history', { store: 'clock', path: 'ticks', ...inSession }),
           settings: await seam.agent.call('path_history', { store: 'settings', path: 'theme', ...inSession }),
-          since: await seam.agent.call('list_changes', { since: light.id + 1, ...inSession }),
+          since: await seam.agent.call('list_entries', { since: light.id + 1, ...inSession }),
           at: await seam.agent.call('get_state', { store: 'clock', at: ticks[2]!.id, ...inSession }),
           unknown: await seam.agent.callError('get_state', { store: 'clock', at: light.id, ...inSession }),
         };

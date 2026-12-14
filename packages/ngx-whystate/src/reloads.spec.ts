@@ -59,8 +59,8 @@ describe('reloads', () => {
     await changeAndReload();
 
     expect(await seam.agent.call('list_stores')).toMatchObject([
-      { store: 'cart#1', name: 'cart', instance: 1, alive: false },
-      { store: 'cart#2', name: 'cart', instance: 2, alive: true },
+      { id: 'cart#1', name: 'cart', destroyedAt: expect.any(String) },
+      { id: 'cart#2', name: 'cart', destroyedAt: null },
     ]);
     expect(await seam.agent.call('get_state', { store: 'cart', path: 'total' })).toBe(2);
   });
@@ -69,14 +69,14 @@ describe('reloads', () => {
     const [, beforeReload] = await changeAndReload();
 
     expect(
-      await seam.agent.call('find_first', { store: 'cart#1', path: 'total', condition: { type: 'equals', value: 1 } }),
+      await seam.agent.call('find_first', { store: 'cart#1', path: 'total', equals: 1 }),
     ).toMatchObject({ found: 'change', id: beforeReload!.id, value: 1 });
   });
 
   it('names both instances when diff compares a name across the reload', async () => {
     const [, beforeReload] = await changeAndReload();
 
-    const error = await seam.agent.callError('diff', { store: 'cart', at1: beforeReload!.id });
+    const error = await seam.agent.callError('diff', { store: 'cart', from: beforeReload!.id });
     expect(error).toContain('cart#1');
     expect(error).toContain('cart#2');
   });
@@ -130,12 +130,14 @@ describe('reloads', () => {
       link.restore();
 
       await expect.poll(() => seam.agent.call('get_state', { store: 'cart', path: 'total' }), reconnect).toBe(3);
-      expect(await seam.agent.call('list_changes')).toMatchObject([
-        { kind: 'created', store: 'cart#1' },
-        { kind: 'change', store: 'cart#1' },
-        { kind: 'change', store: 'cart#1' },
-      ]);
-      expect(await seam.agent.call('list_stores')).toMatchObject([{ store: 'cart#1', alive: true }]);
+      expect(await seam.agent.call('list_entries')).toMatchObject({
+        entries: [
+          { kind: 'created', store: 'cart#1' },
+          { kind: 'change', store: 'cart#1' },
+          { kind: 'change', store: 'cart#1' },
+        ],
+      });
+      expect(await seam.agent.call('list_stores')).toMatchObject([{ id: 'cart#1', destroyedAt: null }]);
     });
   });
 });

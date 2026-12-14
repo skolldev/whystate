@@ -18,7 +18,7 @@ const CartStore = signalStore(
 interface Session {
   id: string;
   connected: boolean;
-  mostRecentlyActive: boolean;
+  default: boolean;
 }
 
 describe('sessions', () => {
@@ -68,14 +68,14 @@ describe('sessions', () => {
     second.cart.add(2);
     await expect.poll(sessions).toHaveLength(2);
     await expect.poll(sessions).toMatchObject([
-      { connected: true, mostRecentlyActive: true },
-      { id: first!.id, connected: true, mostRecentlyActive: false },
+      { connected: true, default: true },
+      { id: first!.id, connected: true, default: false },
     ]);
 
     firstCart.add(10);
     await expect.poll(sessions).toMatchObject([
-      { id: first!.id, mostRecentlyActive: true },
-      { mostRecentlyActive: false },
+      { id: first!.id, default: true },
+      { default: false },
     ]);
     second.close();
   });
@@ -90,26 +90,26 @@ describe('sessions', () => {
     second.cart.add(2);
     await expect.poll(() => seam.agent.call('get_state', { store: 'cart', path: 'total' })).toBe(4);
 
-    expect(await seam.agent.call('list_stores')).toMatchObject([{ store: 'cart#1' }]);
+    expect(await seam.agent.call('list_stores')).toMatchObject([{ id: 'cart#1' }]);
     const [, secondFirst, secondLast] = await seam.agent.entries([
       { kind: 'created' },
       { kind: 'change' },
       { kind: 'change' },
     ]);
-    expect(await seam.agent.call('get_change', { id: secondLast!.id })).toMatchObject({
+    expect(await seam.agent.call('get_entry', { id: secondLast!.id })).toMatchObject({
       diff: [{ path: 'total', before: 2, after: 4 }],
     });
     expect(await seam.agent.call('get_state', { store: 'cart', at: secondFirst!.id, path: 'total' })).toBe(2);
 
     const session = first!.id;
-    expect(await seam.agent.call('list_stores', { session })).toMatchObject([{ store: 'cart#1' }]);
+    expect(await seam.agent.call('list_stores', { session })).toMatchObject([{ id: 'cart#1' }]);
     const [, firstChange] = await seam.agent.entries([{ kind: 'created' }, { kind: 'change' }], { session });
-    expect(await seam.agent.call('get_change', { id: firstChange!.id, session })).toMatchObject({
+    expect(await seam.agent.call('get_entry', { id: firstChange!.id, session })).toMatchObject({
       diff: [{ path: 'total', before: 0, after: 1 }],
     });
     expect(await seam.agent.call('get_state', { store: 'cart', path: 'total', session })).toBe(1);
     // The first tab's log is shorter, so the second tab's newest id isn't in it.
-    expect(await seam.agent.callError('get_change', { id: secondLast!.id, session })).toContain(
+    expect(await seam.agent.callError('get_entry', { id: secondLast!.id, session })).toContain(
       `No entry #${secondLast!.id}`,
     );
     expect(await seam.agent.callError('list_stores', { session: 'no-such-tab' })).toContain('No session no-such-tab');
@@ -139,10 +139,12 @@ describe('sessions', () => {
       { store: 'cart#2', kind: 'change' },
     ]);
     expect(await seam.agent.call('get_state', { store: 'cart#1', path: 'total', at: beforeReload!.id })).toBe(1);
-    expect(await seam.agent.call('path_history', { store: 'cart#1', path: 'total' })).toMatchObject([
-      { kind: 'start', from: 'created', value: 0 },
-      { kind: 'change', id: beforeReload!.id, value: 1 },
-    ]);
+    expect(await seam.agent.call('path_history', { store: 'cart#1', path: 'total' })).toMatchObject({
+      items: [
+        { kind: 'created', value: 0 },
+        { kind: 'change', id: beforeReload!.id, value: 1 },
+      ],
+    });
   });
 
   it('keeps the daemon and its history when the MCP server restarts', async () => {
@@ -151,7 +153,7 @@ describe('sessions', () => {
 
     await seam.reconnectAgent();
 
-    expect(await seam.agent.call('list_changes')).toEqual(before);
+    expect(await seam.agent.call('list_entries')).toEqual({ total: before.length, entries: before });
     expect(await seam.agent.call('get_state', { store: 'cart', path: 'total' })).toBe(1);
   });
 });

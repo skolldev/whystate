@@ -33,8 +33,8 @@ describe('store instances', () => {
     second.componentInstance.cart.add(4);
 
     await expect.poll(() => seam.agent.call('list_stores')).toMatchObject([
-      { store: 'cart#1', name: 'cart', instance: 1, component: 'CartComponent', alive: true },
-      { store: 'cart#2', name: 'cart', instance: 2, component: 'CartComponent', alive: true },
+      { id: 'cart#1', name: 'cart', component: 'CartComponent', destroyedAt: null },
+      { id: 'cart#2', name: 'cart', component: 'CartComponent', destroyedAt: null },
     ]);
     expect(await seam.agent.call('get_state', { store: 'cart#1' })).toEqual({ total: 3 });
     expect(await seam.agent.call('get_state', { store: 'cart#2' })).toEqual({ total: 4 });
@@ -48,8 +48,8 @@ describe('store instances', () => {
     second.componentInstance.cart.add(4);
 
     await expect.poll(() => seam.agent.call('list_stores')).toMatchObject([
-      { store: 'cart#1', component: 'CartComponent', alive: false, destroyedAt: expect.any(String) },
-      { store: 'cart#2', component: 'CartComponent', alive: true, destroyedAt: null },
+      { id: 'cart#1', component: 'CartComponent', destroyedAt: expect.any(String) },
+      { id: 'cart#2', component: 'CartComponent', destroyedAt: null },
     ]);
     const [created, , destroyed] = await seam.agent.entries([
       { store: 'cart#1', kind: 'created', component: 'CartComponent' },
@@ -58,7 +58,7 @@ describe('store instances', () => {
       { store: 'cart#2', kind: 'created', component: 'CartComponent' },
       { store: 'cart#2', kind: 'change', paths: ['total'] },
     ]);
-    expect(await seam.agent.call('get_change', { id: destroyed!.id })).toMatchObject({
+    expect(await seam.agent.call('get_entry', { id: destroyed!.id })).toMatchObject({
       id: destroyed!.id,
       store: 'cart#1',
       kind: 'destroyed',
