@@ -2,8 +2,8 @@ import { Observable, isObservable, queueScheduler, type SchedulerAction, type Su
 import { serialize, type Call, type Cause, type EventDispatch } from '@whystate/protocol';
 
 /**
- * The wrapped store methods running right now, and the NgRx events being
- * dispatched, outermost first. One stack for all inspected stores, so a method
+ * The wrapped store methods running right now, the NgRx events being
+ * dispatched, and the `causedBy` labels whose work is running, outermost first. One stack for all inspected stores, so a method
  * that calls into another store, or dispatches an event another store reduces,
  * shows up as a chain (`checkout > clearCart`, `checkout > [Order] placed`).
  * JavaScript runs one call at a time, so a change made while it is non-empty
@@ -62,6 +62,20 @@ export function dispatchTracked<T>(event: EventDispatch, dispatch: () => T): T {
   stack.push(event);
   try {
     return deliveriesTracked(dispatch);
+  } finally {
+    stack.pop();
+  }
+}
+
+/**
+ * Runs `fn` with `label` on the cause stack, so that the changes it makes
+ * synchronously, and the events it dispatches, have the label in their chain.
+ * A promise `fn` returns is not tracked: its later work isn't labelled.
+ */
+export function labelTracked<T>(label: string, fn: () => T): T {
+  stack.push({ label });
+  try {
+    return fn();
   } finally {
     stack.pop();
   }

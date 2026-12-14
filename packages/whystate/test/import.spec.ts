@@ -13,6 +13,14 @@ describe('importing an export', () => {
         { store: 'note#2', alive: true },
       ]);
     });
+
+    it('carries a causedBy label in a chain, and finds the change by it', async () => {
+      const [pinned] = await seam.entries({ method: 'pin shortcut' });
+      expect(pinned).toMatchObject({ kind: 'change', store: 'note#2', cause: { confidence: 'exact', chain: 'pin shortcut > pin' } });
+      expect(await seam.agent.call('get_change', { id: pinned!.id })).toMatchObject({
+        cause: { calls: [{ label: 'pin shortcut' }, { store: 'note#2', method: 'pin', args: [] }] },
+      });
+    });
   });
 
   describe('of a capped log', () => {

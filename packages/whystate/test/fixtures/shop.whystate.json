@@ -1,6 +1,6 @@
 {
   "format": "whystate-export",
-  "formatVersion": 3,
+  "formatVersion": 4,
   "whystateVersion": "0.1.1",
   "exportedAt": "2026-12-13T09:00:26.000Z",
   "session": {
@@ -642,6 +642,9 @@
       "cause": {
         "confidence": "exact",
         "calls": [
+          {
+            "label": "pin shortcut"
+          },
           {
             "storeId": "note#2",
             "method": "pin",

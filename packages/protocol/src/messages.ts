@@ -4,7 +4,7 @@ import type { JsonPatch, JsonValue } from './json-patch.ts';
  * Bumped on every breaking change to the messages below. The app sends it in
  * its `hello`; the daemon refuses apps that speak a different version.
  */
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 
 /** The daemon only listens on loopback. */
 export const DAEMON_HOST = '127.0.0.1';
@@ -121,11 +121,13 @@ export interface EventMessage extends EventDispatch {
 }
 
 /**
- * Why a change happened (ADR 16). Each chain is the wrapped method calls and
- * dispatched events that led to the change, outermost first, across stores.
+ * Why a change happened (ADR 16). Each chain is the wrapped method calls,
+ * dispatched events and `causedBy` labels that led to the change, outermost
+ * first, across stores.
  * - `exact`: made synchronously inside a wrapped store method, by a reducer
- *   while its event was dispatched, or by a `withEventHandlers` handler while
- *   its event was delivered; `calls` is the chain that led to it.
+ *   while its event was dispatched, by a `withEventHandlers` handler while
+ *   its event was delivered, or inside `causedBy`; `calls` is the chain that
+ *   led to it.
  * - `likely`: made outside any wrapped method while exactly one async method
  *   of the changed store instance was in flight; `calls` is the chain that
  *   started that method.
@@ -150,8 +152,8 @@ export type Cause =
  * import it, so keep it in step with `Cause` above.
  */
 export const CAUSE_GUIDE =
-  'A cause has a confidence: `exact` when the change was made synchronously inside a store method, by a `withReducer` handler of an NgRx event, or by a `withEventHandlers` handler of one, ' +
-  'with the chain of method calls and dispatched events that led to it, outermost first, across stores ' +
+  'A cause has a confidence: `exact` when the change was made synchronously inside a store method, by a `withReducer` handler of an NgRx event, by a `withEventHandlers` handler of one, or inside `causedBy`, ' +
+  'with the chain of method calls, dispatched events and labels that led to it, outermost first, across stores ' +
   '(`checkout > clearCart`, or `checkout > [Order] placed` for a reducer or handler of the event `[Order] placed` that `checkout` dispatched; ' +
   'an event a handler emits, or a service dispatches synchronously in reaction, comes after the event it reacts to: `[Clock] ticked > [Fleet] arrived`); ' +
   '`likely` when it was made later, after an `await` or inside an `rxMethod` pipeline, while exactly one async method of that store instance was still running, ' +
@@ -159,11 +161,15 @@ export const CAUSE_GUIDE =
   '`ambiguous` when several were running, with each candidate\'s chain and no way to tell which one made the change; ' +
   '`unknown` when it was made outside any method with none running, ' +
   'or when the state changed without a `patchState` at all, such as `withLinkedState` following another store\'s state: such a change is recorded on its own soon after, whatever method is running, and a `patchState` made before then includes it in its own change. ' +
+  'A chain can also hold a label the app put on work no method call explains, with `causedBy(label, fn)` (such as a timer or a DOM listener): it is a link like a method call, so a change made synchronously inside it is `exact` (`telemetry sampler > applyTelemetry`, or `telemetry sampler` alone for a `patchState` made directly inside it); work it starts that runs later, after an `await` or on a timer, does not carry the label. ' +
   'An async method is one that returned a promise, running until it settles, or an `rxMethod` call with a plain value, running until the work it started then completes, errors or is cancelled. ' +
   'Work an `rxMethod` starts later (after `debounceTime`, queued by `concatMap`, or from a signal or observable input) belongs to no running call, so its changes are `unknown`.';
 
-/** One link of a cause's chain: a call of a wrapped store method, or an NgRx event being dispatched. */
-export type Call = MethodCall | EventDispatch;
+/**
+ * One link of a cause's chain: a call of a wrapped store method, an NgRx event
+ * being dispatched, or a label the app put on the work it ran with `causedBy`.
+ */
+export type Call = MethodCall | EventDispatch | CauseLabel;
 
 /** One call of a wrapped store method. */
 export interface MethodCall {
@@ -180,6 +186,11 @@ export interface EventDispatch {
   event: string;
   /** The event's payload, serialized like state. Absent for an event without one. */
   payload?: JsonValue;
+}
+
+/** A label in a cause's chain: work the app ran with `causedBy(label, fn)`, such as `telemetry sampler`. */
+export interface CauseLabel {
+  label: string;
 }
 
 /** How many changes of a store instance go by between full snapshots, unless the app overrides it. */

@@ -1,11 +1,13 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { injectDispatch } from '@ngrx/signals/events';
+import { causedBy } from 'ngx-whystate';
 import { CartStore, cartEvents } from './cart.store';
 import { CatalogStore } from './catalog.store';
 
 @Component({
   selector: 'app-shop',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { '(document:keydown.escape)': 'emptyCart()' },
   template: `
     <h1>Fruit shop</h1>
 
@@ -45,6 +47,7 @@ import { CatalogStore } from './catalog.store';
       <p>Total: <output aria-label="Total">{{ cartStore.total() }}</output></p>
       <p>Orders: <output aria-label="Orders">{{ cartStore.orders() }}</output></p>
       <button type="button" (click)="cartStore.checkout()" [disabled]="cartStore.items().length === 0">Checkout</button>
+      <p>Press Escape to empty the cart.</p>
     </section>
   `,
 })
@@ -53,6 +56,14 @@ export class Shop {
   protected readonly cartStore = inject(CartStore);
   protected readonly cart = injectDispatch(cartEvents);
   protected readonly query = signal('');
+
+  /**
+   * Empties the cart from a DOM listener rather than a store method, so the
+   * change is named with `causedBy`: its chain is `Escape key > [Cart] cleared`.
+   */
+  protected emptyCart(): void {
+    causedBy('Escape key', () => this.cart.cleared());
+  }
 
   /** Starts a search and loads the featured products at once, so both are in flight together. */
   protected refresh(): void {

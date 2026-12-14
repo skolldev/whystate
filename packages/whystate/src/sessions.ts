@@ -15,6 +15,7 @@ import {
   type Call,
   type EventDispatch,
   type HelloMessage,
+  type CauseLabel,
   type MethodCall,
 } from '@whystate/protocol';
 import { WHYSTATE_VERSION } from './version.ts';
@@ -403,7 +404,9 @@ export class Sessions {
           ('store' in entry && (entry.store.id === filter.store || entry.store.name === filter.store))) &&
         // Only changes have paths and causes; a path or method filter leaves out every other kind.
         (filter.method === undefined ||
-          (entry.kind === 'change' && callsOf(entry.cause).some((call) => 'method' in call && call.method === filter.method))) &&
+          (entry.kind === 'change' && callsOf(entry.cause).some(
+            (call) => ('method' in call && call.method === filter.method) || ('label' in call && call.label === filter.method),
+          ))) &&
         (path === undefined || (entry.kind === 'change' && touches(entry, path))),
     );
     return page(matches, filter).map((entry) =>
@@ -717,7 +720,7 @@ export class Sessions {
 export interface EntryFilter extends Paging {
   /** A store instance id (`cart#2`) or a store name (`cart`, all its instances). */
   store?: string;
-  /** Changes with a call of this method anywhere in their cause's chain. */
+  /** Changes with a call of this method, or a `causedBy` label with this text, anywhere in their cause's chain. */
   method?: string;
   /** Changes that touched this path, a parent of it or a child of it. */
   path?: string;
@@ -874,7 +877,7 @@ const EXPORT_FORMAT = 'whystate-export';
  * The version of the export format. Bump it on any change to {@link SessionExport}:
  * an export in any other version is refused, with no migration during 0.x (ADR 29).
  */
-export const EXPORT_FORMAT_VERSION = 3;
+export const EXPORT_FORMAT_VERSION = 4;
 
 /** What `import_session` answers: the new imported session's id, its entry count and its ISO export time. */
 export interface ImportedSession {
@@ -1171,13 +1174,14 @@ function causeInFull(cause: Cause) {
 }
 
 function chainOf(calls: Call[]): string {
-  return calls.map((call) => ('method' in call ? call.method : call.event)).join(' > ');
+  return calls.map((call) => ('method' in call ? call.method : 'label' in call ? call.label : call.event)).join(' > ');
 }
 
-/** Each call as `get_change` shows it: a method call's store, method and arguments, or an event's type and payload. */
+/** Each call as `get_change` shows it: a method call's store, method and arguments, a `causedBy` label, or an event's type and payload. */
 function callsInFull(calls: Call[]) {
   return calls.map((call) =>
     'method' in call ? { store: call.storeId, method: call.method, args: call.args }
+    : 'label' in call ? { label: call.label }
     : call.payload === undefined ? { event: call.event }
     : { event: call.event, payload: call.payload },
   );
@@ -1389,9 +1393,17 @@ function isCause(value: unknown): value is Cause {
   }
 }
 
-/** Whether `value` is a non-empty chain of method calls and event dispatches. */
+/** Whether `value` is a non-empty chain of method calls, event dispatches and `causedBy` labels. */
 function isChain(value: unknown): value is Call[] {
-  return Array.isArray(value) && value.length > 0 && value.every((call: unknown) => isMethodCall(call) || isEventDispatch(call));
+  return (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.every((call: unknown) => isMethodCall(call) || isEventDispatch(call) || isCauseLabel(call))
+  );
+}
+
+function isCauseLabel(value: unknown): value is CauseLabel {
+  return typeof value === 'object' && value !== null && typeof (value as { label?: unknown }).label === 'string';
 }
 
 function isMethodCall(value: unknown): value is MethodCall {

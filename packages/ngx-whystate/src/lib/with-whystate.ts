@@ -33,7 +33,8 @@ export interface WithWhyStateOptions {
  * through the `store` a `withMethods()` factory received calls the original,
  * so the chain shows only the outer method. Calls from hooks before withWhyState(),
  * and a `signalMethod` bound to a signal, aren't seen: their changes are
- * `unknown` (README, "When the cause is unknown").
+ * `unknown` (README, "When the cause is unknown"), unless the app names the
+ * work with `causedBy()`.
  *
  * A change made later by a method's async work, after an `await` or inside an
  * `rxMethod` pipeline, is put down to the method calls of this instance still
@@ -154,7 +155,7 @@ function recordStore<Input extends SignalStoreFeatureResult>(
               `Either the store defines methods after withWhyState() (move it to the end of the store), ` +
               `or the change came from a hook, an effect, a signalMethod or rxMethod bound to a signal, ` +
               `a timer, a DOM listener, or async work after a delay or debounce; ` +
-              `see "When the cause is unknown" in the ngx-whystate README.`,
+              `name such work with causedBy(label, fn), and see "When the cause is unknown" in the ngx-whystate README.`,
           );
         }
       });

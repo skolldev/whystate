@@ -81,7 +81,19 @@ export class FleetPage {
 }
 ```
 
-A way to name the other writes, such as a `signalMethod` bound to a signal, is planned (#166).
+Where the work can't move out of the store, or has no method to call, such as a `signalMethod` bound to a signal, a timer or a DOM listener, name it with `causedBy(label, fn)`. It runs `fn` and returns its result; every change made synchronously while it runs, and every NgRx event dispatched, has the label in its chain, as `exact`:
+
+```ts
+import { causedBy } from 'ngx-whystate';
+
+// A method called inside it: the chain is `telemetry sampler > applyTelemetry`.
+interval(250).subscribe(() => causedBy('telemetry sampler', () => fleet.applyTelemetry(sample())));
+
+// A signalMethod bound to a signal, from inside the store: the chain is `track position`.
+track: signalMethod<Position>((position) => causedBy('track position', () => patchState(store, { position }))),
+```
+
+It nests like a method call: inside a method, it comes after the method (`load > cache refill`). `list_changes`' `method` filter finds the changes it labels by the label's exact text. It covers synchronous work only: a promise `fn` returns isn't tracked, so a change made after an `await` inside `fn` doesn't carry the label. Outside dev mode it only calls `fn`.
 
 ## What the event log holds
 
@@ -107,7 +119,7 @@ Exclude sensitive data, such as tokens, passwords or personal details, before yo
 
 ## Demo
 
-`packages/demo` is a small fruit shop that shows every kind of cause: a search `rxMethod` and an async `loadFeatured` (`exact`, then `likely`, or `ambiguous` with both in flight), a cart driven by the NgRx events plugin (each reducer change has its event as its `exact` cause), and a `checkout` method that calls into the catalog and dispatches an event (nested chains such as `checkout > recordSale` and `checkout > [Cart] cleared`).
+`packages/demo` is a small fruit shop that shows every kind of cause: a search `rxMethod` and an async `loadFeatured` (`exact`, then `likely`, or `ambiguous` with both in flight), a cart driven by the NgRx events plugin (each reducer change has its event as its `exact` cause), and a `checkout` method that calls into the catalog and dispatches an event (nested chains such as `checkout > recordSale` and `checkout > [Cart] cleared`)), and an Escape key listener that empties the cart, named with `causedBy` (`Escape key > [Cart] cleared`).
 
 1. Start the daemon: `pnpm --filter whystate exec node --conditions=source src/cli.ts`. It listens on port 4747.
 2. Start the demo app in dev mode: `pnpm --filter @whystate/demo start`, and open http://localhost:4200/. It connects to the daemon on 4747; to use one on another port, open it with the daemon's address, e.g. `http://localhost:4200/?daemon=ws://127.0.0.1:5000/app`.

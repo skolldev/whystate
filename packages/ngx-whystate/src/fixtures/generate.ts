@@ -13,7 +13,7 @@ import { dirname, join } from 'node:path';
 import { Component, Injectable, inject } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { patchState, signalStore, withMethods, withState } from '@ngrx/signals';
-import { provideWhyState, withWhyState } from '../public-api';
+import { causedBy, provideWhyState, withWhyState } from '../public-api';
 import type { SessionExport } from 'whystate/src/sessions.ts';
 import { connectAgent, startDaemon, type Agent, type Daemon } from '../testing/harness';
 
@@ -177,7 +177,8 @@ describe('seam 3 fixtures', () => {
     first.destroy();
     const second = TestBed.createComponent(NoteComponent);
     second.componentInstance.note.write('leave at the door');
-    second.componentInstance.note.pin();
+    // A causedBy label in the chain.
+    causedBy('pin shortcut', () => second.componentInstance.note.pin());
 
     // likely: one async method in flight.
     const shipping = cart.quoteShipping('Rome');
