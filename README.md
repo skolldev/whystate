@@ -119,7 +119,7 @@ interval(250).subscribe(() => causedBy('telemetry sampler', () => fleet.applyTel
 track: signalMethod<Position>((position) => causedBy('track position', () => patchState(store, { position }))),
 ```
 
-It nests like a method call: inside a method, it comes after the method (`fleet.load > cache refill`). `list_changes`' `method` filter finds the changes it labels by the label's exact text. It covers synchronous work only: a promise `fn` returns isn't tracked, so a change made after an `await` inside `fn` doesn't carry the label. An async store method called inside it is tracked as usual, with the label in its chain: its later changes are `likely`, `telemetry sampler > fleet.load`. Outside dev mode it only calls `fn`.
+It nests like a method call: inside a method, it comes after the method (`fleet.load > cache refill`). `list_changes`' `method` filter finds the changes it labels by the label's exact text. It covers synchronous work only: a promise `fn` returns isn't tracked, so a change made after an `await` inside `fn` doesn't carry the label. An async store method called inside it is tracked as usual, with the label in its chain: its later changes are `likely`, `telemetry sampler > fleet.load`. Outside dev mode it only calls `fn`: that stub is the one piece of ngx-whystate a production build keeps, so ngx-whystate is listed in the build's third-party licenses.
 
 ## What the event log holds
 

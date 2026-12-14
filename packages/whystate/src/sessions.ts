@@ -643,11 +643,15 @@ export class Sessions {
     const live = [...this.#sessions.values()].filter((session) => session.imported === undefined);
     if (live.length < 2) return undefined;
     const chosen = this.#defaultLive()!;
+    // A live session whose tab has closed still counts, since it could reconnect; say so, or "2 live sessions" reads as two open tabs.
+    const connected = live.filter((session) => session.sockets > 0).length;
+    const of = connected === live.length ? `${live.length} live sessions` : `${live.length} live sessions, ${connected} of them connected`;
     const how =
       chosen.lastFocusedAt === undefined
-        ? `the most recently active of ${live.length} live sessions, none of which has had focus`
-        : `the most recently focused of ${live.length} live sessions`;
-    return `Answered from session ${chosen.id} (${chosen.url ?? 'URL unknown'}), ${how}. Pass session to choose another; list_sessions lists them.`;
+        ? `the most recently active of ${of}, none of which has had focus`
+        : `the most recently focused of ${of}`;
+    const state = chosen.sockets > 0 ? '' : ', not connected';
+    return `Answered from session ${chosen.id} (${chosen.url ?? 'URL unknown'}${state}), ${how}. Pass session to choose another; list_sessions lists them.`;
   }
 
   /** The session with the given id, or the default one (see {@link #defaultLive}). */

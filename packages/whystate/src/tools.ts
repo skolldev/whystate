@@ -122,7 +122,7 @@ export function tools(frontEnd: FrontEnd): Tool[] {
       .optional()
       .describe(`Only ${what} after this entry id (0 for the start of the log), or at or after this ISO time.`);
   const limit = (what: string) =>
-    z.number().int().positive().max(1000).optional().describe(`At most this many ${what}. Defaults to 50.`);
+    z.number().int().positive().max(1000).optional().describe(`At most this many ${what}, up to 1000. Defaults to 50.`);
 
   /** The filters list_changes and summarize_changes share. */
   const entryFilters = {

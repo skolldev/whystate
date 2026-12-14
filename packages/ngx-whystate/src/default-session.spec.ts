@@ -119,6 +119,28 @@ describe('the default session', () => {
     second.close();
   });
 
+  it('says how many live sessions are still connected once a tab has closed', async () => {
+    const firstCart = openApp();
+    firstCart.add(1);
+    await expect.poll(sessions).toHaveLength(1);
+    const [first] = await sessions();
+    window.dispatchEvent(new Event('focus'));
+    await expect.poll(sessions).toMatchObject([{ id: first!.id, lastFocusedAt: expect.any(String) }]);
+
+    const second = openSecondTab();
+    second.cart.add(2);
+    await expect.poll(sessions).toHaveLength(2);
+    second.close();
+    await expect
+      .poll(async () => (await sessions()).find((session) => session.id !== first!.id))
+      .toMatchObject({ connected: false });
+
+    const { notes } = await seam.agent.callWithNotes('get_state', { store: 'cart', path: 'total' });
+    expect(notes).toEqual([
+      `Answered from session ${first!.id} (${first!.url}), the most recently focused of 2 live sessions, 1 of them connected. Pass session to choose another; list_sessions lists them.`,
+    ]);
+  });
+
   it('adds no notice with one tab open', async () => {
     openApp().add(1);
     await expect.poll(sessions).toHaveLength(1);
