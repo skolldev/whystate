@@ -58,7 +58,8 @@ test('an agent sees every change the demo app makes, with its cause and confiden
   // whystate's, NgRx's or Angular's trimmed, as the dev server names their
   // files: NgRx and Angular from Vite's prebundled dependencies (`vite/deps/`),
   // whystate, which the demo excludes from prebundling, from the app's bundle.
-  const search = entries.find((entry) => entry.kind === 'change' && entry['store'] === 'catalog#1')!;
+  // Only a real dev server names files this way, so seam 1 can't check it.
+  const search = entries.find((entry) => entry.kind === 'change' && (entry['cause'] as { chain?: string } | undefined)?.chain === 'catalog.search')!;
   const { stack } = (await agent.call('get_change', { id: search.id })) as { stack: string };
   const [first] = stack.split('\n');
   expect(stack).not.toMatch(/captureStack/);

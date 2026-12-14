@@ -320,9 +320,9 @@ function captureStack(): string {
   const lines = stack.split('\n');
   // V8 starts with a header line (`Error`); Firefox and Safari don't.
   if (lines[0]?.startsWith('Error')) lines.shift();
-  const own = frameFile(lines[0]);
+  const whystateFile = frameFile(lines[0]);
   let start = 0;
-  while (own !== undefined && start < lines.length && frameFile(lines[start]) === own) start += 1;
+  while (whystateFile !== undefined && start < lines.length && frameFile(lines[start]) === whystateFile) start += 1;
   if (!isInternal(lines[start])) start = 0;
   const first = lines.findIndex((line, index) => index >= start && line.trim() !== '' && !isInternal(line));
   return (first === -1 ? lines : lines.slice(first, first + STACK_FRAMES)).join('\n');
@@ -335,10 +335,12 @@ function isInternal(line: string | undefined): boolean {
 /**
  * The file (a URL or a path, with any query) a stack frame's line names, or
  * undefined if it names none. Reads V8's `    at f (file:1:2)` and
- * `    at file:1:2`, and Firefox's and Safari's `f@file:1:2`.
+ * `    at file:1:2`, Firefox's and Safari's `f@file:1:2`, and a bare
+ * `file:1:2`, as Safari may give an anonymous function.
  */
 function frameFile(line: string | undefined): string | undefined {
-  return /[\s(@]([^\s()]+?):\d+:\d+\)?$/.exec(line?.trimEnd() ?? '')?.[1];
+  const text = line?.trimEnd() ?? '';
+  return (/[\s(@]([^\s()]+?):\d+:\d+\)?$/.exec(text) ?? /^([^\s()]+?):\d+:\d+$/.exec(text))?.[1];
 }
 
 /**
