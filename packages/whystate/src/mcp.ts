@@ -145,7 +145,7 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
           .describe(
             'Only changes caused by a call of this store method, such as `checkout`, anywhere in their chain: directly, or through the methods it called and the events it dispatched. ' +
               'Also matches a `causedBy` label with exactly this text, such as `telemetry sampler`. ' +
-              'An `ambiguous` change matches if the method is in any of its candidates\' chains.',
+              'An `ambiguous` change matches if the method or label is in any of its candidates\' chains.',
           ),
         path: z
           .string()

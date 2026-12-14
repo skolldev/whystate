@@ -18,7 +18,9 @@ import { labelTracked } from './cause-stack';
  *
  * It covers synchronous work only. A promise `fn` returns is not tracked, so
  * changes made after an `await` inside `fn`, or after a timer it starts, are
- * not labelled. Outside dev mode it only calls `fn`.
+ * not labelled. An async store method called inside it is tracked as usual,
+ * with the label in its chain, so its later changes are `likely`,
+ * `telemetry sampler > load`. Outside dev mode it only calls `fn`.
  */
 export function causedBy<T>(label: string, fn: () => T): T {
   // The work sits inside the check, so production bundles drop it (see provideWhyState).

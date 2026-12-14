@@ -8,6 +8,7 @@ import {
   serialize,
   type AppMessage,
   type Cause,
+  type CauseLabel,
   type ChangeMessage,
   type JsonPatch,
   type JsonPatchOperation,
@@ -15,7 +16,6 @@ import {
   type Call,
   type EventDispatch,
   type HelloMessage,
-  type CauseLabel,
   type MethodCall,
 } from '@whystate/protocol';
 import { WHYSTATE_VERSION } from './version.ts';
@@ -405,7 +405,7 @@ export class Sessions {
         // Only changes have paths and causes; a path or method filter leaves out every other kind.
         (filter.method === undefined ||
           (entry.kind === 'change' && callsOf(entry.cause).some(
-            (call) => ('method' in call && call.method === filter.method) || ('label' in call && call.label === filter.method),
+            (call) => ('method' in call ? call.method : 'event' in call ? undefined : call.label) === filter.method,
           ))) &&
         (path === undefined || (entry.kind === 'change' && touches(entry, path))),
     );
@@ -1174,16 +1174,17 @@ function causeInFull(cause: Cause) {
 }
 
 function chainOf(calls: Call[]): string {
-  return calls.map((call) => ('method' in call ? call.method : 'label' in call ? call.label : call.event)).join(' > ');
+  return calls.map((call) => ('method' in call ? call.method : 'event' in call ? call.event : call.label)).join(' > ');
 }
 
 /** Each call as `get_change` shows it: a method call's store, method and arguments, a `causedBy` label, or an event's type and payload. */
 function callsInFull(calls: Call[]) {
   return calls.map((call) =>
     'method' in call ? { store: call.storeId, method: call.method, args: call.args }
-    : 'label' in call ? { label: call.label }
-    : call.payload === undefined ? { event: call.event }
-    : { event: call.event, payload: call.payload },
+    : 'event' in call ?
+      call.payload === undefined ? { event: call.event }
+      : { event: call.event, payload: call.payload }
+    : { label: call.label },
   );
 }
 
@@ -1402,8 +1403,15 @@ function isChain(value: unknown): value is Call[] {
   );
 }
 
+/** A label alone: a link that also has a `method` or an `event` must be a valid method call or event, which the links' readers check first. */
 function isCauseLabel(value: unknown): value is CauseLabel {
-  return typeof value === 'object' && value !== null && typeof (value as { label?: unknown }).label === 'string';
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as { label?: unknown }).label === 'string' &&
+    !('method' in value) &&
+    !('event' in value)
+  );
 }
 
 function isMethodCall(value: unknown): value is MethodCall {

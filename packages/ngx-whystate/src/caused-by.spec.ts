@@ -17,7 +17,7 @@ const FleetStore = signalStore(
       patchState(store, { speed });
     },
     steer(heading: number): void {
-      causedBy('autopilot', () => patchState(store, { heading }));
+      causedBy('sampler', () => patchState(store, { heading }));
     },
     resetAll(): void {
       dispatcher.dispatch(reset({ speed: 0 }));
@@ -65,7 +65,7 @@ describe('causedBy', () => {
 
     await seam.agent.entries([
       { kind: 'created', store: 'fleet#1' },
-      { kind: 'change', store: 'fleet#1', cause: { confidence: 'exact', chain: 'steer > autopilot' } },
+      { kind: 'change', store: 'fleet#1', cause: { confidence: 'exact', chain: 'steer > sampler' } },
     ]);
   });
 
@@ -93,10 +93,9 @@ describe('causedBy', () => {
       { kind: 'created', store: 'fleet#1' },
       { kind: 'change', store: 'fleet#1', cause: { confidence: 'exact', chain: 'sampler > applyTelemetry' } },
       { kind: 'change', store: 'fleet#1', cause: { confidence: 'exact', chain: 'applyTelemetry' } },
-      { kind: 'change', store: 'fleet#1', cause: { confidence: 'exact', chain: 'steer > autopilot' } },
+      { kind: 'change', store: 'fleet#1', cause: { confidence: 'exact', chain: 'steer > sampler' } },
     ]);
-    expect(ids(await seam.agent.call('list_changes', { method: 'sampler' }))).toEqual(ids([labelled]));
-    expect(ids(await seam.agent.call('list_changes', { method: 'autopilot' }))).toEqual(ids([steered]));
+    expect(ids(await seam.agent.call('list_changes', { method: 'sampler' }))).toEqual(ids([labelled, steered]));
   });
 
   it('does not label a change made after an await inside it', async () => {
