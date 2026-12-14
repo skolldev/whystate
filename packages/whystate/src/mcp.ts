@@ -9,6 +9,7 @@ import {
   ARRAY_DIFF_POINTER,
   CAUSE_GUIDE,
   CAUSE_GUIDE_POINTER,
+  CONFIDENCE_LEVELS,
   STATE_PATH_GUIDE,
   STATE_PATH_POINTER,
   TAGGED_VALUES_GUIDE,
@@ -16,10 +17,10 @@ import {
 } from '@whystate/protocol';
 import { DaemonClient, errorMessage, type Answer } from './daemon-api.ts';
 import { importFile } from './import-file.ts';
-import type { SessionExport } from './sessions.ts';
+import { ENTRY_KINDS, type SessionExport } from './sessions.ts';
 import { WHYSTATE_VERSION } from './version.ts';
 
-/** How a cause's compact chain reads, as `list_changes`, `path_history` and `find_first` give it. */
+/** How a cause's compact chain reads, as `list_changes`, `summarize_changes`, `path_history` and `find_first` give it. */
 const CHAIN_FORMAT =
   "method calls as `store.method` (`cart.checkout`, the store's name, not its instance id), event types and `causedBy` labels, outermost first, joined by ` > `";
 
@@ -107,9 +108,9 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
   /** Paging, as list_changes pages: `what` names the things paged. */
   const since = (what: string) =>
     z
-      .union([z.number().int().positive(), z.string()])
+      .union([z.number().int().nonnegative(), z.string()])
       .optional()
-      .describe(`Only ${what} after this entry id, or at or after this ISO time.`);
+      .describe(`Only ${what} after this entry id (0 for the start of the log), or at or after this ISO time.`);
   const limit = (what: string) =>
     z.number().int().positive().max(1000).optional().describe(`At most this many ${what}. Defaults to 50.`);
 
@@ -139,6 +140,43 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
     (args) => forward('get_state', args),
   );
 
+  /** The filters list_changes and summarize_changes share. */
+  const entryFilters = {
+    store: z.string().optional().describe('Only entries of this store: an instance id such as `cart#2`, or a name such as `cart` for all its instances.'),
+    method: z
+      .string()
+      .optional()
+      .describe(
+        'Only changes caused by a call of this store method anywhere in their chain: directly, or through the methods it called and the events it dispatched. ' +
+          'A bare method name, such as `checkout`, matches that method on any store; one qualified with a store name as chains print it, such as `cart.checkout`, only that store\'s. ' +
+          'Also matches a `causedBy` label with exactly this text, such as `telemetry sampler`, even one that looks qualified. Matching is case-sensitive. ' +
+          'An `ambiguous` change matches if the method or label is in any of its candidates\' chains.',
+      ),
+    path: z
+      .string()
+      .optional()
+      .describe('Only changes that touched this path (`items[0].price`), including ones that replaced a parent of it (such as the whole `items` array) or changed something inside it, or that moved an element to or from it by adding or removing an element before it in its array (a `remove` of `items[0]` touches `items[3]`). Leaves out entries other than changes.'),
+    since: since('entries'),
+    confidence: z
+      .array(z.enum(CONFIDENCE_LEVELS))
+      .min(1)
+      .optional()
+      .describe(
+        'Only changes whose cause has one of these confidence levels, such as `["unknown"]` or `["likely", "ambiguous"]`. Leaves out entries other than changes, including events, even those with a guessed origin.',
+      ),
+    kind: z
+      .array(z.enum(ENTRY_KINDS))
+      .min(1)
+      .optional()
+      .describe('Only entries of one of these kinds, such as `["change"]` or `["created", "destroyed"]`.'),
+    excludeStore: z
+      .array(z.string())
+      .optional()
+      .describe(
+        'Leaves out the entries of these stores, each an instance id such as `cart#2` or a name such as `clock` for all its instances, such as the stores a timer changes many times a second. Entries without a store (`reload`, `navigation`, `event`) are kept. A name or id that matches no store leaves out nothing.',
+      ),
+  };
+
   server.registerTool(
     'list_changes',
     {
@@ -150,7 +188,7 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
         'In apps that use the NgRx events plugin, kind `event` records an event dispatched to the app\'s global dispatcher, with its type in `event` (such as `[Cart] itemAdded`); ' +
         'it comes before the changes its `withReducer` and `withEventHandlers` handlers made synchronously, which have it in their chain. ' +
         'An event dispatched outside any method, event or `causedBy` label while async methods of any store were running has their chains as its guessed origin in `cause`, `likely` or `ambiguous` as for a change; one dispatched inside has none, its chain being known. ' +
-        'Kinds `reload`, `navigation` and `event` have no store, so a store, path or method filter leaves them out; the method filter finds an event\'s handlers\' changes instead, through the origin in their chains. ' +
+        'Kinds `reload`, `navigation` and `event` have no store, so a store, path, method or confidence filter leaves them out and `excludeStore` keeps them; the method filter finds an event\'s handlers\' changes instead, through the origin in their chains. ' +
         'A change\'s `cause` has its `confidence`; an `exact` or `likely` cause names its chain in `chain`, ' +
         CHAIN_FORMAT +
         '; an `ambiguous` one lists each candidate\'s chain in `candidates`.' +
@@ -159,27 +197,36 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
         ' ' +
         'Without `since` it returns the newest `limit` matches; with `since`, the first `limit` matches after it. Use get_change for the details of one, including the arguments of each call.',
       inputSchema: {
-        store: z.string().optional().describe('Only entries of this store: an instance id such as `cart#2`, or a name such as `cart` for all its instances.'),
-        method: z
-          .string()
-          .optional()
-          .describe(
-            'Only changes caused by a call of this store method anywhere in their chain: directly, or through the methods it called and the events it dispatched. ' +
-              'A bare method name, such as `checkout`, matches that method on any store; one qualified with a store name as chains print it, such as `cart.checkout`, only that store\'s. ' +
-              'Also matches a `causedBy` label with exactly this text, such as `telemetry sampler`, even one that looks qualified. Matching is case-sensitive. ' +
-              'An `ambiguous` change matches if the method or label is in any of its candidates\' chains.',
-          ),
-        path: z
-          .string()
-          .optional()
-          .describe('Only changes that touched this path (`items[0].price`), including ones that replaced a parent of it (such as the whole `items` array) or changed something inside it, or that moved an element to or from it by adding or removing an element before it in its array (a `remove` of `items[0]` touches `items[3]`). Leaves out entries other than changes.'),
-        since: since('entries'),
+        ...entryFilters,
         limit: limit('entries'),
         session,
       },
       annotations: { readOnlyHint: true },
     },
     (args) => forward('list_changes', args),
+  );
+
+  server.registerTool(
+    'summarize_changes',
+    {
+      description:
+        'Counts the entries list_changes would list for the same filters, all of them rather than a page, in one call: use it to see where a session\'s changes come from and how sure their causes are before paging through them, such as how many changes are `unknown` and in which stores. ' +
+        'Returns `total`, the number of matching entries; `first` and `last`, the `id` and `time` (ISO) of the oldest and newest of them, null when none matches; ' +
+        '`kinds`, the number of entries of each kind, such as `{ "change": 40, "created": 3 }`; `confidence`, the number of changes whose cause has each confidence level; ' +
+        '`stores`, one item per store name with matching changes, most changes first, then by name: its `store` name, its number of `changes` (of all its instances) and their `confidence` counts; ' +
+        'and `chains`, the 20 most frequent causes of changes, most frequent first and in order of first appearance among equals, each with its `count` and its `confidence`: an `exact` or `likely` cause\'s `chain`, ' +
+        CHAIN_FORMAT +
+        ', counted apart for each confidence, or an `ambiguous` cause\'s `candidates`, counted together when they are the same in the same order; `unknown` changes have no chain and are only counted. ' +
+        'A kind or confidence level with no entries is left out of the counts. ' +
+        CAUSE_GUIDE_POINTER +
+        ' Pass a chain\'s method to list_changes as `method`, or its confidence as `confidence`, to list those changes.',
+      inputSchema: {
+        ...entryFilters,
+        session,
+      },
+      annotations: { readOnlyHint: true },
+    },
+    (args) => forward('summarize_changes', args),
   );
 
   server.registerTool(
@@ -264,10 +311,10 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
             'What the value must meet, one of a fixed set: `{ "type": "equals", "value" }`, `{ "type": "is null" }`, `{ "type": "is NaN" }` or `{ "type": "matches", "pattern", "flags"? }`. Any other condition is refused: no code you send runs in the daemon.',
           ),
         since: z
-          .union([z.number().int().positive(), z.string()])
+          .union([z.number().int().nonnegative(), z.string()])
           .optional()
           .describe(
-            'Start the search at this entry id: its value there is the start, and the changes after it are tested. Or at this ISO time: the start is the newest entry before it, and changes at or after it are tested. A `since` before the default start is the same as none; an entry dropped from the log after it starts at the newest entry before it. An id newer than the newest entry, or a time that is not ISO, is refused.',
+            'Start the search at this entry id: its value there is the start, and the changes after it are tested; 0 is the start of the log. Or at this ISO time: the start is the newest entry before it, and changes at or after it are tested. A `since` before the default start is the same as none; an entry dropped from the log after it starts at the newest entry before it. An id newer than the newest entry, or a time that is not ISO, is refused.',
           ),
         session,
       },
@@ -395,7 +442,7 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
         'Loads an export written by export_session into the daemon as a new imported session, and returns its `session` id, the number of `entries` it holds and when it was exported (`exportedAt`). ' +
         'Each import creates a new session with a new id, so importing the same file twice gives two sessions. ' +
         'An imported session is read-only: no app ever connects to it, and it stays until the daemon stops. It keeps the exported entry ids, so ids in a bug report still point at the right entries, ' +
-        'and list_stores, get_state, list_changes, get_change, path_history, find_first and diff answer on it as they did on the session that was exported; an entry that had already been dropped from the log is not in the export. Pass its id as `session`, or use the default when there is no live session. ' +
+        'and list_stores, get_state, list_changes, summarize_changes, get_change, path_history, find_first and diff answer on it as they did on the session that was exported; an entry that had already been dropped from the log is not in the export. Pass its id as `session`, or use the default when there is no live session. ' +
         'This MCP server reads the file; the daemon never touches disk. ' +
         'A file in another export format version is refused with an error naming both versions, and a file that is not a whystate export is refused before anything is loaded.',
       inputSchema: {

@@ -1,8 +1,8 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { WebSocketServer, type RawData, type WebSocket } from 'ws';
-import { APP_SOCKET_PATH, DAEMON_HOST, PROTOCOL_VERSION, type AppMessage, type JsonValue } from '@whystate/protocol';
-import { QueryError, Sessions, type Condition } from './sessions.ts';
+import { APP_SOCKET_PATH, CONFIDENCE_LEVELS, DAEMON_HOST, PROTOCOL_VERSION, type AppMessage, type JsonValue } from '@whystate/protocol';
+import { ENTRY_KINDS, QueryError, Sessions, type Condition, type EntryMatch } from './sessions.ts';
 import { errorMessage, type Health, type QueryRequest, type QueryResponse, type StopResponse } from './daemon-api.ts';
 
 export interface RunningDaemon {
@@ -155,13 +155,9 @@ function answer(sessions: Sessions, tool: string, args: Record<string, unknown>)
     case 'get_state':
       return sessions.getState(session, requiredString(args, 'store'), optionalString(args, 'path'), optionalInteger(args, 'at'));
     case 'list_changes':
-      return sessions.listEntries(session, {
-        store: optionalString(args, 'store'),
-        method: optionalString(args, 'method'),
-        path: optionalString(args, 'path'),
-        since: optionalSince(args),
-        limit: optionalInteger(args, 'limit'),
-      });
+      return sessions.listEntries(session, { ...entryMatch(args), limit: optionalInteger(args, 'limit') });
+    case 'summarize_changes':
+      return sessions.summarizeEntries(session, entryMatch(args));
     case 'path_history':
       return sessions.pathHistory(session, requiredString(args, 'store'), requiredString(args, 'path'), {
         since: optionalSince(args),
@@ -247,9 +243,40 @@ function requiredCondition(args: Record<string, unknown>): Condition {
   }
 }
 
+/** The filters `list_changes` and `summarize_changes` share. */
+function entryMatch(args: Record<string, unknown>): EntryMatch {
+  return {
+    store: optionalString(args, 'store'),
+    method: optionalString(args, 'method'),
+    path: optionalString(args, 'path'),
+    confidence: optionalList(args, 'confidence', CONFIDENCE_LEVELS),
+    kind: optionalList(args, 'kind', ENTRY_KINDS),
+    excludeStore: optionalList(args, 'excludeStore'),
+    since: optionalSince(args),
+  };
+}
+
+/** A list of strings, each one of `allowed` if given. Only `excludeStore` may be empty: an empty list of levels or kinds would match nothing. */
+function optionalList<Value extends string>(args: Record<string, unknown>, key: string, allowed?: readonly Value[]): Value[] | undefined {
+  const value = args[key];
+  if (value === undefined || value === null) return undefined;
+  if (allowed === undefined) {
+    if (!Array.isArray(value) || !value.every((item) => typeof item === 'string')) throw new QueryError(`${key} must be a list of strings`);
+    return value as Value[];
+  }
+  if (!Array.isArray(value) || value.length === 0 || !value.every((item) => allowed.includes(item as Value))) {
+    throw new QueryError(`${key} must be a non-empty list of ${allowed.join(', ')}`);
+  }
+  return value as Value[];
+}
+
 /** An entry id or an ISO time. */
 function optionalSince(args: Record<string, unknown>): number | string | undefined {
-  return typeof args['since'] === 'string' ? args['since'] : optionalInteger(args, 'since');
+  const since = args['since'];
+  if (since === undefined || since === null || typeof since === 'string') return since ?? undefined;
+  // 0 is before the first entry: from the start of the log.
+  if (!Number.isInteger(since) || (since as number) < 0) throw new QueryError('since must be an entry id, 0, or an ISO time');
+  return since as number;
 }
 
 function send(response: ServerResponse, status: number, body: unknown): void {

@@ -162,6 +162,11 @@ export type Cause =
 /** A cause that is a guess from the async methods in flight: `likely` or `ambiguous`. */
 export type GuessedCause = Extract<Cause, { confidence: 'likely' | 'ambiguous' }>;
 
+/** Every confidence level a `Cause` can have, surest first. */
+export const CONFIDENCE_LEVELS = ['exact', 'likely', 'ambiguous', 'unknown'] as const satisfies readonly Cause['confidence'][];
+// Fails to compile if a level of `Cause` is missing from the list.
+true satisfies Exclude<Cause['confidence'], (typeof CONFIDENCE_LEVELS)[number]> extends never ? true : false;
+
 /**
  * What an agent is told a cause's confidence means. get_change's MCP tool
  * description includes it, and the other tools that return causes point there,
