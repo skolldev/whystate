@@ -95,6 +95,14 @@ interface Change {
   /** The app's route when the change happened. */
   route: string | undefined;
   cause: Cause;
+  /** The array elements its patch moved to another index (see {@link movedElements}). Not exported: an import works it out again. */
+  moved: MovedElements[];
+}
+
+/** An array's elements from `from` on, which a change moved to other indices by adding or removing an element before them. */
+interface MovedElements {
+  array: string[];
+  from: number;
 }
 
 /** A store instance was created or destroyed. */
@@ -281,6 +289,7 @@ export class Sessions {
     if (!store) throw new Error(`Change for unknown store ${message.storeId}`);
     if (!isPatch(message.patch)) throw new Error('A change must carry a JSON patch');
     if (!isCause(message.cause)) throw new Error('A change must carry a cause');
+    const moved = movedElements(message.patch, store.state);
     // A snapshot also repairs the state if a patch was lost on the way.
     store.state = message.state ?? applyPatch(store.state, message.patch);
     this.#append(session, {
@@ -293,6 +302,7 @@ export class Sessions {
       stack: typeof message.stack === 'string' ? message.stack : '',
       route: typeof message.route === 'string' ? message.route : undefined,
       cause: message.cause,
+      moved,
     });
   }
 
@@ -695,7 +705,11 @@ export class Sessions {
         baseEntry: store.baseEntry,
       })),
       stores: [...session.stores.values()].map((store) => index.get(store)!),
-      entries: [...session.log.values()].map((entry) => ('store' in entry ? { ...entry, store: index.get(entry.store)! } : entry)),
+      entries: [...session.log.values()].map((entry) => {
+        if (entry.kind !== 'change') return 'store' in entry ? { ...entry, store: index.get(entry.store)! } : entry;
+        const { id, time, patch, state, stack, route, cause } = entry;
+        return { kind: 'change', id, store: index.get(entry.store)!, time, patch, state, stack, route, cause };
+      }),
     };
   }
 
@@ -751,9 +765,42 @@ function page<Item extends { id: number; time: number }>(items: Item[], { since,
   return since === undefined ? matches.slice(-limit) : matches.slice(0, limit);
 }
 
-/** Whether a change set, replaced or removed the value at `path`, a parent of it or something inside it. */
+/**
+ * Whether a change set, replaced or removed the value at `path`, a parent of
+ * it or something inside it, or moved an array element to or from it.
+ */
 function touches(change: Change, path: string[]): boolean {
-  return change.patch.some((operation) => overlaps(parsePointer(operation.path), path));
+  return (
+    change.patch.some((operation) => overlaps(parsePointer(operation.path), path)) ||
+    change.moved.some(({ array, from }) => {
+      const index = path[array.length];
+      return (
+        index !== undefined &&
+        /^(0|[1-9]\d*)$/.test(index) &&
+        Number(index) >= from &&
+        array.every((segment, at) => path[at] === segment)
+      );
+    })
+  );
+}
+
+/**
+ * For each operation of `patch` that adds or removes an element of an array,
+ * rather than a key of an object, the elements it moves: those after it, whose
+ * index goes up or down by one. `before` is the state the patch applies to.
+ * Removes and adds name the array, which `diff` never adds in the same patch,
+ * so it is looked up in `before`.
+ */
+function movedElements(patch: JsonPatch, before: JsonValue): MovedElements[] {
+  const moved: MovedElements[] = [];
+  for (const operation of patch) {
+    if (operation.op === 'replace') continue;
+    const array = parsePointer(operation.path);
+    const index = array.pop();
+    if (index === undefined || !/^(0|[1-9]\d*)$/.test(index) || !Array.isArray(lookup(before, array))) continue;
+    moved.push({ array, from: Number(index) });
+  }
+  return moved;
 }
 
 const DEFAULT_LIST_LIMIT = 50;
@@ -918,7 +965,7 @@ export interface SessionExport {
 type ExportedInstance = Omit<StoreInstance, 'state' | 'kept'>;
 
 type ExportedEntry =
-  | (Omit<Change, 'store'> & { store: number })
+  | (Omit<Change, 'store' | 'moved'> & { store: number })
   | (Omit<Lifecycle, 'store'> & { store: number })
   | Navigation
   | EventEntry
@@ -1078,12 +1125,13 @@ function parseExport(document: unknown): ParsedExport {
         ) {
           throw invalid(`change #${id} is malformed, or its instance did not exist then`);
         }
+        const moved = movedElements(patch, store.state);
         try {
           store.state = (state as JsonValue | undefined) ?? applyPatch(store.state, patch);
         } catch (error) {
           throw invalid(`the patch of change #${id} does not apply: ${error instanceof Error ? error.message : String(error)}`);
         }
-        return { kind: 'change', id, store, time, patch, state: state as JsonValue | undefined, stack, route: route as string | undefined, cause };
+        return { kind: 'change', id, store, time, patch, state: state as JsonValue | undefined, stack, route: route as string | undefined, cause, moved };
       }
       case 'created':
       case 'destroyed': {

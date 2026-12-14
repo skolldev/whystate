@@ -8,7 +8,22 @@ export type JsonPatchOperation =
 
 export type JsonPatch = JsonPatchOperation[];
 
-/** The patch that turns `before` into `after`. Arrays that differ are replaced whole. */
+/**
+ * How a diff shows a changed array, as {@link diff} makes it. MCP tool
+ * descriptions that return diffs include it, so keep it in step with `diffArray`.
+ */
+export const ARRAY_DIFF_GUIDE =
+  'An array whose elements were only added at its end or start, removed from its start or end, or both, such as by a push, an unshift or a sliding window that shifts and pushes, ' +
+  'is an item per element: `remove`s first, each at the index the element had before (highest first), then `add`s, each at the index it has after (lowest first), ' +
+  'so a `remove` or `add` moves the elements after it in the array. Any other array that differs is one `replace` of the whole array.';
+
+/**
+ * The patch that turns `before` into `after`. An array whose elements were
+ * only removed from one end and added at the other, or added and removed at
+ * the same end, as an append, a prepend or a sliding window does, gets an
+ * operation per element removed or added (see {@link diffArray}); any other
+ * array that differs is replaced whole.
+ */
 export function diff(before: JsonValue, after: JsonValue): JsonPatch {
   const patch: JsonPatch = [];
   diffInto(before, after, '', patch);
@@ -59,10 +74,81 @@ function diffInto(before: JsonValue, after: JsonValue, path: string, patch: Json
     }
     return;
   }
-  if (Array.isArray(before) && Array.isArray(after) && JSON.stringify(before) === JSON.stringify(after)) {
+  if (Array.isArray(before) && Array.isArray(after)) {
+    diffArray(before, after, path, patch);
     return;
   }
   patch.push({ op: 'replace', path, value: after });
+}
+
+/**
+ * Diffs two arrays. When the elements `before` and `after` share form one
+ * run that starts `after` and ends `before` (elements removed from the start
+ * and added at the end: a push, a shift, a sliding window), or ends `after`
+ * and starts `before` (added at the start and removed from the end: an
+ * unshift, a pop, a newest-first list with a cap), it removes and adds the
+ * elements outside that run. Elements compare by their JSON text.
+ *
+ * Removes come first, highest index first, so each names the index the
+ * element had before the change and nothing it removes shifts the next one;
+ * adds follow, lowest index first, each at the index the element has after
+ * it. So an operation that removes or adds an element moves every element
+ * after it in the array to another index.
+ *
+ * The array is replaced whole instead when it shares no run, or when the run
+ * is shorter than what is removed, where one replace is the smaller patch.
+ * Linear in the arrays' sizes: no search for the longest common subsequence.
+ */
+function diffArray(before: JsonValue[], after: JsonValue[], path: string, patch: JsonPatch): void {
+  // Equal elements get equal numbers, so the overlaps below compare numbers.
+  const numbers = new Map<string, number>();
+  const number = (value: JsonValue) => {
+    const text = JSON.stringify(value);
+    let known = numbers.get(text);
+    if (known === undefined) numbers.set(text, (known = numbers.size));
+    return known;
+  };
+  const old = before.map(number);
+  const next = after.map(number);
+  if (old.length === next.length && old.every((value, index) => value === next[index])) return;
+
+  // A run that ends `before` and starts `after`, or that ends `after` and starts `before`.
+  const tail = overlap(old, next);
+  const head = overlap(next, old);
+  const kept = Math.max(tail, head);
+  const removed = before.length - kept;
+  if (kept === 0 || removed > kept) {
+    patch.push({ op: 'replace', path, value: after });
+    return;
+  }
+  if (tail >= head) {
+    for (let index = removed - 1; index >= 0; index -= 1) patch.push({ op: 'remove', path: `${path}/${index}` });
+    for (let index = kept; index < after.length; index += 1) patch.push({ op: 'add', path: `${path}/${index}`, value: after[index]! });
+  } else {
+    for (let index = before.length - 1; index >= kept; index -= 1) patch.push({ op: 'remove', path: `${path}/${index}` });
+    for (let index = 0; index < after.length - kept; index += 1) patch.push({ op: 'add', path: `${path}/${index}`, value: after[index]! });
+  }
+}
+
+/**
+ * The length of the longest run that ends `first` and starts `second`, found
+ * with the Knuth-Morris-Pratt failure function of `second`, in linear time.
+ */
+function overlap(first: number[], second: number[]): number {
+  if (second.length === 0) return 0;
+  // failure[i]: the length of the longest proper prefix of second[0..i] that is also a suffix of it.
+  const failure = new Array<number>(second.length).fill(0);
+  for (let index = 1, length = 0; index < second.length; index += 1) {
+    while (length > 0 && second[index] !== second[length]) length = failure[length - 1]!;
+    if (second[index] === second[length]) length += 1;
+    failure[index] = length;
+  }
+  let matched = 0;
+  for (const value of first) {
+    while (matched > 0 && (matched === second.length || value !== second[matched])) matched = failure[matched - 1]!;
+    if (value === second[matched]) matched += 1;
+  }
+  return matched;
 }
 
 function resolve(document: JsonValue, segments: string[]): JsonValue[] | { [key: string]: JsonValue } {

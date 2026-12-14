@@ -92,7 +92,8 @@ describe('whystate mcp without a running daemon', () => {
 
     // The store's creation and the first change are dropped, leaving the newest 5 changes.
     await expect.poll(() => agent.call('get_state', { store: 'cart', path: 'total' })).toBe(21);
-    const kept = await agent.entries(Array.from({ length: 5 }, () => ({ kind: 'change', paths: ['items', 'total'] })));
+    // Each item is appended to the array, so its change adds that one element.
+    const kept = await agent.entries(Array.from({ length: 5 }, (_, index) => ({ kind: 'change', paths: [`items[${index + 1}]`, 'total'] })));
     expect(await agent.call('get_change', { id: kept[0]!.id })).toMatchObject({
       cause: { calls: [{ method: 'addItem', args: ['item 2', 2] }] },
     });

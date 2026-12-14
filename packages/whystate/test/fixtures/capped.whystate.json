@@ -52,26 +52,16 @@
       "time": 1797152404000,
       "patch": [
         {
-          "op": "replace",
-          "path": "/items",
-          "value": [
-            {
-              "name": "apple",
-              "price": 3,
-              "tags": {
-                "$type": "Set",
-                "values": []
-              }
-            },
-            {
-              "name": "pear",
-              "price": 4,
-              "tags": {
-                "$type": "Set",
-                "values": []
-              }
+          "op": "add",
+          "path": "/items/1",
+          "value": {
+            "name": "pear",
+            "price": 4,
+            "tags": {
+              "$type": "Set",
+              "values": []
             }
-          ]
+          }
         }
       ],
       "state": {
@@ -152,34 +142,16 @@
       "time": 1797152406000,
       "patch": [
         {
-          "op": "replace",
-          "path": "/items",
-          "value": [
-            {
-              "name": "apple",
-              "price": 3,
-              "tags": {
-                "$type": "Set",
-                "values": []
-              }
-            },
-            {
-              "name": "pear",
-              "price": 4,
-              "tags": {
-                "$type": "Set",
-                "values": []
-              }
-            },
-            {
-              "name": "plum",
-              "price": 5,
-              "tags": {
-                "$type": "Set",
-                "values": []
-              }
+          "op": "add",
+          "path": "/items/2",
+          "value": {
+            "name": "plum",
+            "price": 5,
+            "tags": {
+              "$type": "Set",
+              "values": []
             }
-          ]
+          }
         }
       ],
       "stack": "Error\n    at fixture",
@@ -268,42 +240,16 @@
       "time": 1797152408000,
       "patch": [
         {
-          "op": "replace",
-          "path": "/items",
-          "value": [
-            {
-              "name": "apple",
-              "price": 3,
-              "tags": {
-                "$type": "Set",
-                "values": []
-              }
-            },
-            {
-              "name": "pear",
-              "price": 4,
-              "tags": {
-                "$type": "Set",
-                "values": []
-              }
-            },
-            {
-              "name": "plum",
-              "price": 5,
-              "tags": {
-                "$type": "Set",
-                "values": []
-              }
-            },
-            {
-              "name": "fig",
-              "price": 6,
-              "tags": {
-                "$type": "Set",
-                "values": []
-              }
+          "op": "add",
+          "path": "/items/3",
+          "value": {
+            "name": "fig",
+            "price": 6,
+            "tags": {
+              "$type": "Set",
+              "values": []
             }
-          ]
+          }
         }
       ],
       "stack": "Error\n    at fixture",

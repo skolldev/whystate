@@ -50,12 +50,14 @@ describe('change history', () => {
       { kind: 'change', paths: ['items'] },
       { kind: 'change', paths: ['total'] },
       { kind: 'change', paths: ['coupon'] },
-      { kind: 'change', paths: ['items'] },
+      { kind: 'change', paths: ['items[1]'] },
       { kind: 'change', paths: ['total'] },
     ]);
 
     expect(ids(await seam.agent.call('list_changes', { path: 'total' }))).toEqual(ids([appleTotal, pearTotal]));
-    expect(ids(await seam.agent.call('list_changes', { path: 'items[0].price' }))).toEqual(ids([apple, pear]));
+    // Adding the first item replaced the empty array; appending the pear left items[0] as it was.
+    expect(ids(await seam.agent.call('list_changes', { path: 'items[0].price' }))).toEqual(ids([apple]));
+    expect(ids(await seam.agent.call('list_changes', { path: 'items' }))).toEqual(ids([apple, pear]));
     expect(ids(await seam.agent.call('list_changes', { path: 'coupon', store: 'cart' }))).toEqual(ids([coupon]));
     expect(await seam.agent.call('list_changes', { store: 'basket' })).toEqual([]);
   });
@@ -69,7 +71,7 @@ describe('change history', () => {
       { kind: 'created' },
       { kind: 'change', paths: ['items'] },
       { kind: 'change', paths: ['total'] },
-      { kind: 'change', paths: ['items'] },
+      { kind: 'change', paths: ['items[1]'] },
       { kind: 'change', paths: ['total'] },
     ]);
 
@@ -88,14 +90,15 @@ describe('change history', () => {
       { kind: 'change', paths: ['items'] },
       { kind: 'change', paths: ['total'] },
       { kind: 'change', paths: ['coupon'] },
-      { kind: 'change', paths: ['items'] },
+      { kind: 'change', paths: ['items[1]'] },
       { kind: 'change', paths: ['total'] },
     ]);
 
-    expect(await seam.agent.call('path_history', { store: 'cart', path: 'items[0].name' })).toEqual([
+    expect(await seam.agent.call('path_history', { store: 'cart', path: 'items[1].name' })).toEqual([
       { id: created!.id, kind: 'start', from: 'created', time: created!.time, absent: true },
-      { id: apple!.id, kind: 'change', time: apple!.time, value: 'apple', cause: { confidence: 'exact', chain: 'addItem' } },
-      { id: pear!.id, kind: 'change', time: pear!.time, value: 'apple', cause: { confidence: 'exact', chain: 'addItem' } },
+      // Adding the first item replaced the whole array, a parent of the path.
+      { id: apple!.id, kind: 'change', time: apple!.time, absent: true, cause: { confidence: 'exact', chain: 'addItem' } },
+      { id: pear!.id, kind: 'change', time: pear!.time, value: 'pear', cause: { confidence: 'exact', chain: 'addItem' } },
     ]);
   });
 
@@ -110,7 +113,7 @@ describe('change history', () => {
       { kind: 'change', paths: ['items'] },
       { kind: 'change', paths: ['total'] },
       { kind: 'change', paths: ['coupon'] },
-      { kind: 'change', paths: ['items'] },
+      { kind: 'change', paths: ['items[1]'] },
       { kind: 'change', paths: ['total'] },
     ]);
 
@@ -134,14 +137,14 @@ describe('change history', () => {
       { kind: 'change', paths: ['items'] },
       { kind: 'change', paths: ['total'] },
       { kind: 'change', paths: ['coupon'] },
-      { kind: 'change', paths: ['items'] },
+      { kind: 'change', paths: ['items[1]'] },
       { kind: 'change', paths: ['total'] },
     ]);
 
     expect(await seam.agent.call('diff', { store: 'cart', at1: appleTotal!.id })).toEqual({
       store: 'cart#1',
       diff: [
-        { op: 'replace', path: 'items', before: [{ name: 'apple', price: 3 }], after: [{ name: 'apple', price: 3 }, { name: 'pear', price: 4 }] },
+        { op: 'add', path: 'items[1]', after: { name: 'pear', price: 4 } },
         { op: 'replace', path: 'total', before: 3, after: 7 },
         { op: 'replace', path: 'coupon', before: null, after: 'SAVE10' },
       ],
@@ -157,7 +160,7 @@ describe('change history', () => {
       { kind: 'created' },
       { kind: 'change', paths: ['items'] },
       { kind: 'change', paths: ['total'] },
-      { kind: 'change', paths: ['items'] },
+      { kind: 'change', paths: ['items[1]'] },
       { kind: 'change', paths: ['total'] },
     ]);
 
@@ -186,7 +189,7 @@ describe('change history', () => {
       { kind: 'change', paths: ['items'] },
       { kind: 'change', paths: ['total'] },
       { kind: 'change', paths: ['coupon'] },
-      { kind: 'change', paths: ['items'] },
+      { kind: 'change', paths: ['items[1]'] },
       { kind: 'change', paths: ['total'] },
     ]);
 
@@ -217,7 +220,7 @@ describe('change history', () => {
     // The store's creation is dropped too.
     const [oldestKept] = await seam.agent.entries([
       { kind: 'change', paths: ['coupon'] },
-      { kind: 'change', paths: ['items'] },
+      { kind: 'change', paths: ['items[1]'] },
       { kind: 'change', paths: ['total'] },
     ]);
     expect(await seam.agent.call('get_state', { store: 'cart', at: oldestKept!.id })).toEqual({

@@ -111,7 +111,7 @@ describe('linked state', () => {
     await seam.agent.entries([
       { kind: 'created', store: 'fleet#1' },
       { kind: 'change', store: 'fleet#1', paths: ['ids'], cause: { confidence: 'exact', chain: 'load' } },
-      { kind: 'change', store: 'fleet#1', paths: ['ids'], cause: { confidence: 'exact', chain: 'load' } },
+      { kind: 'change', store: 'fleet#1', paths: ['ids[1]'], cause: { confidence: 'exact', chain: 'load' } },
     ]);
   });
 });
