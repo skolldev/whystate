@@ -13,6 +13,9 @@ describe('list_changes filters', () => {
     expect(new Set(vague.map(confidenceOf))).toEqual(new Set(['likely', 'unknown']));
 
     expect(ids(await seam.entries({ confidence: ['likely', 'unknown'] }))).toEqual(ids(vague));
+    const exactNotes = all.filter((entry) => entry.store?.startsWith('note#') && confidenceOf(entry) === 'exact');
+    expect(exactNotes.length).toBeGreaterThan(0);
+    expect(ids(await seam.entries({ confidence: ['exact'], store: 'note' }))).toEqual(ids(exactNotes));
     expect(ids(await seam.entries({ confidence: ['unknown'], store: 'note' }))).toEqual([]);
     expect(ids(await seam.entries({ confidence: ['likely', 'unknown'], store: 'cart#1' }))).toEqual(ids(vague));
     expect(ids(await seam.entries({ confidence: ['likely', 'unknown'], since: vague[0]!.id }))).toEqual(ids(vague.slice(1)));

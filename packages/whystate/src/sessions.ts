@@ -1,6 +1,7 @@
 import { runInNewContext } from 'node:vm';
 import {
   applyPatch,
+  CONFIDENCE_LEVELS,
   diff,
   formatStatePath,
   parsePointer,
@@ -427,7 +428,7 @@ export class Sessions {
    * the log, whose cap bounds what it holds.
    */
   summarizeEntries(sessionId: string | undefined, match: EntryMatch) {
-    const entries = since(matching(this.#session(sessionId), match), match.since);
+    const entries = after(matching(this.#session(sessionId), match), match.since);
     const kinds = new Map<EntryKind, number>();
     const confidence = new Map<Confidence, number>();
     // Keyed by store name and chain, which the app supplies, so Maps (see CODING_STANDARDS.md).
@@ -799,13 +800,13 @@ export interface EntryMatch {
 
 export interface EntryFilter extends EntryMatch, Paging {}
 
-export type Confidence = Cause['confidence'];
-export type EntryKind = LogEntry['kind'];
+type Confidence = Cause['confidence'];
+type EntryKind = LogEntry['kind'];
 
-/** The confidence levels, from surest to least sure. */
-export const CONFIDENCE_LEVELS = ['exact', 'likely', 'ambiguous', 'unknown'] as const satisfies readonly Confidence[];
-/** The kinds of log entry. */
+/** Every kind of log entry. */
 export const ENTRY_KINDS = ['change', 'created', 'destroyed', 'navigation', 'event', 'reload'] as const satisfies readonly EntryKind[];
+// Fails to compile if a kind of `LogEntry` is missing from the list.
+true satisfies Exclude<EntryKind, (typeof ENTRY_KINDS)[number]> extends never ? true : false;
 
 /**
  * The entries of a session's log that `match` keeps, oldest first, before
@@ -837,15 +838,15 @@ export interface Paging {
 }
 
 /** With `since`, the first `limit` items after it; without, the newest `limit`. */
-function page<Item extends { id: number; time: number }>(items: Item[], { since: from, limit = DEFAULT_LIST_LIMIT }: Paging): Item[] {
-  return from === undefined ? items.slice(-limit) : since(items, from).slice(0, limit);
+function page<Item extends { id: number; time: number }>(items: Item[], { since, limit = DEFAULT_LIST_LIMIT }: Paging): Item[] {
+  return since === undefined ? items.slice(-limit) : after(items, since).slice(0, limit);
 }
 
-/** The items after entry id `from` (all of them for 0), or at or after ISO time `from`; all of them without `from`. */
-function since<Item extends { id: number; time: number }>(items: Item[], from: number | string | undefined): Item[] {
-  if (from === undefined) return items;
-  if (typeof from === 'number') return items.filter((item) => item.id > from);
-  const time = parseTime(from);
+/** The items after entry id `since` (all of them for 0), or at or after ISO time `since`; all of them without `since`. */
+function after<Item extends { id: number; time: number }>(items: Item[], since: number | string | undefined): Item[] {
+  if (since === undefined) return items;
+  if (typeof since === 'number') return items.filter((item) => item.id > since);
+  const time = parseTime(since);
   return items.filter((item) => item.time >= time);
 }
 

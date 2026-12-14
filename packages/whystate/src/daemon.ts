@@ -1,8 +1,8 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { WebSocketServer, type RawData, type WebSocket } from 'ws';
-import { APP_SOCKET_PATH, DAEMON_HOST, PROTOCOL_VERSION, type AppMessage, type JsonValue } from '@whystate/protocol';
-import { CONFIDENCE_LEVELS, ENTRY_KINDS, QueryError, Sessions, type Condition, type EntryMatch } from './sessions.ts';
+import { APP_SOCKET_PATH, CONFIDENCE_LEVELS, DAEMON_HOST, PROTOCOL_VERSION, type AppMessage, type JsonValue } from '@whystate/protocol';
+import { ENTRY_KINDS, QueryError, Sessions, type Condition, type EntryMatch } from './sessions.ts';
 import { errorMessage, type Health, type QueryRequest, type QueryResponse } from './daemon-api.ts';
 
 export interface RunningDaemon {

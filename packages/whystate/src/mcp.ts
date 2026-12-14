@@ -9,6 +9,7 @@ import {
   ARRAY_DIFF_POINTER,
   CAUSE_GUIDE,
   CAUSE_GUIDE_POINTER,
+  CONFIDENCE_LEVELS,
   STATE_PATH_GUIDE,
   STATE_PATH_POINTER,
   TAGGED_VALUES_GUIDE,
@@ -16,10 +17,10 @@ import {
 } from '@whystate/protocol';
 import { DaemonClient, errorMessage, type Answer } from './daemon-api.ts';
 import { importFile } from './import-file.ts';
-import { CONFIDENCE_LEVELS, ENTRY_KINDS, type SessionExport } from './sessions.ts';
+import { ENTRY_KINDS, type SessionExport } from './sessions.ts';
 import { WHYSTATE_VERSION } from './version.ts';
 
-/** How a cause's compact chain reads, as `list_changes`, `path_history` and `find_first` give it. */
+/** How a cause's compact chain reads, as `list_changes`, `summarize_changes`, `path_history` and `find_first` give it. */
 const CHAIN_FORMAT =
   "method calls as `store.method` (`cart.checkout`, the store's name, not its instance id), event types and `causedBy` labels, outermost first, joined by ` > `";
 
@@ -109,7 +110,7 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
     z
       .union([z.number().int().nonnegative(), z.string()])
       .optional()
-      .describe(`Only ${what} after this entry id (0 for all of them, from the start of the log), or at or after this ISO time.`);
+      .describe(`Only ${what} after this entry id (0 for the start of the log), or at or after this ISO time.`);
   const limit = (what: string) =>
     z.number().int().positive().max(1000).optional().describe(`At most this many ${what}. Defaults to 50.`);
 
@@ -215,7 +216,7 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
         '`stores`, one item per store name with matching changes, most changes first, then by name: its `store` name, its number of `changes` (of all its instances) and their `confidence` counts; ' +
         'and `chains`, the 20 most frequent causes of changes, most frequent first and in order of first appearance among equals, each with its `count` and its `confidence`: an `exact` or `likely` cause\'s `chain`, ' +
         CHAIN_FORMAT +
-        ', counted apart for each confidence, or an `ambiguous` cause\'s `candidates`, counted together when they are the same; `unknown` changes have no chain and are only counted. ' +
+        ', counted apart for each confidence, or an `ambiguous` cause\'s `candidates`, counted together when they are the same in the same order; `unknown` changes have no chain and are only counted. ' +
         'A kind or confidence level with no entries is left out of the counts. ' +
         CAUSE_GUIDE_POINTER +
         ' Pass a chain\'s method to list_changes as `method`, or its confidence as `confidence`, to list those changes.',
