@@ -9,13 +9,21 @@ export type JsonPatchOperation =
 export type JsonPatch = JsonPatchOperation[];
 
 /**
- * How a diff shows a changed array, as {@link diff} makes it. MCP tool
- * descriptions that return diffs include it, so keep it in step with `diffArray`.
+ * How a diff shows a changed array, as {@link diff} makes it. get_change's MCP
+ * tool description includes it, and the other tools that return diffs point
+ * there, so it is in tools/list once. Keep it in step with `diffArray`.
  */
 export const ARRAY_DIFF_GUIDE =
   'An array whose elements were only added at its end or start, removed from its start or end, or both, such as by a push, an unshift or a sliding window that shifts and pushes, ' +
   'is an item per element: `remove`s first, each at the index the element had before (highest first), then `add`s, each at the index it has after (lowest first), ' +
   'so a `remove` or `add` moves the elements after it in the array. Any other array that differs is one `replace` of the whole array, as is one that kept fewer elements than were removed or added.';
+
+/**
+ * What the MCP tools that return diffs, other than get_change, say about a
+ * changed array: they point to ARRAY_DIFF_GUIDE in get_change's description.
+ */
+export const ARRAY_DIFF_POINTER =
+  "An array changed only at its ends, such as by a push or a shift, is an item per element added or removed; any other changed array is one `replace` of the whole array, as get_change's description explains.";
 
 /**
  * The patch that turns `before` into `after`. An array whose elements were

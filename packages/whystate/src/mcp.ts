@@ -4,7 +4,16 @@ import { z } from 'zod';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import { ARRAY_DIFF_GUIDE, CAUSE_GUIDE, STATE_PATH_GUIDE, TAGGED_VALUES_GUIDE } from '@whystate/protocol';
+import {
+  ARRAY_DIFF_GUIDE,
+  ARRAY_DIFF_POINTER,
+  CAUSE_GUIDE,
+  CAUSE_GUIDE_POINTER,
+  STATE_PATH_GUIDE,
+  STATE_PATH_POINTER,
+  TAGGED_VALUES_GUIDE,
+  TAGGED_VALUES_POINTER,
+} from '@whystate/protocol';
 import { DaemonClient, errorMessage, type Answer } from './daemon-api.ts';
 import { importFile } from './import-file.ts';
 import type { SessionExport } from './sessions.ts';
@@ -12,7 +21,10 @@ import { WHYSTATE_VERSION } from './version.ts';
 
 /** How a cause's compact chain reads, as `list_changes`, `path_history` and `find_first` give it. */
 const CHAIN_FORMAT =
-  "method calls as `store.method` (`cart.checkout`, the store's name, not its instance id), event types and `causedBy` labels joined by ` > `";
+  "method calls as `store.method` (`cart.checkout`, the store's name, not its instance id), event types and `causedBy` labels, outermost first, joined by ` > `";
+
+/** The description of a `path` input of a tool other than get_state; `rest` says what the path does in this tool. */
+const pathInput = (rest: string) => `${STATE_PATH_POINTER} ${rest}`;
 
 /**
  * Serves MCP over stdio. Holds no data: every tool call is forwarded to the
@@ -68,8 +80,7 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
     .string()
     .optional()
     .describe(
-      'A session id from list_sessions. Defaults to the most recently focused live session (the tab the person last brought forward), or, if none has had focus, the most recently active one; ' +
-        'when there is no live session, to the most recently imported one. When it defaults while several live sessions exist, the result says which session answered, in a second text block after the JSON.',
+      'A session id from list_sessions. Omit it for the default session, as list_sessions\' description defines it; when that default is a live session and several live sessions exist, a second text block after the JSON names the one that answered.',
     );
 
   server.registerTool(
@@ -134,16 +145,18 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
       description:
         'Lists the event log of a session, oldest first. Each entry has an id, a `kind` and a time; ids skip the entries the log has dropped. ' +
         'Kind `change` is one state change (each patchState is one), with the paths it changed (an array appended to, prepended to or shifted lists a path per element added or removed, as get_change describes), its cause and the `route` (URL) the app was on, null before the first navigation or without the router; kinds `created` and `destroyed` record a store instance starting and ending, and `created` names the providing component if any. ' +
-        'Kind `reload` records the tab reloading, with the `url` the reloaded page runs on (null if unknown); the `destroyed` entries of the instances that died with the old page follow it, and it has no store, so a store, path or method filter leaves it out. ' +
-        'In apps that use the router, kind `navigation` records the app moving to a `route` (URL after redirects); it has no store, and a store, path or method filter leaves it out. ' +
+        'Kind `reload` records the tab reloading, with the `url` the reloaded page runs on (null if unknown); the `destroyed` entries of the instances that died with the old page follow it. ' +
+        'In apps that use the router, kind `navigation` records the app moving to a `route` (URL after redirects). ' +
         'In apps that use the NgRx events plugin, kind `event` records an event dispatched to the app\'s global dispatcher, with its type in `event` (such as `[Cart] itemAdded`); ' +
         'it comes before the changes its `withReducer` and `withEventHandlers` handlers made synchronously, which have it in their chain. ' +
-        'An event dispatched outside any method, event or `causedBy` label while async methods of any store were running has their chains as its guessed origin in `cause`, `likely` or `ambiguous` as for a change; an event dispatched inside one has none, its chain being known. ' +
-        'It has no store, and a store, path or method filter leaves it out: the method filter finds the changes its handlers made instead, through the origin in their chains. ' +
-        CAUSE_GUIDE +
-        ' An `exact` or `likely` cause names its chain in `chain`, ' +
+        'An event dispatched outside any method, event or `causedBy` label while async methods of any store were running has their chains as its guessed origin in `cause`, `likely` or `ambiguous` as for a change; one dispatched inside has none, its chain being known. ' +
+        'Kinds `reload`, `navigation` and `event` have no store, so a store, path or method filter leaves them out; the method filter finds an event\'s handlers\' changes instead, through the origin in their chains. ' +
+        'A change\'s `cause` has its `confidence`; an `exact` or `likely` cause names its chain in `chain`, ' +
         CHAIN_FORMAT +
-        '; an `ambiguous` one lists each candidate\'s chain in `candidates`. ' +
+        '; an `ambiguous` one lists each candidate\'s chain in `candidates`.' +
+        ' ' +
+        CAUSE_GUIDE_POINTER +
+        ' ' +
         'Without `since` it returns the newest `limit` matches; with `since`, the first `limit` matches after it. Use get_change for the details of one, including the arguments of each call.',
       inputSchema: {
         store: z.string().optional().describe('Only entries of this store: an instance id such as `cart#2`, or a name such as `cart` for all its instances.'),
@@ -180,17 +193,18 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
         'Each item has the entry `id`, its `time` (ISO) and the `value` at the path right after that entry, tagged like state; where the path does not exist then (a missing key, or below a `null`), the item has `absent: true` and no `value`. ' +
         'A change item also has its `cause`: its `confidence`, and the `chain` of an `exact` or `likely` cause, ' +
         CHAIN_FORMAT +
-        ', or each candidate\'s chain in `candidates` for an `ambiguous` one. ' +
-        CAUSE_GUIDE +
+        ', or each candidate\'s chain in `candidates` for an `ambiguous` one.' +
+        ' ' +
+        CAUSE_GUIDE_POINTER +
         ' A change that touched the path is listed even if it left the value as it was, such as one that replaced a parent with an equal value. ' +
         'The store is one of the instances list_stores lists. A destroyed instance\'s history ends with its last change; list_stores says when it was destroyed. ' +
         'It is an error if the path has no value at any item, such as a misspelt path. ' +
         'Without `since` it returns the newest `limit` items; with `since`, the first `limit` items after it, so the start item is left out when it is older than `since` or than the newest `limit` changes, and a `since` after the last item gives an empty list. ' +
         'Pass an item\'s id to get_change for the change in full, or as `at` to get_state for the whole state then. ' +
-        TAGGED_VALUES_GUIDE,
+        TAGGED_VALUES_POINTER,
       inputSchema: {
         store: storeRef(''),
-        path: z.string().describe(`${STATE_PATH_GUIDE} An empty path follows the whole state.`),
+        path: z.string().describe(pathInput('An empty path follows the whole state.')),
         since: since('items'),
         limit: limit('items'),
         session,
@@ -212,17 +226,18 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
         'Use list_changes or path_history to see what made it so before then, or pass a later `since`. ' +
         '`found: "change"` for the first change after which the value meets it: its entry `id`, `time`, the `value` after it, and its `cause`: its `confidence`, and the `chain` of an `exact` or `likely` cause, ' +
         CHAIN_FORMAT +
-        ', or each candidate\'s chain in `candidates` for an `ambiguous` one. ' +
-        CAUSE_GUIDE +
+        ', or each candidate\'s chain in `candidates` for an `ambiguous` one.' +
+        ' ' +
+        CAUSE_GUIDE_POINTER +
         ' `found: "none"` when nothing meets it, which is an answer, not an error: the `start` entry id and `changesTested`, the number of changes after it that touched the path. ' +
         'Where the path has no value (a missing key, or below a `null`), no condition is met. ' +
         'Times are ISO. The store is one of the instances list_stores lists; a destroyed instance is searched up to its last change. ' +
         'It is an error if the path has no value at any point of the instance\'s history, such as a misspelt path. ' +
         'Pass an id to get_change for the change in full, or as `at` to get_state for the whole state then. ' +
-        TAGGED_VALUES_GUIDE,
+        TAGGED_VALUES_POINTER,
       inputSchema: {
         store: storeRef(''),
-        path: z.string().describe(`${STATE_PATH_GUIDE} An empty path tests the whole state.`),
+        path: z.string().describe(pathInput('An empty path tests the whole state.')),
         condition: z
           .discriminatedUnion('type', [
             z.object({
@@ -230,11 +245,11 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
               value: z
                 .json()
                 .describe(
-                  'The value to compare with, such as `7` or `"Rome"`, tagged as get_state returns values (see the tool description), so a value get_state gave can be passed back. Compared by deep equality on the tagged form: the order of an object\'s keys does not count, the order of an array\'s items, a Map\'s entries or a Set\'s values does.',
+                  'The value to compare with, such as `7` or `"Rome"`, tagged as get_state returns values (see get_state\'s description), so a value get_state gave can be passed back. Compared by deep equality on the tagged form: the order of an object\'s keys does not count, the order of an array\'s items, a Map\'s entries or a Set\'s values does.',
                 ),
             }),
             z.object({ type: z.literal('is null') }),
-            z.object({ type: z.literal('is NaN').describe('The value is the number NaN, which state holds tagged (see the tool description).') }),
+            z.object({ type: z.literal('is NaN').describe('The value is the number NaN, which state holds tagged (see get_state\'s description).') }),
             z.object({
               type: z.literal('matches'),
               pattern: z
@@ -278,11 +293,11 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
         'Shows everything that changed in one store instance between two points, in one call: each changed path with its value at `at1` and at `at2`. ' +
         'Returns the `store` instance id compared and its `diff`, in the same shape as get_change\'s diff: an item per changed path, with `op` (`add`, `replace` or `remove`), the `path`, ' +
         'its value `before` (at `at1`; none for `add`) and `after` (at `at2`; none for `remove`), tagged like state. ' +
-        `${ARRAY_DIFF_GUIDE} With \`path\` inside an array, the diff is of the value there. A path inside an object or a tagged value (such as a Date's \`value\`) is its own item. Paths are written as get_state takes them, with array indexes in brackets. ` +
+        `${ARRAY_DIFF_POINTER} With \`path\` inside an array, the diff is of the value there. A path inside an object or a tagged value (such as a Date's \`value\`) is its own item. Paths are written as get_state takes them, with array indexes in brackets. ` +
         'It compares the two states, not the changes between them: a value changed and changed back is not listed, and an empty `diff` means the instance, or the part at `path`, is the same at both points. ' +
         '`before` is always the state at `at1`, so an `at1` newer than `at2` shows the changes undone. ' +
         'It covers one store instance only; there is no session-wide diff. Use list_changes with `store`, `path` and `since` to see the changes in between, and get_change for their causes. ' +
-        TAGGED_VALUES_GUIDE,
+        TAGGED_VALUES_POINTER,
       inputSchema: {
         store: storeRef(
           ' at `at1`, and at `at2` or now; it is an error if it picks different instances at the two points, such as a destroyed one and the one that replaced it',
@@ -297,7 +312,9 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
           .string()
           .optional()
           .describe(
-            `${STATE_PATH_GUIDE} Limits the diff to the value at this path and what is inside it. Where the path has no value at one point (a missing key, or below a \`null\`), the item is an \`add\` or a \`remove\` of the whole value at the path; it is an error if it has no value at either. Omit it for the whole state.`,
+            pathInput(
+              `Limits the diff to the value at this path and what is inside it. Where the path has no value at one point (a missing key, or below a \`null\`), the item is an \`add\` or a \`remove\` of the whole value at the path; it is an error if it has no value at either. Omit it for the whole state.`,
+            ),
           ),
         session,
       },
@@ -317,7 +334,7 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
         CAUSE_GUIDE +
         " An `exact` or `likely` cause has its `chain` and lists its `calls`, outermost first: each method call's `store` instance, `method` name and `args`, each dispatched event's type in `event` and its `payload`, all tagged like state, and each `causedBy` label as `{ label }`. " +
         'An `ambiguous` cause lists its `candidates` in the order they started, each with its `chain` and `calls`. ' +
-        TAGGED_VALUES_GUIDE,
+        TAGGED_VALUES_POINTER,
       inputSchema: {
         id: z.number().int().positive().describe('An entry id from list_changes.'),
         session,

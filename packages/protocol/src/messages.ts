@@ -163,8 +163,9 @@ export type Cause =
 export type GuessedCause = Extract<Cause, { confidence: 'likely' | 'ambiguous' }>;
 
 /**
- * What an agent is told a cause's confidence means. MCP tool descriptions
- * import it, so keep it in step with `Cause` above.
+ * What an agent is told a cause's confidence means. get_change's MCP tool
+ * description includes it, and the other tools that return causes point there,
+ * so it is in tools/list once. Keep it in step with `Cause` above.
  */
 export const CAUSE_GUIDE =
   'A cause has a confidence: `exact` when the change was made synchronously inside a store method, by a `withReducer` handler of an NgRx event, by a `withEventHandlers` handler of one, or inside `causedBy`, ' +
@@ -182,6 +183,14 @@ export const CAUSE_GUIDE =
   'A chain can also hold a label the app put on work no method call explains, with `causedBy(label, fn)` (such as a timer or a DOM listener): it is a link like a method call, so a change made synchronously inside it is `exact` (`telemetry sampler > fleet.applyTelemetry`, or `telemetry sampler` alone for a `patchState` made directly inside it); what `fn` itself does later, after an `await` or on a timer, does not carry the label, but an async method called inside it does, as the start of that method\'s chain (`likely`, `telemetry sampler > fleet.load`). ' +
   'An async method is one that returned a promise, running until it settles, or an `rxMethod` call with a plain value, running until the work it started then completes, errors or is cancelled. ' +
   'Work an `rxMethod` starts later (after `debounceTime`, queued by `concatMap`, or from a signal or observable input) belongs to no running call, so its changes are `unknown`.';
+
+/**
+ * What the MCP tools that return causes, other than get_change, say about
+ * confidence: they name the levels and point to CAUSE_GUIDE in get_change's
+ * description. Keep it in step with `Cause` above.
+ */
+export const CAUSE_GUIDE_POINTER =
+  "A cause's `confidence` is `exact`, `likely`, `ambiguous` or `unknown`, as get_change's description explains.";
 
 /**
  * One link of a cause's chain: a call of a wrapped store method, an NgRx event
