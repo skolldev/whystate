@@ -96,5 +96,42 @@ describe('importing an export', () => {
       }
       expect(await seam.agent.call('list_sessions')).toEqual([]);
     });
+
+    describe('a change whose patch names an array element that is not there', () => {
+      // The pear's change adds it to a cart that holds only the apple.
+      const withPearOperation = (operation: object) => {
+        const shop = readFixture('shop');
+        const entries = shop['entries'] as { kind: string; patch?: { op: string; path: string }[] }[];
+        const pear = entries.find((entry) => entry.kind === 'change' && entry.patch?.[0]?.path === '/items/1');
+        return { shop: { ...shop, entries: entries.map((entry) => (entry === pear ? { ...entry, patch: [operation] } : entry)) }, pear: pear as unknown as { id: number } };
+      };
+      const value = { name: 'pear', price: 4, tags: { $type: 'Set', values: [] } };
+
+      it.each([
+        ['adds at an index that is not a number', { op: 'add', path: '/items/x', value }],
+        ['adds at an index with a leading zero', { op: 'add', path: '/items/01', value }],
+        ['adds past the end of the array', { op: 'add', path: '/items/2', value }],
+        ['removes at an index that is not a number', { op: 'remove', path: '/items/x' }],
+        ['removes past the end of the array', { op: 'remove', path: '/items/1' }],
+        ['removes at `-`', { op: 'remove', path: '/items/-' }],
+        ['replaces at an index that is not a number', { op: 'replace', path: '/items/x', value }],
+        ['replaces past the end of the array', { op: 'replace', path: '/items/1', value }],
+      ])('refuses one that %s', async (_, operation) => {
+        const { shop, pear } = withPearOperation(operation);
+        const path = seam.file('malformed.whystate.json', JSON.stringify(shop));
+
+        expect(await seam.agent.callError('import_session', { path })).toContain(`the patch of change #${pear.id} does not apply`);
+        expect(await seam.agent.call('list_sessions')).toEqual([]);
+      });
+
+      it('imports one that adds at `-`, the end of the array', async () => {
+        const { shop } = withPearOperation({ op: 'add', path: '/items/-', value });
+        const path = seam.file('appended.whystate.json', JSON.stringify(shop));
+
+        await seam.agent.call('import_session', { path });
+
+        expect(await seam.agent.call('get_state', { store: 'cart' })).toMatchObject({ items: [{ name: 'apple' }, { name: 'pear' }] });
+      });
+    });
   });
 });
