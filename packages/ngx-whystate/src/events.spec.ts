@@ -94,10 +94,10 @@ describe('events', () => {
     const [, , checkedOut, placed, receipt] = await seam.agent.entries([
       { kind: 'created', store: 'receipt#1' },
       { kind: 'created', store: 'order#1' },
-      { kind: 'change', store: 'order#1', cause: { confidence: 'exact', chain: 'checkout' } },
+      { kind: 'change', store: 'order#1', cause: { confidence: 'exact', chain: 'order.checkout' } },
       { kind: 'event', event: '[Order] placed' },
       // The order store's own reducer finds its state already placed, so it changes nothing.
-      { kind: 'change', store: 'receipt#1', cause: { confidence: 'exact', chain: 'checkout > [Order] placed' } },
+      { kind: 'change', store: 'receipt#1', cause: { confidence: 'exact', chain: 'order.checkout > [Order] placed' } },
     ]);
     expect(await seam.agent.call('get_change', { id: placed!.id })).toMatchObject({
       payload: { orderId: 'A-1', placedAt: { $type: 'Date', value: '2026-12-12T10:00:00.000Z' } },

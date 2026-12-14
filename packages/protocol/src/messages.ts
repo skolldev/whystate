@@ -168,18 +168,18 @@ export type GuessedCause = Extract<Cause, { confidence: 'likely' | 'ambiguous' }
  */
 export const CAUSE_GUIDE =
   'A cause has a confidence: `exact` when the change was made synchronously inside a store method, by a `withReducer` handler of an NgRx event, by a `withEventHandlers` handler of one, or inside `causedBy`, ' +
-  'with the chain of method calls, dispatched events and labels that led to it, outermost first, across stores ' +
-  '(`checkout > clearCart`, or `checkout > [Order] placed` for a reducer or handler of the event `[Order] placed` that `checkout` dispatched; ' +
+  'with the chain of method calls, dispatched events and labels that led to it, outermost first, across stores, each method call as its store\'s name and the method (`cart.checkout`; the call\'s store instance is in get_change\'s `calls`) ' +
+  '(`cart.checkout > catalog.recordSale`, or `cart.checkout > [Order] placed` for a reducer or handler of the event `[Order] placed` that `cart.checkout` dispatched; ' +
   'an event a handler emits, or a service dispatches synchronously in reaction, comes after the event it reacts to: `[Clock] ticked > [Fleet] arrived`); ' +
   '`likely` when it was made later, after an `await` or inside an `rxMethod` pipeline, while exactly one async method of that store instance was still running, ' +
   'with the chain that started that method (a guess: the change came from no method directly); ' +
   '`ambiguous` when several were running, with each candidate\'s chain and no way to tell which one made the change; ' +
   'an event dispatched outside any method, event or label, such as from an `rxMethod` callback or after an `await`, while async methods of any store were running, gets them as its guessed origin, ' +
-  '`likely` with one (`commitPlan`) or `ambiguous` with several, and the changes made while it is dispatched or delivered, by its reducers and handlers and the events they emit, get the same confidence, with the event after each candidate\'s chain (`likely`, `commitPlan > [Contracts] planCommitted`); ' +
+  '`likely` with one (`contracts.commitPlan`) or `ambiguous` with several, and the changes made while it is dispatched or delivered, by its reducers and handlers and the events they emit, get the same confidence, with the event after each candidate\'s chain (`likely`, `contracts.commitPlan > [Contracts] planCommitted`); ' +
   'an async method called then keeps that guess for its later changes, with one candidate per chain of the origin. ' +
   '`unknown` when it was made outside any method with none running, ' +
   'or when the state changed without a `patchState` at all, such as `withLinkedState` following another store\'s state: such a change is recorded on its own soon after, whatever method is running, and a `patchState` made before then includes it in its own change. ' +
-  'A chain can also hold a label the app put on work no method call explains, with `causedBy(label, fn)` (such as a timer or a DOM listener): it is a link like a method call, so a change made synchronously inside it is `exact` (`telemetry sampler > applyTelemetry`, or `telemetry sampler` alone for a `patchState` made directly inside it); what `fn` itself does later, after an `await` or on a timer, does not carry the label, but an async method called inside it does, as the start of that method\'s chain (`likely`, `telemetry sampler > load`). ' +
+  'A chain can also hold a label the app put on work no method call explains, with `causedBy(label, fn)` (such as a timer or a DOM listener): it is a link like a method call, so a change made synchronously inside it is `exact` (`telemetry sampler > fleet.applyTelemetry`, or `telemetry sampler` alone for a `patchState` made directly inside it); what `fn` itself does later, after an `await` or on a timer, does not carry the label, but an async method called inside it does, as the start of that method\'s chain (`likely`, `telemetry sampler > fleet.load`). ' +
   'An async method is one that returned a promise, running until it settles, or an `rxMethod` call with a plain value, running until the work it started then completes, errors or is cancelled. ' +
   'Work an `rxMethod` starts later (after `debounceTime`, queued by `concatMap`, or from a signal or observable input) belongs to no running call, so its changes are `unknown`.';
 
@@ -226,4 +226,10 @@ export type AppMessage =
 /** Builds the id of a store instance: `cart#2`. */
 export function storeId(name: string, instance: number): string {
   return `${name}#${instance}`;
+}
+
+/** The store name in an instance id built by `storeId`: `cart` in `cart#2`. An id without a `#` is all name. */
+export function storeNameOf(id: string): string {
+  const hash = id.lastIndexOf('#');
+  return hash === -1 ? id : id.slice(0, hash);
 }

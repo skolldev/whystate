@@ -39,12 +39,12 @@ describe('causedBy', () => {
 
     const [, applied] = await seam.agent.entries([
       { kind: 'created', store: 'fleet#1' },
-      { kind: 'change', store: 'fleet#1', cause: { confidence: 'exact', chain: 'sampler > applyTelemetry' } },
+      { kind: 'change', store: 'fleet#1', cause: { confidence: 'exact', chain: 'sampler > fleet.applyTelemetry' } },
     ]);
     expect(await seam.agent.call('get_change', { id: applied!.id })).toMatchObject({
       cause: {
         confidence: 'exact',
-        chain: 'sampler > applyTelemetry',
+        chain: 'sampler > fleet.applyTelemetry',
         calls: [{ label: 'sampler' }, { store: 'fleet#1', method: 'applyTelemetry', args: [12] }],
       },
     });
@@ -65,7 +65,7 @@ describe('causedBy', () => {
 
     await seam.agent.entries([
       { kind: 'created', store: 'fleet#1' },
-      { kind: 'change', store: 'fleet#1', cause: { confidence: 'exact', chain: 'steer > sampler' } },
+      { kind: 'change', store: 'fleet#1', cause: { confidence: 'exact', chain: 'fleet.steer > sampler' } },
     ]);
   });
 
@@ -79,7 +79,7 @@ describe('causedBy', () => {
       { kind: 'event', event: '[Fleet] reset' },
       { kind: 'change', store: 'fleet#1', cause: { confidence: 'exact', chain: 'sampler > [Fleet] reset' } },
       { kind: 'event', event: '[Fleet] reset' },
-      { kind: 'change', store: 'fleet#1', cause: { confidence: 'exact', chain: 'sampler > resetAll > [Fleet] reset' } },
+      { kind: 'change', store: 'fleet#1', cause: { confidence: 'exact', chain: 'sampler > fleet.resetAll > [Fleet] reset' } },
     ]);
   });
 
@@ -91,9 +91,9 @@ describe('causedBy', () => {
 
     const [, labelled, , steered] = await seam.agent.entries([
       { kind: 'created', store: 'fleet#1' },
-      { kind: 'change', store: 'fleet#1', cause: { confidence: 'exact', chain: 'sampler > applyTelemetry' } },
-      { kind: 'change', store: 'fleet#1', cause: { confidence: 'exact', chain: 'applyTelemetry' } },
-      { kind: 'change', store: 'fleet#1', cause: { confidence: 'exact', chain: 'steer > sampler' } },
+      { kind: 'change', store: 'fleet#1', cause: { confidence: 'exact', chain: 'sampler > fleet.applyTelemetry' } },
+      { kind: 'change', store: 'fleet#1', cause: { confidence: 'exact', chain: 'fleet.applyTelemetry' } },
+      { kind: 'change', store: 'fleet#1', cause: { confidence: 'exact', chain: 'fleet.steer > sampler' } },
     ]);
     expect(ids(await seam.agent.call('list_changes', { method: 'sampler' }))).toEqual(ids([labelled, steered]));
   });

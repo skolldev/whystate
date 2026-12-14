@@ -25,7 +25,7 @@ describe('signalMethod', () => {
 
     await seam.agent.entries([
       { kind: 'created', store: 'counter#1' },
-      { kind: 'change', store: 'counter#1', paths: ['count'], cause: { confidence: 'exact', chain: 'setCount' } },
+      { kind: 'change', store: 'counter#1', paths: ['count'], cause: { confidence: 'exact', chain: 'counter.setCount' } },
     ]);
   });
 

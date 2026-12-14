@@ -206,7 +206,7 @@ describe('seam 3 fixtures', () => {
     const cart = TestBed.inject(CartStore);
     for (const [name, price] of [['apple', 3], ['pear', 4], ['plum', 5], ['fig', 6]] as const) cart.addItem(name, price);
 
-    await save('capped', { store: 'cart#1', kind: 'change', paths: ['total'], cause: { confidence: 'exact', chain: 'addItem' } });
+    await save('capped', { store: 'cart#1', kind: 'change', paths: ['total'], cause: { confidence: 'exact', chain: 'cart.addItem' } });
   });
 });
 

@@ -16,7 +16,7 @@ describe('find_first', () => {
         id: seven!.id,
         time: seven!.time,
         value: 7,
-        cause: { confidence: 'exact', chain: 'addItem' },
+        cause: { confidence: 'exact', chain: 'cart.addItem' },
       });
     });
 
@@ -31,14 +31,14 @@ describe('find_first', () => {
           path: 'placedAt',
           condition: { type: 'equals', value: { $type: 'Date', value: '2026-12-13T10:00:00.000Z' } },
         }),
-      ).toMatchObject({ found: 'change', id: placed!.id, cause: { chain: 'place' } });
+      ).toMatchObject({ found: 'change', id: placed!.id, cause: { chain: 'cart.place' } });
       expect(
         await seam.agent.call('find_first', {
           store: 'cart',
           path: 'items[1].tags',
           condition: { type: 'equals', value: { $type: 'Set', values: ['ripe'] } },
         }),
-      ).toMatchObject({ found: 'change', id: ripe!.id, value: { $type: 'Set', values: ['ripe'] }, cause: { chain: 'tagItem' } });
+      ).toMatchObject({ found: 'change', id: ripe!.id, value: { $type: 'Set', values: ['ripe'] }, cause: { chain: 'cart.tagItem' } });
       expect(
         await seam.agent.call('find_first', {
           store: 'cart',
@@ -54,7 +54,7 @@ describe('find_first', () => {
 
       expect(
         await seam.agent.call('find_first', { store: 'cart', path: 'items[1].name', condition: { type: 'equals', value: 'pear' } }),
-      ).toMatchObject({ found: 'change', id: pear!.id, cause: { chain: 'addItem' } });
+      ).toMatchObject({ found: 'change', id: pear!.id, cause: { chain: 'cart.addItem' } });
       expect(
         await seam.agent.call('find_first', {
           store: 'cart',
@@ -72,7 +72,7 @@ describe('find_first', () => {
         id: broken!.id,
         time: broken!.time,
         value: { $type: 'Number', value: 'NaN' },
-        cause: { confidence: 'exact', chain: 'applyDiscount' },
+        cause: { confidence: 'exact', chain: 'cart.applyDiscount' },
       });
     });
 
@@ -86,7 +86,7 @@ describe('find_first', () => {
         id: rome!.id,
         time: rome!.time,
         value: 'Rome',
-        cause: { confidence: 'exact', chain: 'setCustomer' },
+        cause: { confidence: 'exact', chain: 'cart.setCustomer' },
       });
     });
 
@@ -121,7 +121,7 @@ describe('find_first', () => {
 
       expect(
         await seam.agent.call('find_first', { store: 'cart', path: 'customer', condition: { type: 'is null' }, since: berlin!.id }),
-      ).toMatchObject({ found: 'change', id: clear!.id, cause: { chain: 'clearCustomer' } });
+      ).toMatchObject({ found: 'change', id: clear!.id, cause: { chain: 'cart.clearCustomer' } });
       expect(
         await seam.agent.call('find_first', { store: 'cart', path: 'customer', condition: { type: 'is null' }, since: paris!.time }),
       ).toMatchObject({ found: 'change', id: clear!.id });
@@ -152,7 +152,7 @@ describe('find_first', () => {
     it('gives the candidates of an ambiguous cause', async () => {
       expect(await seam.agent.call('find_first', { store: 'cart', path: 'handling', condition: { type: 'equals', value: 2 } })).toMatchObject({
         found: 'change',
-        cause: { confidence: 'ambiguous', candidates: ['quoteShipping', 'quoteHandling'] },
+        cause: { confidence: 'ambiguous', candidates: ['cart.quoteShipping', 'cart.quoteHandling'] },
       });
     });
 
@@ -162,7 +162,7 @@ describe('find_first', () => {
       expect(await seam.agent.call('find_first', { store: 'note#1', path: 'text', condition: { type: 'equals', value: 'ring twice' } })).toMatchObject({
         found: 'change',
         id: write!.id,
-        cause: { chain: 'write' },
+        cause: { chain: 'note.write' },
       });
       // note#2, alive, is the one that says this.
       expect(await seam.agent.call('find_first', { store: 'note#1', path: 'text', condition: { type: 'matches', pattern: 'door' } })).toMatchObject({

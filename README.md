@@ -57,7 +57,7 @@ MCP tools so far: `list_sessions`, `list_stores`, `get_state(store, path?, at?)`
 
 ## When the cause is unknown
 
-whystate knows a change's cause when the change happens during a call to a store method through the store instance (from a component, a service or another store), or while an NgRx event is delivered. A change made later by a method's async work, after an `await`, say, is put down to the store's method calls still in flight, as `likely` or `ambiguous`. So is an NgRx event dispatched from such work, an `rxMethod` callback say, along with the changes its reducers and handlers make, with the calls in flight on any store as candidates (`likely`, `commitPlan > [Contracts] planCommitted`). Otherwise the cause is `unknown`, and the first such change of each store made by a `patchState` logs a warning. The usual reasons:
+whystate knows a change's cause when the change happens during a call to a store method through the store instance (from a component, a service or another store), or while an NgRx event is delivered. A change made later by a method's async work, after an `await`, say, is put down to the store's method calls still in flight, as `likely` or `ambiguous`. So is an NgRx event dispatched from such work, an `rxMethod` callback say, along with the changes its reducers and handlers make, with the calls in flight on any store as candidates (`likely`, `contracts.commitPlan > [Contracts] planCommitted`). Otherwise the cause is `unknown`, and the first such change of each store made by a `patchState` logs a warning. The usual reasons:
 
 - **A method defined after `withWhyState()`.** whystate sees only the methods defined before it: put it last in the store.
 - **The store's own hooks.** An `onInit` hook in a feature before `withWhyState()`, which is every hook once `withWhyState()` is last, calls the store's methods directly, not through the instance, so whystate doesn't see the calls. What the hook writes at once is part of the store's state at creation; what it starts, such as a load or a timer, comes out `unknown`. NgRx's examples often load data this way.
@@ -86,14 +86,14 @@ Where the work can't move out of the store, or has no method to call, such as a 
 ```ts
 import { causedBy } from 'ngx-whystate';
 
-// A method called inside it: the chain is `telemetry sampler > applyTelemetry`.
+// A method called inside it: the chain is `telemetry sampler > fleet.applyTelemetry`.
 interval(250).subscribe(() => causedBy('telemetry sampler', () => fleet.applyTelemetry(sample())));
 
 // A signalMethod bound to a signal, from inside the store: the chain is `track position`.
 track: signalMethod<Position>((position) => causedBy('track position', () => patchState(store, { position }))),
 ```
 
-It nests like a method call: inside a method, it comes after the method (`load > cache refill`). `list_changes`' `method` filter finds the changes it labels by the label's exact text. It covers synchronous work only: a promise `fn` returns isn't tracked, so a change made after an `await` inside `fn` doesn't carry the label. An async store method called inside it is tracked as usual, with the label in its chain: its later changes are `likely`, `telemetry sampler > load`. Outside dev mode it only calls `fn`.
+It nests like a method call: inside a method, it comes after the method (`fleet.load > cache refill`). `list_changes`' `method` filter finds the changes it labels by the label's exact text. It covers synchronous work only: a promise `fn` returns isn't tracked, so a change made after an `await` inside `fn` doesn't carry the label. An async store method called inside it is tracked as usual, with the label in its chain: its later changes are `likely`, `telemetry sampler > fleet.load`. Outside dev mode it only calls `fn`.
 
 ## What the event log holds
 
@@ -119,7 +119,7 @@ Exclude sensitive data, such as tokens, passwords or personal details, before yo
 
 ## Demo
 
-`packages/demo` is a small fruit shop that shows every kind of cause: a search `rxMethod` and an async `loadFeatured` (`exact`, then `likely`, or `ambiguous` with both in flight), a cart driven by the NgRx events plugin (each reducer change has its event as its `exact` cause), and a `checkout` method that calls into the catalog and dispatches an event (nested chains such as `checkout > recordSale` and `checkout > [Cart] cleared`), and an Escape key listener that empties the cart, named with `causedBy` (`Escape key > [Cart] cleared`).
+`packages/demo` is a small fruit shop that shows every kind of cause: a search `rxMethod` and an async `loadFeatured` (`exact`, then `likely`, or `ambiguous` with both in flight), a cart driven by the NgRx events plugin (each reducer change has its event as its `exact` cause), and a `checkout` method that calls into the catalog and dispatches an event (nested chains such as `cart.checkout > catalog.recordSale` and `cart.checkout > [Cart] cleared`), and an Escape key listener that empties the cart, named with `causedBy` (`Escape key > [Cart] cleared`).
 
 1. Start the daemon: `pnpm --filter whystate exec node --conditions=source src/cli.ts`. It listens on port 4747.
 2. Start the demo app in dev mode: `pnpm --filter @whystate/demo start`, and open http://localhost:4200/. It connects to the daemon on 4747; to use one on another port, open it with the daemon's address, e.g. `http://localhost:4200/?daemon=ws://127.0.0.1:5000/app`.

@@ -19,10 +19,10 @@ describe('path_history', () => {
 
       expect(await seam.agent.call('path_history', { store: 'cart', path: 'customer.address.city' })).toEqual([
         { id: created.id, kind: 'start', from: 'created', time: created.time, absent: true },
-        { id: setBerlin!.id, kind: 'change', time: setBerlin!.time, value: 'Berlin', cause: { confidence: 'exact', chain: 'setCustomer' } },
-        { id: moveToParis!.id, kind: 'change', time: moveToParis!.time, value: 'Paris', cause: { confidence: 'exact', chain: 'moveTo' } },
-        { id: clear!.id, kind: 'change', time: clear!.time, absent: true, cause: { confidence: 'exact', chain: 'clearCustomer' } },
-        { id: setRome!.id, kind: 'change', time: setRome!.time, value: 'Rome', cause: { confidence: 'exact', chain: 'setCustomer' } },
+        { id: setBerlin!.id, kind: 'change', time: setBerlin!.time, value: 'Berlin', cause: { confidence: 'exact', chain: 'cart.setCustomer' } },
+        { id: moveToParis!.id, kind: 'change', time: moveToParis!.time, value: 'Paris', cause: { confidence: 'exact', chain: 'cart.moveTo' } },
+        { id: clear!.id, kind: 'change', time: clear!.time, absent: true, cause: { confidence: 'exact', chain: 'cart.clearCustomer' } },
+        { id: setRome!.id, kind: 'change', time: setRome!.time, value: 'Rome', cause: { confidence: 'exact', chain: 'cart.setCustomer' } },
       ]);
 
       // A change inside the path counts too.
@@ -49,18 +49,18 @@ describe('path_history', () => {
       expect(await seam.agent.call('path_history', { store: 'cart', path: 'items[1].tags' })).toMatchObject([
         { kind: 'start', absent: true },
         // Adding the first item replaced the whole array, a parent of the path, which still has no second item.
-        { kind: 'change', absent: true, cause: { chain: 'addItem' } },
-        { kind: 'change', value: { $type: 'Set', values: [] }, cause: { chain: 'addItem' } },
+        { kind: 'change', absent: true, cause: { chain: 'cart.addItem' } },
+        { kind: 'change', value: { $type: 'Set', values: [] }, cause: { chain: 'cart.addItem' } },
         { kind: 'change', value: { $type: 'Set', values: ['ripe'] } },
       ]);
       expect(await seam.agent.call('path_history', { store: 'cart', path: 'handling' })).toMatchObject([
         { kind: 'start', value: 0 },
-        { kind: 'change', value: 2, cause: { confidence: 'ambiguous', candidates: ['quoteShipping', 'quoteHandling'] } },
+        { kind: 'change', value: 2, cause: { confidence: 'ambiguous', candidates: ['cart.quoteShipping', 'cart.quoteHandling'] } },
       ]);
       expect(await seam.agent.call('path_history', { store: 'cart', path: 'shipping' })).toMatchObject([
         { kind: 'start', value: 0 },
-        { value: 5, cause: { confidence: 'likely', chain: 'quoteShipping' } },
-        { value: 7, cause: { confidence: 'likely', chain: 'quoteShipping' } },
+        { value: 5, cause: { confidence: 'likely', chain: 'cart.quoteShipping' } },
+        { value: 7, cause: { confidence: 'likely', chain: 'cart.quoteShipping' } },
         { value: 0, cause: { confidence: 'unknown' } },
       ]);
     });
@@ -97,7 +97,7 @@ describe('path_history', () => {
 
       expect(await seam.agent.call('path_history', { store: 'note#1', path: 'text' })).toEqual([
         { id: created.id, kind: 'start', from: 'created', time: created.time, value: '' },
-        { id: write.id, kind: 'change', time: write.time, value: 'ring twice', cause: { confidence: 'exact', chain: 'write' } },
+        { id: write.id, kind: 'change', time: write.time, value: 'ring twice', cause: { confidence: 'exact', chain: 'note.write' } },
       ]);
       // A name picks the live instance, as get_state does.
       expect(await seam.agent.call('path_history', { store: 'note', path: 'text' })).toMatchObject([
@@ -145,7 +145,7 @@ describe('path_history', () => {
           kind: 'change',
           time: entry.time,
           value: [7, 12, 18][index],
-          cause: { confidence: 'exact', chain: 'addItem' },
+          cause: { confidence: 'exact', chain: 'cart.addItem' },
         })),
       ]);
     });

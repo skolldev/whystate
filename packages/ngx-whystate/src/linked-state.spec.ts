@@ -62,7 +62,7 @@ describe('linked state', () => {
     const [, , , linked] = await seam.agent.entries([
       { kind: 'created', store: 'fleet#1' },
       { kind: 'created', store: 'planner#1' },
-      { kind: 'change', store: 'fleet#1', paths: ['ids'], cause: { confidence: 'exact', chain: 'load' } },
+      { kind: 'change', store: 'fleet#1', paths: ['ids'], cause: { confidence: 'exact', chain: 'fleet.load' } },
       { kind: 'change', store: 'planner#1', paths: ['picked'], cause: { confidence: 'unknown' } },
     ]);
     expect(await seam.agent.call('get_state', { store: 'planner#1', at: linked!.id })).toEqual({
@@ -79,7 +79,7 @@ describe('linked state', () => {
       { kind: 'created', store: 'planner#1' },
       { kind: 'change', store: 'fleet#1', paths: ['ids'] },
       { kind: 'change', store: 'planner#1', paths: ['picked'], cause: { confidence: 'unknown' } },
-      { kind: 'change', store: 'planner#1', paths: ['assignments'], cause: { confidence: 'exact', chain: 'plan' } },
+      { kind: 'change', store: 'planner#1', paths: ['assignments'], cause: { confidence: 'exact', chain: 'planner.plan' } },
     ]);
     // The warning is about patchState calls outside any method, which this isn't.
     expect(warn.mock.calls.filter(([message]) => String(message).includes('changed outside any of its methods'))).toEqual([]);
@@ -95,8 +95,8 @@ describe('linked state', () => {
 
     await seam.agent.entries([
       { kind: 'created', store: 'list#1' },
-      { kind: 'change', store: 'list#1', paths: ['page'], cause: { confidence: 'exact', chain: 'nextPage' } },
-      { kind: 'change', store: 'list#1', paths: ['sortKey', 'page'], cause: { confidence: 'exact', chain: 'sortBy' } },
+      { kind: 'change', store: 'list#1', paths: ['page'], cause: { confidence: 'exact', chain: 'list.nextPage' } },
+      { kind: 'change', store: 'list#1', paths: ['sortKey', 'page'], cause: { confidence: 'exact', chain: 'list.sortBy' } },
     ]);
   });
 
@@ -110,8 +110,8 @@ describe('linked state', () => {
 
     await seam.agent.entries([
       { kind: 'created', store: 'fleet#1' },
-      { kind: 'change', store: 'fleet#1', paths: ['ids'], cause: { confidence: 'exact', chain: 'load' } },
-      { kind: 'change', store: 'fleet#1', paths: ['ids[1]'], cause: { confidence: 'exact', chain: 'load' } },
+      { kind: 'change', store: 'fleet#1', paths: ['ids'], cause: { confidence: 'exact', chain: 'fleet.load' } },
+      { kind: 'change', store: 'fleet#1', paths: ['ids[1]'], cause: { confidence: 'exact', chain: 'fleet.load' } },
     ]);
   });
 });

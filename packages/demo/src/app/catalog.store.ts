@@ -32,7 +32,7 @@ export const CatalogStore = signalStore(
       const featured = await api.featured();
       patchState(store, { featured });
     },
-    /** Called by the cart's `checkout`, so its change has the chain `checkout > recordSale`. */
+    /** Called by the cart's `checkout`, so its change has the chain `cart.checkout > catalog.recordSale`. */
     recordSale(names: string[]): void {
       patchState(store, ({ sold }) => {
         const next = { ...sold };

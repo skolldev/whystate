@@ -5,7 +5,7 @@ import { serialize, type Call, type Cause, type EventDispatch, type GuessedCause
  * The wrapped store methods running right now, the NgRx events being
  * dispatched, and the `causedBy` labels whose work is running, outermost first. One stack for all inspected stores, so a method
  * that calls into another store, or dispatches an event another store reduces,
- * shows up as a chain (`checkout > clearCart`, `checkout > [Order] placed`).
+ * shows up as a chain (`order.checkout > cart.clearCart`, `order.checkout > [Order] placed`).
  * JavaScript runs one call at a time, so a change made while it is non-empty
  * was made by the innermost call.
  */
