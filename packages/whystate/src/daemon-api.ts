@@ -118,17 +118,24 @@ export class DaemonClient {
    * protocol version, so one that no longer matches the MCP server can go.
    */
   async stop(): Promise<boolean> {
-    const health = await this.#whystateHealth();
+    const health = await this.#healthAnyVersion();
     if (health === undefined) return false;
-    const response = await fetch(`${this.#base}/stop`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: '{}',
-    });
+    let response: Response;
+    try {
+      response = await fetch(`${this.#base}/stop`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+      });
+    } catch {
+      // It closed between the two requests, as when another `whystate stop` got there first.
+      return false;
+    }
     await response.body?.cancel();
-    if (!response.ok) {
+    if (response.status === 404) {
       throw new Error(`The whystate daemon on port ${this.#port} predates \`whystate stop\`. End its process, pid ${health.pid}.`);
     }
+    if (!response.ok) throw new Error(`The whystate daemon on port ${this.#port} answered the stop request with HTTP ${response.status}.`);
     return true;
   }
 
@@ -138,7 +145,7 @@ export class DaemonClient {
 
   /** The health of the whystate daemon on the port, `undefined` if nothing answers, or throws if something else does, or a daemon of another protocol version. */
   async #health(): Promise<Health | undefined> {
-    const health = await this.#whystateHealth();
+    const health = await this.#healthAnyVersion();
     if (health !== undefined && health.protocolVersion !== PROTOCOL_VERSION) {
       throw new Error(
         `The whystate daemon on port ${this.#port} speaks protocol ${health.protocolVersion}, this MCP server ${PROTOCOL_VERSION}. Stop the daemon (\`npx whystate stop --port ${this.#port}\`, or end process ${health.pid}) so a matching one can start.`,
@@ -148,7 +155,7 @@ export class DaemonClient {
   }
 
   /** Like `#health`, but accepts a whystate daemon of any protocol version. */
-  async #whystateHealth(): Promise<Health | undefined> {
+  async #healthAnyVersion(): Promise<Health | undefined> {
     let response: Response;
     try {
       response = await fetch(`${this.#base}/health`);

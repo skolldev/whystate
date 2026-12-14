@@ -26,6 +26,11 @@ export async function startDaemon(port: number, maxEntries?: number): Promise<Ru
       server.close(() => resolve());
     }));
   const server = createServer((request, response) => {
+    // server.close only closes connections idle at the time. Once closing, close each one as its answer
+    // finishes, so a keep-alive connection, such as an MCP process's, can't keep the process running.
+    response.once('finish', () => {
+      if (closing) setImmediate(() => server.closeIdleConnections());
+    });
     handleHttp(sessions, close, request, response).catch((error: unknown) => {
       send(response, 500, { error: errorMessage(error) });
     });
@@ -106,9 +111,7 @@ async function handleHttp(
     return;
   }
 
-  // Requiring a JSON content type forces a CORS preflight, which we never answer,
-  // so web pages open in the browser can't query the daemon.
-  if (request.method === 'POST' && path === '/query' && request.headers['content-type'] === 'application/json') {
+  if (isJsonPost(request, path, '/query')) {
     const { tool, args } = JSON.parse(await readBody(request)) as QueryRequest;
     try {
       const result = answer(sessions, tool, args);
@@ -121,16 +124,22 @@ async function handleHttp(
     return;
   }
 
-  // `whystate stop`. Like /query, it needs a JSON content type, so a web page can't stop the daemon.
-  // The port is free once the response arrives: close() stops listening before it is sent.
-  if (request.method === 'POST' && path === '/stop' && request.headers['content-type'] === 'application/json') {
+  // `whystate stop`. The port is free once the answer arrives: close() stops listening before it is sent.
+  if (isJsonPost(request, path, '/stop')) {
     void close();
-    response.setHeader('connection', 'close');
     send(response, 200, { stopped: true } satisfies StopResponse);
     return;
   }
 
   send(response, 404, { error: 'Not found' });
+}
+
+/**
+ * Requiring a JSON content type forces a CORS preflight, which we never answer,
+ * so web pages open in the browser can't query or stop the daemon.
+ */
+function isJsonPost(request: IncomingMessage, path: string, expected: string): boolean {
+  return request.method === 'POST' && path === expected && request.headers['content-type'] === 'application/json';
 }
 
 /** The tools that don't answer from a session, so never say which one answered. */
