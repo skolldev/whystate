@@ -14,7 +14,7 @@ import { labelTracked } from './cause-stack';
  * ```
  *
  * It nests like a method call: inside a method it comes after the method
- * (`steer > autopilot`), and a method called inside it comes after it.
+ * (`fleet.steer > autopilot`), and a method called inside it comes after it.
  *
  * It covers synchronous work only. A promise `fn` returns is not tracked, so
  * changes made after an `await` inside `fn`, or after a timer it starts, are

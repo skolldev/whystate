@@ -10,6 +10,10 @@ import { importFile } from './import-file.ts';
 import type { SessionExport } from './sessions.ts';
 import { WHYSTATE_VERSION } from './version.ts';
 
+/** How a cause's compact chain reads, as `list_changes`, `path_history` and `find_first` give it. */
+const CHAIN_FORMAT =
+  "method calls as `store.method` (`cart.checkout`, the store's name, not its instance id), event types and `causedBy` labels joined by ` > `";
+
 /**
  * Serves MCP over stdio. Holds no data: every tool call is forwarded to the
  * daemon, which is started in the background if it isn't running (ADR 21).
@@ -137,7 +141,9 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
         'An event dispatched outside any method, event or `causedBy` label while async methods of any store were running has their chains as its guessed origin in `cause`, `likely` or `ambiguous` as for a change; an event dispatched inside one has none, its chain being known. ' +
         'It has no store, and a store, path or method filter leaves it out: the method filter finds the changes its handlers made instead, through the origin in their chains. ' +
         CAUSE_GUIDE +
-        ' An `exact` or `likely` cause names its chain in `chain`, method calls as `store.method` (`cart.checkout`, the store\'s name, not its instance id), event types and `causedBy` labels joined by ` > `; an `ambiguous` one lists each candidate\'s chain in `candidates`. ' +
+        ' An `exact` or `likely` cause names its chain in `chain`, ' +
+        CHAIN_FORMAT +
+        '; an `ambiguous` one lists each candidate\'s chain in `candidates`. ' +
         'Without `since` it returns the newest `limit` matches; with `since`, the first `limit` matches after it. Use get_change for the details of one, including the arguments of each call.',
       inputSchema: {
         store: z.string().optional().describe('Only entries of this store: an instance id such as `cart#2`, or a name such as `cart` for all its instances.'),
@@ -147,7 +153,7 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
           .describe(
             'Only changes caused by a call of this store method anywhere in their chain: directly, or through the methods it called and the events it dispatched. ' +
               'A bare method name, such as `checkout`, matches that method on any store; one qualified with a store name as chains print it, such as `cart.checkout`, only that store\'s. ' +
-              'Also matches a `causedBy` label with exactly this text, such as `telemetry sampler`. ' +
+              'Also matches a `causedBy` label with exactly this text, such as `telemetry sampler`, even one that looks qualified. Matching is case-sensitive. ' +
               'An `ambiguous` change matches if the method or label is in any of its candidates\' chains.',
           ),
         path: z
@@ -172,7 +178,9 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
         'or, if its creation has been dropped from the log, which drops the oldest entries of the store or event type with the most, the value right after the oldest entry in the log from which its state is known (`from: "oldest"`, with that entry\'s id, whatever its kind). ' +
         'After it comes one item, `kind: "change"`, per change of that instance that touched the path: one that set it, replaced a parent of it (such as the whole `items` array) or changed something inside it, the same changes list_changes gives for `path`. ' +
         'Each item has the entry `id`, its `time` (ISO) and the `value` at the path right after that entry, tagged like state; where the path does not exist then (a missing key, or below a `null`), the item has `absent: true` and no `value`. ' +
-        'A change item also has its `cause`: its `confidence`, and the `chain` of an `exact` or `likely` cause, method calls as `store.method` (`cart.checkout`, the store\'s name, not its instance id), event types and `causedBy` labels joined by ` > `, or each candidate\'s chain in `candidates` for an `ambiguous` one. ' +
+        'A change item also has its `cause`: its `confidence`, and the `chain` of an `exact` or `likely` cause, ' +
+        CHAIN_FORMAT +
+        ', or each candidate\'s chain in `candidates` for an `ambiguous` one. ' +
         CAUSE_GUIDE +
         ' A change that touched the path is listed even if it left the value as it was, such as one that replaced a parent with an equal value. ' +
         'The store is one of the instances list_stores lists. A destroyed instance\'s history ends with its last change; list_stores says when it was destroyed. ' +
@@ -202,7 +210,9 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
         'It returns one of three answers. ' +
         '`found: "already true"` when the value already meets the condition at the start, so no change in the search made it so: the start\'s `id`, `from` (`"created"`, `"oldest"` or `"since"`), `time` and `value`. ' +
         'Use list_changes or path_history to see what made it so before then, or pass a later `since`. ' +
-        '`found: "change"` for the first change after which the value meets it: its entry `id`, `time`, the `value` after it, and its `cause`: its `confidence`, and the `chain` of an `exact` or `likely` cause, method calls as `store.method` (`cart.checkout`, the store\'s name, not its instance id), event types and `causedBy` labels joined by ` > `, or each candidate\'s chain in `candidates` for an `ambiguous` one. ' +
+        '`found: "change"` for the first change after which the value meets it: its entry `id`, `time`, the `value` after it, and its `cause`: its `confidence`, and the `chain` of an `exact` or `likely` cause, ' +
+        CHAIN_FORMAT +
+        ', or each candidate\'s chain in `candidates` for an `ambiguous` one. ' +
         CAUSE_GUIDE +
         ' `found: "none"` when nothing meets it, which is an answer, not an error: the `start` entry id and `changesTested`, the number of changes after it that touched the path. ' +
         'Where the path has no value (a missing key, or below a `null`), no condition is met. ' +

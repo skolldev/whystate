@@ -227,3 +227,9 @@ export type AppMessage =
 export function storeId(name: string, instance: number): string {
   return `${name}#${instance}`;
 }
+
+/** The store name in an instance id built by `storeId`: `cart` in `cart#2`. An id without a `#` is all name. */
+export function storeNameOf(id: string): string {
+  const hash = id.lastIndexOf('#');
+  return hash === -1 ? id : id.slice(0, hash);
+}

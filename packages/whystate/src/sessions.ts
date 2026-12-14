@@ -6,6 +6,7 @@ import {
   parsePointer,
   parseStatePath,
   serialize,
+  storeNameOf,
   type AppMessage,
   type Cause,
   type CauseLabel,
@@ -1201,12 +1202,6 @@ function chainOf(calls: Call[]): string {
 /** A method call's link in a chain: its store's name, not its instance id, then the method (`cart.checkout`). */
 function qualifiedMethod(call: { storeId: string; method: string }): string {
   return `${storeNameOf(call.storeId)}.${call.method}`;
-}
-
-/** The store name in an instance id: `cart` in `cart#2`. The number after the last `#` is the instance's. */
-function storeNameOf(id: string): string {
-  const hash = id.lastIndexOf('#');
-  return hash === -1 ? id : id.slice(0, hash);
 }
 
 /**
