@@ -48,6 +48,22 @@ describe('find_first', () => {
       ).toMatchObject({ found: 'change', id: rome!.id, value: { name: 'Ada', address: { city: 'Rome', zip: '00118' } } });
     });
 
+    it('finds the change that appended an element, on the array and on the element', async () => {
+      const [, pear] = await seam.changes('cart#1', 'items');
+      expect(pear!.paths).toEqual(['items[1]']);
+
+      expect(
+        await seam.agent.call('find_first', { store: 'cart', path: 'items[1].name', condition: { type: 'equals', value: 'pear' } }),
+      ).toMatchObject({ found: 'change', id: pear!.id, cause: { chain: 'cart.addItem' } });
+      expect(
+        await seam.agent.call('find_first', {
+          store: 'cart',
+          path: 'items',
+          condition: { type: 'equals', value: [{ name: 'apple', price: 3, tags: { $type: 'Set', values: ['fruit'] } }, { name: 'pear', price: 4, tags: { $type: 'Set', values: [] } }] },
+        }),
+      ).toMatchObject({ found: 'change', id: pear!.id });
+    });
+
     it('finds the first change after which the value is NaN', async () => {
       const [, , , broken] = await changesTo('total');
 

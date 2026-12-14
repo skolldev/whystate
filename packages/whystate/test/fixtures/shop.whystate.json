@@ -150,28 +150,16 @@
       "time": 1797152404000,
       "patch": [
         {
-          "op": "replace",
-          "path": "/items",
-          "value": [
-            {
-              "name": "apple",
-              "price": 3,
-              "tags": {
-                "$type": "Set",
-                "values": [
-                  "fruit"
-                ]
-              }
-            },
-            {
-              "name": "pear",
-              "price": 4,
-              "tags": {
-                "$type": "Set",
-                "values": []
-              }
+          "op": "add",
+          "path": "/items/1",
+          "value": {
+            "name": "pear",
+            "price": 4,
+            "tags": {
+              "$type": "Set",
+              "values": []
             }
-          ]
+          }
         }
       ],
       "stack": "Error\n    at fixture",
@@ -456,20 +444,14 @@
       "time": 1797152413000,
       "patch": [
         {
-          "op": "replace",
-          "path": "/discounts/entries",
+          "op": "add",
+          "path": "/discounts/entries/1",
           "value": [
-            [
-              "WELCOME",
-              0.5
-            ],
-            [
-              "BROKEN",
-              {
-                "$type": "Number",
-                "value": "NaN"
-              }
-            ]
+            "BROKEN",
+            {
+              "$type": "Number",
+              "value": "NaN"
+            }
           ]
         }
       ],

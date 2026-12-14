@@ -31,7 +31,7 @@ describe('importing an export', () => {
       const [oldest] = entries;
       // Its creation, and the changes right after it, were dropped to the cap.
       expect(entries).not.toContainEqual(expect.objectContaining({ kind: 'created' }));
-      expect(oldest).toMatchObject({ kind: 'change', store: 'cart#1', paths: ['items'] });
+      expect(oldest).toMatchObject({ kind: 'change', store: 'cart#1', paths: ['items[1]'] });
 
       expect(await seam.agent.call('get_state', { store: 'cart', at: oldest!.id })).toMatchObject({
         items: [

@@ -65,6 +65,31 @@ describe('path_history', () => {
       ]);
     });
 
+    it('follows an array, and an element of it, across a change that appended to it', async () => {
+      const [apple, pear, ripe] = await seam.changes('cart#1', 'items');
+      // Adding the first item replaced the empty array; the pear was appended; tagging it replaced the array.
+      expect([apple, pear, ripe].map((entry) => entry!.paths)).toEqual([['items'], ['items[1]'], ['items']]);
+
+      expect(await seam.agent.call('path_history', { store: 'cart', path: 'items' })).toMatchObject([
+        { kind: 'start', value: [] },
+        { id: apple!.id, value: [{ name: 'apple' }] },
+        { id: pear!.id, value: [{ name: 'apple' }, { name: 'pear' }] },
+        { id: ripe!.id, value: [{ name: 'apple' }, { name: 'pear', tags: { values: ['ripe'] } }] },
+      ]);
+      // Appending the pear left the first item where it was.
+      expect(await seam.agent.call('path_history', { store: 'cart', path: 'items[0].name' })).toMatchObject([
+        { kind: 'start', absent: true },
+        { id: apple!.id, value: 'apple' },
+        { id: ripe!.id, value: 'apple' },
+      ]);
+      expect(await seam.agent.call('path_history', { store: 'cart', path: 'items[1].name' })).toMatchObject([
+        { kind: 'start', absent: true },
+        { id: apple!.id, absent: true },
+        { id: pear!.id, value: 'pear' },
+        { id: ripe!.id, value: 'pear' },
+      ]);
+    });
+
     it('gives the history of a destroyed instance by its id, up to its last change', async () => {
       const entries = await seam.entries();
       const created = entries.find((entry) => entry.kind === 'created' && entry.store === 'note#1')!;

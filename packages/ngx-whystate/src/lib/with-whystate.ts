@@ -249,10 +249,47 @@ function wrapMethod(instance: TrackedInstance, name: string, method: (...args: u
   }, method);
 }
 
-/** The current call stack, without the `Error` header line. */
+/** How many frames a change's stack keeps, from the code that changed the state on: V8's default for a whole stack. */
+const STACK_FRAMES = 10;
+
+/**
+ * Where the frames that come before the code that changed the state live:
+ * whystate's own (`captureStack`, the watcher), NgRx's (`patchState`,
+ * `notifyWatchers`, `executeWatcher`) and Angular's (`untracked`). Each is
+ * matched against a frame's whole line, so against its file location, as a
+ * test run gives it (the packages' paths), an install (`node_modules/…`) or a
+ * dev server that prebundles dependencies (`…/vite/deps/ngx-whystate.js`,
+ * `…/@ngrx_signals.js`, `…/@angular_core.js`, and the `chunk-*.js` files Vite
+ * splits shared dependency code into).
+ */
+const INTERNAL_FRAMES: readonly RegExp[] = [
+  /ngx-whystate[\\/]src[\\/]lib[\\/]/,
+  /node_modules[\\/]ngx-whystate[\\/]/,
+  /[\\/]ngx-whystate\.m?js\b/,
+  /@ngrx[\\/_+]signals/,
+  /@angular[\\/_+]core/,
+  /[\\/]vite[\\/]deps[\\/]chunk-/,
+];
+
+/**
+ * The current call stack, from the first frame that isn't whystate's, NgRx's
+ * or Angular's on, so that it starts at the code that changed the state; the
+ * whole stack if every frame is theirs. Without the `Error` header line.
+ */
 function captureStack(): string {
+  // V8 keeps 10 frames by default, about as many as the internal ones, so it
+  // takes more here and keeps the first STACK_FRAMES from the code on. Other
+  // engines have no such limit to set.
+  const v8 = Error as ErrorConstructor & { stackTraceLimit?: number };
+  const limit = v8.stackTraceLimit;
+  if (typeof limit === 'number') v8.stackTraceLimit = STACK_FRAMES + 30;
   const stack = new Error().stack ?? '';
-  return stack.startsWith('Error\n') ? stack.slice('Error\n'.length) : stack;
+  if (typeof limit === 'number') v8.stackTraceLimit = limit;
+  const lines = stack.split('\n');
+  // V8 starts with a header line (`Error`); Firefox and Safari don't.
+  if (lines[0]?.startsWith('Error')) lines.shift();
+  const first = lines.findIndex((line) => line.trim() !== '' && !INTERNAL_FRAMES.some((pattern) => pattern.test(line)));
+  return (first === -1 ? lines : lines.slice(first, first + STACK_FRAMES)).join('\n');
 }
 
 /**

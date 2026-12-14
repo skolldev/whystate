@@ -118,7 +118,7 @@ describe('export and import', () => {
       { store: 'cart#1', kind: 'change', paths: ['total'] },
       { store: 'note#1', kind: 'destroyed' },
       { store: 'cart#1', kind: 'change', paths: ['placedAt'] },
-      { store: 'cart#1', kind: 'change', paths: ['items'] },
+      { store: 'cart#1', kind: 'change', paths: ['items[2]'] },
       { store: 'cart#1', kind: 'change', paths: ['total'] },
     ], { limit: 5 });
 

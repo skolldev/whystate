@@ -5,6 +5,8 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import {
+  ARRAY_DIFF_GUIDE,
+  ARRAY_DIFF_POINTER,
   CAUSE_GUIDE,
   CAUSE_GUIDE_POINTER,
   STATE_PATH_GUIDE,
@@ -142,7 +144,7 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
     {
       description:
         'Lists the event log of a session, oldest first. Each entry has an id, a `kind` and a time; ids skip the entries the log has dropped. ' +
-        'Kind `change` is one state change (each patchState is one), with the paths it changed, its cause and the `route` (URL) the app was on, null before the first navigation or without the router; kinds `created` and `destroyed` record a store instance starting and ending, and `created` names the providing component if any. ' +
+        'Kind `change` is one state change (each patchState is one), with the paths it changed (an array appended to, prepended to or shifted lists a path per element added or removed, as get_change describes), its cause and the `route` (URL) the app was on, null before the first navigation or without the router; kinds `created` and `destroyed` record a store instance starting and ending, and `created` names the providing component if any. ' +
         'Kind `reload` records the tab reloading, with the `url` the reloaded page runs on (null if unknown); the `destroyed` entries of the instances that died with the old page follow it. ' +
         'In apps that use the router, kind `navigation` records the app moving to a `route` (URL after redirects). ' +
         'In apps that use the NgRx events plugin, kind `event` records an event dispatched to the app\'s global dispatcher, with its type in `event` (such as `[Cart] itemAdded`); ' +
@@ -170,7 +172,7 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
         path: z
           .string()
           .optional()
-          .describe('Only changes that touched this path (`items[0].price`), including ones that replaced a parent of it (such as the whole `items` array) or changed something inside it. Leaves out entries other than changes.'),
+          .describe('Only changes that touched this path (`items[0].price`), including ones that replaced a parent of it (such as the whole `items` array) or changed something inside it, or that moved an element to or from it by adding or removing an element before it in its array (a `remove` of `items[0]` touches `items[3]`). Leaves out entries other than changes.'),
         since: since('entries'),
         limit: limit('entries'),
         session,
@@ -187,7 +189,7 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
         'Shows how the value at a path in one store instance evolved, oldest first, in one call. ' +
         'The first item, `kind: "start"`, is the value when the instance was created (`from: "created"`, with the id of its `created` entry), ' +
         'or, if its creation has been dropped from the log, which drops the oldest entries of the store or event type with the most, the value right after the oldest entry in the log from which its state is known (`from: "oldest"`, with that entry\'s id, whatever its kind). ' +
-        'After it comes one item, `kind: "change"`, per change of that instance that touched the path: one that set it, replaced a parent of it (such as the whole `items` array) or changed something inside it, the same changes list_changes gives for `path`. ' +
+        'After it comes one item, `kind: "change"`, per change of that instance that touched the path: one that set it, replaced a parent of it (such as the whole `items` array), changed something inside it, or moved another array element to it by adding or removing one before it, the same changes list_changes gives for `path`. ' +
         'Each item has the entry `id`, its `time` (ISO) and the `value` at the path right after that entry, tagged like state; where the path does not exist then (a missing key, or below a `null`), the item has `absent: true` and no `value`. ' +
         'A change item also has its `cause`: its `confidence`, and the `chain` of an `exact` or `likely` cause, ' +
         CHAIN_FORMAT +
@@ -291,7 +293,7 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
         'Shows everything that changed in one store instance between two points, in one call: each changed path with its value at `at1` and at `at2`. ' +
         'Returns the `store` instance id compared and its `diff`, in the same shape as get_change\'s diff: an item per changed path, with `op` (`add`, `replace` or `remove`), the `path`, ' +
         'its value `before` (at `at1`; none for `add`) and `after` (at `at2`; none for `remove`), tagged like state. ' +
-        'An array that differs is one `replace` of the whole array, as in get_change, unless `path` points inside it; a path inside an object or a tagged value (such as a Date\'s `value`) is its own item. Paths are written as get_state takes them, with array indexes in brackets. ' +
+        `${ARRAY_DIFF_POINTER} With \`path\` inside an array, the diff is of the value there. A path inside an object or a tagged value (such as a Date's \`value\`) is its own item. Paths are written as get_state takes them, with array indexes in brackets. ` +
         'It compares the two states, not the changes between them: a value changed and changed back is not listed, and an empty `diff` means the instance, or the part at `path`, is the same at both points. ' +
         '`before` is always the state at `at1`, so an `at1` newer than `at2` shows the changes undone. ' +
         'It covers one store instance only; there is no session-wide diff. Use list_changes with `store`, `path` and `since` to see the changes in between, and get_change for their causes. ' +
@@ -325,7 +327,9 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
     'get_change',
     {
       description:
-        'Returns one log entry in full. For a change: its diff (each changed path with its value before and after), its cause, the route it happened on and the stack trace captured when it happened (for a change made without a `patchState`, which is recorded later, the stack of the check whystate runs rather than of the code that changed it). For a `created` or `destroyed` entry: its store instance, time and providing component. For a `navigation`: its time and route. For a `reload`: its time and url. ' +
+        'Returns one log entry in full. For a change: its diff (each changed path with its `op`, `add`, `replace` or `remove`, and its value `before` and `after`), its cause, the route it happened on and the stack trace captured when it happened, starting at the first frame outside whystate, NgRx and Angular, such as the store method that called `patchState`; frames point into the dev server\'s bundles, not mapped to source files (for a change made without a `patchState`, which is recorded later, the stack of the check whystate runs rather than of the code that changed it). ' +
+        ARRAY_DIFF_GUIDE +
+        ' For a `created` or `destroyed` entry: its store instance, time and providing component. For a `navigation`: its time and route. For a `reload`: its time and url. ' +
         'For an `event`: its time, its type in `event`, its `payload`, tagged like state, left out for an event without one, and its guessed origin in `cause`, `likely` or `ambiguous`, left out for an event dispatched inside a method, event or label, or while no async method was running. ' +
         CAUSE_GUIDE +
         " An `exact` or `likely` cause has its `chain` and lists its `calls`, outermost first: each method call's `store` instance, `method` name and `args`, each dispatched event's type in `event` and its `payload`, all tagged like state, and each `causedBy` label as `{ label }`. " +
