@@ -46,6 +46,8 @@ export interface Daemon {
   port: number;
   /** What an app passes to `provideWhyState({ url })`. */
   url: string;
+  /** Resolves with the process's exit code once it exits, however it was stopped. */
+  exited: Promise<number | null>;
   stop(): Promise<void>;
 }
 
@@ -66,10 +68,12 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
   const child = spawn(cliCommand.command, [...cliCommand.args, '--port', port, ...maxEntriesArgs], {
     stdio: ['ignore', 'pipe', 'inherit'],
   });
+  const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
   const boundPort = await readPort(child);
   return {
     port: boundPort,
     url: appUrl(boundPort),
+    exited,
     stop: () => stopProcess(child),
   };
 }

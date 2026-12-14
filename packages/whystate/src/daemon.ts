@@ -3,10 +3,11 @@ import type { AddressInfo } from 'node:net';
 import { WebSocketServer, type RawData, type WebSocket } from 'ws';
 import { APP_SOCKET_PATH, DAEMON_HOST, PROTOCOL_VERSION, type AppMessage, type JsonValue } from '@whystate/protocol';
 import { QueryError, Sessions, type Condition } from './sessions.ts';
-import { errorMessage, type Health, type QueryRequest, type QueryResponse } from './daemon-api.ts';
+import { errorMessage, type Health, type QueryRequest, type QueryResponse, type StopResponse } from './daemon-api.ts';
 
 export interface RunningDaemon {
   port: number;
+  /** Closes the daemon's sockets: apps fall back to buffering and reconnecting (ADR 10). A `POST /stop` request does the same. */
   close(): Promise<void>;
 }
 
@@ -17,8 +18,15 @@ export interface RunningDaemon {
 export async function startDaemon(port: number, maxEntries?: number): Promise<RunningDaemon> {
   const sessions = new Sessions(maxEntries);
   const sockets = new WebSocketServer({ noServer: true });
+  let closing: Promise<void> | undefined;
+  // server.close stops listening at once, then waits for open requests, such as a stop request, to finish.
+  const close = (): Promise<void> =>
+    (closing ??= new Promise<void>((resolve) => {
+      for (const client of sockets.clients) client.terminate();
+      server.close(() => resolve());
+    }));
   const server = createServer((request, response) => {
-    handleHttp(sessions, request, response).catch((error: unknown) => {
+    handleHttp(sessions, close, request, response).catch((error: unknown) => {
       send(response, 500, { error: errorMessage(error) });
     });
   });
@@ -36,14 +44,7 @@ export async function startDaemon(port: number, maxEntries?: number): Promise<Ru
     server.listen(port, DAEMON_HOST, () => resolve());
   });
 
-  return {
-    port: (server.address() as AddressInfo).port,
-    close: () =>
-      new Promise<void>((resolve) => {
-        for (const client of sockets.clients) client.terminate();
-        server.close(() => resolve());
-      }),
-  };
+  return { port: (server.address() as AddressInfo).port, close };
 }
 
 function acceptApp(sessions: Sessions, ws: WebSocket): void {
@@ -91,7 +92,12 @@ function acceptApp(sessions: Sessions, ws: WebSocket): void {
   });
 }
 
-async function handleHttp(sessions: Sessions, request: IncomingMessage, response: ServerResponse): Promise<void> {
+async function handleHttp(
+  sessions: Sessions,
+  close: () => Promise<void>,
+  request: IncomingMessage,
+  response: ServerResponse,
+): Promise<void> {
   const path = new URL(request.url ?? '/', 'http://localhost').pathname;
 
   if (request.method === 'GET' && path === '/health') {
@@ -112,6 +118,15 @@ async function handleHttp(sessions: Sessions, request: IncomingMessage, response
       if (!(error instanceof QueryError)) throw error;
       send(response, 200, { error: error.message } satisfies QueryResponse);
     }
+    return;
+  }
+
+  // `whystate stop`. Like /query, it needs a JSON content type, so a web page can't stop the daemon.
+  // The port is free once the response arrives: close() stops listening before it is sent.
+  if (request.method === 'POST' && path === '/stop' && request.headers['content-type'] === 'application/json') {
+    void close();
+    response.setHeader('connection', 'close');
+    send(response, 200, { stopped: true } satisfies StopResponse);
     return;
   }
 

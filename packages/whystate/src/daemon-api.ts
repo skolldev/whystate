@@ -25,6 +25,14 @@ export interface Answer {
 
 export type QueryResponse = Answer | { error: string };
 
+/**
+ * `POST /stop`: `whystate stop`. The daemon stops listening, closes its
+ * sockets, answers, and exits once that answer is sent.
+ */
+export interface StopResponse {
+  stopped: true;
+}
+
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -104,12 +112,43 @@ export class DaemonClient {
     throw new Error(`The whystate daemon did not start on port ${this.#port}. Run \`npx whystate\` to see why.`);
   }
 
+  /**
+   * Asks the daemon on the port to exit. Returns false if nothing answers
+   * there. Once it returns true the port is free. It stops a daemon of any
+   * protocol version, so one that no longer matches the MCP server can go.
+   */
+  async stop(): Promise<boolean> {
+    const health = await this.#whystateHealth();
+    if (health === undefined) return false;
+    const response = await fetch(`${this.#base}/stop`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+    await response.body?.cancel();
+    if (!response.ok) {
+      throw new Error(`The whystate daemon on port ${this.#port} predates \`whystate stop\`. End its process, pid ${health.pid}.`);
+    }
+    return true;
+  }
+
   async #isRunning(): Promise<boolean> {
     return (await this.#health()) !== undefined;
   }
 
-  /** The health of the whystate daemon on the port, `undefined` if nothing answers, or throws if something else does. */
+  /** The health of the whystate daemon on the port, `undefined` if nothing answers, or throws if something else does, or a daemon of another protocol version. */
   async #health(): Promise<Health | undefined> {
+    const health = await this.#whystateHealth();
+    if (health !== undefined && health.protocolVersion !== PROTOCOL_VERSION) {
+      throw new Error(
+        `The whystate daemon on port ${this.#port} speaks protocol ${health.protocolVersion}, this MCP server ${PROTOCOL_VERSION}. Stop the daemon (\`npx whystate stop --port ${this.#port}\`, or end process ${health.pid}) so a matching one can start.`,
+      );
+    }
+    return health;
+  }
+
+  /** Like `#health`, but accepts a whystate daemon of any protocol version. */
+  async #whystateHealth(): Promise<Health | undefined> {
     let response: Response;
     try {
       response = await fetch(`${this.#base}/health`);
@@ -119,11 +158,6 @@ export class DaemonClient {
     const health = (await response.json().catch(() => undefined)) as Health | undefined;
     if (health?.app !== 'whystate') {
       throw new Error(`Port ${this.#port} is in use by another program. Pass --port to use another one.`);
-    }
-    if (health.protocolVersion !== PROTOCOL_VERSION) {
-      throw new Error(
-        `The whystate daemon on port ${this.#port} speaks protocol ${health.protocolVersion}, this MCP server ${PROTOCOL_VERSION}. Stop the daemon (pid ${health.pid}) so a matching one can start.`,
-      );
     }
     return health;
   }
