@@ -113,7 +113,7 @@ To keep a path of a store's state out of the log, list it in `exclude`:
 withWhyState('account', { exclude: ['token', 'cards[*].number'] }),
 ```
 
-Paths are written as in `get_state` (`cache`, `items[0].blob`); `*` matches any key or index. The event log, and the agent, see `{ $type: 'Excluded' }` there instead. `exclude` covers store state only: method arguments and event payloads are recorded in full. A change that touches only excluded paths isn't recorded at all, so the method call that made it doesn't appear in the log either.
+Paths are written as in `get_state` (`cache`, `items[0].blob`); `*` matches any key or index. The event log, and the agent, see `{ $type: 'Excluded' }` there instead. `exclude` covers store state only: method arguments and event payloads are recorded in full. A change that touches only excluded paths isn't recorded at all, so the method call that made it appears in the log only if it also makes a change that is recorded.
 
 Exclude sensitive data, such as tokens, passwords or personal details, before you share a session. Once export arrives (#82), an exported session holds everything above, and is meant to be attached to bug reports.
 
