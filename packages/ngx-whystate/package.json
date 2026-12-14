@@ -1,6 +1,6 @@
 {
   "name": "ngx-whystate",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Records every NgRx SignalStore change with its cause: withWhyState(), provideWhyState()",
   "license": "MIT",
   "repository": {
