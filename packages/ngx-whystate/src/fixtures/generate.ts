@@ -213,14 +213,15 @@ describe('seam 3 fixtures', () => {
 /**
  * Rewrites what changes on every run, so that regenerating unchanged fixtures
  * leaves no diff: the session id, the times (entry `n` happens `n` seconds
- * after the session starts), and the stacks, which name the paths of this
- * checkout.
+ * after the session starts), the stacks, which name the paths of this
+ * checkout, and the whystate version, which each release bumps.
  */
 function stabilize(document: SessionExport, name: string): SessionExport {
   const start = Date.parse('2026-12-13T09:00:00.000Z');
   const timeOf = (entry: number) => start + entry * 1000;
   return {
     ...document,
+    whystateVersion: '0.0.0',
     exportedAt: new Date(timeOf(document.session.lastEntryId + 1)).toISOString(),
     session: { ...document.session, id: `fixture-${name}`, firstSeenAt: start, lastActiveAt: timeOf(document.session.lastEntryId) },
     instances: document.instances.map((instance) => ({

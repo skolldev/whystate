@@ -1,7 +1,7 @@
 {
   "format": "whystate-export",
   "formatVersion": 5,
-  "whystateVersion": "0.1.1",
+  "whystateVersion": "0.0.0",
   "exportedAt": "2026-12-13T09:00:10.000Z",
   "session": {
     "id": "fixture-capped",

@@ -57,6 +57,12 @@ jobs:
       - run: pnpm check
         env:
           WHYSTATE_REQUIRE_BWRAP: "1"
+      # The seam 3 fixtures are what the generator writes, so a change to what the
+      # app records can't land without regenerating them (docs/agents/testing.md).
+      - name: The seam 3 fixtures are stale (run pnpm fixtures and commit them)
+        run: |
+          pnpm fixtures
+          git diff --exit-code packages/whystate/test/fixtures
       # The packed whystate CLI and ngx-whystate work where a user installs them:
       # from a tarball, outside the workspace, without @whystate/protocol.
       - run: pnpm check:packed
