@@ -54,13 +54,13 @@ export function applyPatch(document: JsonValue, patch: JsonPatch): JsonValue {
     }
     const key = segments.pop() as string;
     const parent = resolve(result, segments);
-    if (operation.op === 'remove') {
-      if (Array.isArray(parent)) parent.splice(Number(key), 1);
-      else if (Object.hasOwn(parent, key)) delete parent[key];
-    } else if (Array.isArray(parent)) {
-      const index = key === '-' ? parent.length : Number(key);
-      if (operation.op === 'add') parent.splice(index, 0, clone(operation.value));
+    if (Array.isArray(parent)) {
+      const index = arrayIndex(parent, key, operation);
+      if (operation.op === 'remove') parent.splice(index, 1);
+      else if (operation.op === 'add') parent.splice(index, 0, clone(operation.value));
       else parent[index] = clone(operation.value);
+    } else if (operation.op === 'remove') {
+      if (Object.hasOwn(parent, key)) delete parent[key];
     } else {
       // Assigning `__proto__` would call the prototype setter instead.
       Object.defineProperty(parent, key, { value: clone(operation.value), enumerable: true, writable: true, configurable: true });
@@ -160,6 +160,26 @@ function overlap(first: number[], second: number[]): number {
   return matched;
 }
 
+/** An array index as JSON pointers write it: a whole number without leading zeros. */
+const ARRAY_INDEX = /^(0|[1-9][0-9]*)$/;
+
+/**
+ * The index `key` names in `array` for `operation`, as RFC 6902 allows it:
+ * an index of an element, or, for an `add`, also the array's length or `-`,
+ * its end. Throws for any other key, so a patch that names an element that
+ * is not there is refused rather than applied at another index.
+ */
+function arrayIndex(array: JsonValue[], key: string, operation: JsonPatchOperation): number {
+  const isAdd = operation.op === 'add';
+  if (isAdd && key === '-') return array.length;
+  if (!ARRAY_INDEX.test(key)) throw new Error(`Path ${operation.path} does not end in an array index`);
+  const index = Number(key);
+  if (index > (isAdd ? array.length : array.length - 1)) {
+    throw new Error(`Path ${operation.path} is past the end of an array of ${array.length} elements`);
+  }
+  return index;
+}
+
 function resolve(document: JsonValue, segments: string[]): JsonValue[] | { [key: string]: JsonValue } {
   let current = document;
   for (const segment of segments) {
@@ -192,8 +212,7 @@ function escape(key: string): string {
  */
 function child(value: JsonValue, segment: string): JsonValue | undefined {
   if (Array.isArray(value)) {
-    // An index as JSON pointers write it: a whole number without leading zeros.
-    return /^(0|[1-9][0-9]*)$/.test(segment) && Number(segment) < value.length ? value[Number(segment)] : undefined;
+    return ARRAY_INDEX.test(segment) && Number(segment) < value.length ? value[Number(segment)] : undefined;
   }
   return isObject(value) && Object.hasOwn(value, segment) ? value[segment] : undefined;
 }
