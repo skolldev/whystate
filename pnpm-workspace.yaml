@@ -11,3 +11,11 @@ ignoredBuiltDependencies:
   - '@parcel/watcher'
   - lmdb
   - msgpackr-extract
+# One version each of the packages @angular/build pins exactly, so its peers
+# (vite's sass, @angular/cli's chokidar) have one candidate. With two, pnpm
+# picks per importer in an order that differs between runs, and CI's lockfile
+# check fails on a lockfile nobody changed. Keep these at @angular/build's pins.
+overrides:
+  sass: 1.108.2
+  sass-embedded: 1.108.2
+  'chokidar@^6': 6.0.0
