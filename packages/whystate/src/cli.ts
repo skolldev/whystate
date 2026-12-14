@@ -6,6 +6,7 @@ import { startDaemon } from './daemon.ts';
 import { importFile } from './import-file.ts';
 import { DEFAULT_MAX_ENTRIES } from './sessions.ts';
 import { serveMcp } from './mcp.ts';
+import { runQuery } from './query.ts';
 
 const usage = `Usage:
   whystate [--port <port>] [--max-entries <n>]
@@ -18,44 +19,56 @@ const usage = `Usage:
   whystate import <file> [--port <port>]
                                  Load an export into the running daemon as a new imported
                                  session, and print its id
+  whystate query <tool> [--<input> <value>]... [--port <port>]
+                                 Run one tool against the running daemon, for agents that
+                                 can't use MCP; \`whystate query --help\` lists the tools
   whystate stop [--port <port>]  Stop the daemon on the port; its log is lost. Apps
                                  reconnect once a daemon runs there again`;
 
-const { values, positionals } = parseArgs({
-  allowPositionals: true,
-  options: {
-    port: { type: 'string', short: 'p' },
-    'max-entries': { type: 'string' },
-    help: { type: 'boolean', short: 'h' },
-  },
-});
-
-const port = values.port === undefined ? DEFAULT_PORT : Number(values.port);
-const command = positionals[0];
-/** The cap the flag gave, if it was given: `whystate mcp` passes only that on. */
-const givenMaxEntries = values['max-entries'] === undefined ? undefined : Number(values['max-entries']);
-const maxEntries = givenMaxEntries ?? DEFAULT_MAX_ENTRIES;
-
-if (values.help) {
-  console.log(usage);
-} else if (!Number.isInteger(port) || port < 0 || port > 65535) {
-  fail(`Invalid port: ${values.port}`);
-} else if (!Number.isInteger(maxEntries) || maxEntries < 1) {
-  fail(`Invalid --max-entries: ${values['max-entries']}`);
-} else if (command === undefined) {
-  await runDaemon(port, maxEntries);
-} else if (command === 'mcp') {
-  await serveMcp(port, { maxEntries: givenMaxEntries });
-} else if (command === 'import') {
-  const [, file, ...extra] = positionals;
-  if (file === undefined) fail('whystate import needs the export file to load.');
-  if (extra.length > 0) fail(`whystate import loads one file at a time; unexpected: ${extra.join(' ')}`);
-  await runImport(file, port);
-} else if (command === 'stop') {
-  if (positionals.length > 1) fail(`whystate stop takes no arguments but --port; unexpected: ${positionals.slice(1).join(' ')}`);
-  await runStop(port);
+// `query` takes the flags of the tool it runs, so it parses its own arguments.
+if (process.argv[2] === 'query') {
+  await runQuery(process.argv.slice(3));
 } else {
-  fail(`Unknown command: ${command}`);
+  await main();
+}
+
+async function main(): Promise<void> {
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
+    options: {
+      port: { type: 'string', short: 'p' },
+      'max-entries': { type: 'string' },
+      help: { type: 'boolean', short: 'h' },
+    },
+  });
+
+  const port = values.port === undefined ? DEFAULT_PORT : Number(values.port);
+  const command = positionals[0];
+  /** The cap the flag gave, if it was given: `whystate mcp` passes only that on. */
+  const givenMaxEntries = values['max-entries'] === undefined ? undefined : Number(values['max-entries']);
+  const maxEntries = givenMaxEntries ?? DEFAULT_MAX_ENTRIES;
+
+  if (values.help) {
+    console.log(usage);
+  } else if (!Number.isInteger(port) || port < 0 || port > 65535) {
+    fail(`Invalid port: ${values.port}`);
+  } else if (!Number.isInteger(maxEntries) || maxEntries < 1) {
+    fail(`Invalid --max-entries: ${values['max-entries']}`);
+  } else if (command === undefined) {
+    await runDaemon(port, maxEntries);
+  } else if (command === 'mcp') {
+    await serveMcp(port, { maxEntries: givenMaxEntries });
+  } else if (command === 'import') {
+    const [, file, ...extra] = positionals;
+    if (file === undefined) fail('whystate import needs the export file to load.');
+    if (extra.length > 0) fail(`whystate import loads one file at a time; unexpected: ${extra.join(' ')}`);
+    await runImport(file, port);
+  } else if (command === 'stop') {
+    if (positionals.length > 1) fail(`whystate stop takes no arguments but --port; unexpected: ${positionals.slice(1).join(' ')}`);
+    await runStop(port);
+  } else {
+    fail(`Unknown command: ${command}`);
+  }
 }
 
 async function runDaemon(port: number, maxEntries: number): Promise<void> {

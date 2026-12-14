@@ -53,9 +53,33 @@ Needs Angular 22+, `@ngrx/signals` 22+, `@angular/router` 22+, RxJS 7.4+ and Nod
 
    Or run `npx whystate` to start just the daemon. Both take `--port` (default 4747) and `--max-entries <n>` (how many log entries the daemon keeps per session, default 10,000): add `"--max-entries", "50000"` to `args` to keep more of a store that changes on a timer. `whystate mcp` passes the cap only to a daemon it starts; a daemon that is already running keeps its own, and `whystate mcp` says so on stderr. To apply a new cap, stop that daemon with `npx whystate stop` and restart the MCP server. To pin the CLI to the library's version, `npm install -D whystate` too, at the same version as `ngx-whystate`.
 
+   **Without MCP.** Where MCP is turned off or the agent doesn't support it, the agent can run the same tools from the shell, one per command, against a daemon you started with `npx whystate`:
+
+   ```sh
+   npx whystate query --help                     # lists the tools
+   npx whystate query find_first --help          # one tool's description and inputs
+   npx whystate query find_first --store cart --path total --condition '{"type":"is NaN"}'
+   ```
+
+   Inputs are flags named as the tool's inputs are. A list input repeats its flag (`--kind change --kind event`), and an object input takes JSON. The result is JSON on stdout. Which session answered, when there was a choice, and errors go to stderr, and an error exits with 1. `whystate query` never starts a daemon, since an app has to be connected to it first.
+
+   To tell the agent about whystate, install the skill, which covers both MCP and `whystate query`:
+
+   ```sh
+   npx skills add skolldev/whystate --skill whystate
+   ```
+
+   Or paste this into your project's `AGENTS.md` or `CLAUDE.md`:
+
+   ```md
+   ## whystate
+
+   This app records every NgRx SignalStore state change with its cause, in dev mode. When asked why a store value changed or became wrong, ask whystate before reading code: use the whystate MCP tools, or without them run `npx whystate query --help` and then `npx whystate query <tool> --help`. Start with `summarize_changes`, use `find_first` to see when a value went wrong, and `get_change` for that change's cause.
+   ```
+
 4. Start the app in dev mode, use it, then ask your agent what happened.
 
-MCP tools so far: `list_sessions`, `list_stores`, `get_state(store, path?, at?)`, `list_changes(store?, method?, path?, confidence?, kind?, excludeStore?, since?, limit?)` (the event log: changes, store creation and destruction, navigations, NgRx events, reloads of the tab; `since: 0` starts at the first entry), `summarize_changes` (the same filters, without `limit`: counts of the matching entries by kind, of changes by confidence overall and per store, and the 20 most frequent cause chains), `get_change(id)`, `path_history(store, path, since?, limit?)` (the value at a path from the store instance's creation, then after each change that touched it, with its cause), `find_first(store, path, condition, since?)` (the first change after which the value at a path equals a value, is null, is NaN or matches a regular expression, or that it already did at the start), `diff(store, at1, at2?, path?)` (each path of a store instance that changed between two entries, or an entry and now, with its value before and after), `export_session(path)` and `import_session(path)`. None changes the app. Every tool but `list_sessions` and `import_session` takes `session`; without it, a tool answers from the tab you last focused (falling back to the most recently active one), and when several tabs are open it says which session answered. `export_session` saves a session to a JSON file, which `import_session` loads again as a read-only imported session that every log tool answers on; the `whystate mcp` process reads and writes the file, relative to its working directory, and never overwrites one. Without an agent, `npx whystate import <file>` loads an export into the running daemon the same way and prints the new session's id.
+Tools so far (the same over MCP and with `whystate query`): `list_sessions`, `list_stores`, `get_state(store, path?, at?)`, `list_changes(store?, method?, path?, confidence?, kind?, excludeStore?, since?, limit?)` (the event log: changes, store creation and destruction, navigations, NgRx events, reloads of the tab; `since: 0` starts at the first entry), `summarize_changes` (the same filters, without `limit`: counts of the matching entries by kind, of changes by confidence overall and per store, and the 20 most frequent cause chains), `get_change(id)`, `path_history(store, path, since?, limit?)` (the value at a path from the store instance's creation, then after each change that touched it, with its cause), `find_first(store, path, condition, since?)` (the first change after which the value at a path equals a value, is null, is NaN or matches a regular expression, or that it already did at the start), `diff(store, at1, at2?, path?)` (each path of a store instance that changed between two entries, or an entry and now, with its value before and after), `export_session(path)` and `import_session(path)`. None changes the app. Every tool but `list_sessions` and `import_session` takes `session`; without it, a tool answers from the tab you last focused (falling back to the most recently active one), and when several tabs are open it says which session answered. `export_session` saves a session to a JSON file, which `import_session` loads again as a read-only imported session that every log tool answers on; the `whystate mcp` or `whystate query` process reads and writes the file, relative to its working directory, and never overwrites one. Without an agent, `npx whystate import <file>` loads an export into the running daemon the same way and prints the new session's id.
 
 ## When the cause is unknown
 
@@ -107,7 +131,7 @@ Each session's event log holds:
 - **routes**: the page URL when the app connected and after each reload, the URL of every navigation, with its query string, and the route each change happened on;
 - **stack traces**: the call stack taken when each change happened.
 
-It is kept only in the daemon's memory, on the developer's machine: the daemon listens on 127.0.0.1, keeps 10,000 entries per session (`--max-entries <n>` on `npx whystate` or `npx whystate mcp` changes that; see install step 3), and loses them all when it stops. Over the cap it drops the oldest entry of the store or event type with the most entries (navigations and reloads count as one), so a store that changes on a timer drops only its own history, and a quiet store's survives. Nothing is sent anywhere else. Your agent sees whatever its MCP tools return.
+It is kept only in the daemon's memory, on the developer's machine: the daemon listens on 127.0.0.1, keeps 10,000 entries per session (`--max-entries <n>` on `npx whystate` or `npx whystate mcp` changes that; see install step 3), and loses them all when it stops. Over the cap it drops the oldest entry of the store or event type with the most entries (navigations and reloads count as one), so a store that changes on a timer drops only its own history, and a quiet store's survives. Nothing is sent anywhere else. Your agent sees whatever its tools return.
 
 To keep a path of a store's state out of the log, list it in `exclude`:
 
@@ -148,13 +172,13 @@ pnpm workspace, Node 24:
 
 - `packages/protocol`: `@whystate/protocol`, the versioned messages between app and daemon.
 - `packages/ngx-whystate`: the Angular library (built with the Angular CLI). Holds the seam 1 tests.
-- `packages/whystate`: the CLI, daemon and MCP server.
+- `packages/whystate`: the CLI, daemon, MCP server and `whystate query`; the tools both serve are in `src/tools.ts`.
 - `packages/demo`: the demo app and the Playwright smoke test.
 - `tools/lint`: the ESLint config, and the repo's own lint scripts with the fixtures that prove they can fail.
 
 `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`. Tests run the CLI from source (`node --conditions=source`), so they need no build.
 
-- Packages: `ngx-whystate` (the Angular library: `withWhyState('cart')`, `provideWhyState()`) and `whystate` (CLI: `npx whystate`, `npx whystate mcp`, `npx whystate import <file>`).
+- Packages: `ngx-whystate` (the Angular library: `withWhyState('cart')`, `provideWhyState()`) and `whystate` (CLI: `npx whystate`, `npx whystate mcp`, `npx whystate query <tool>`, `npx whystate import <file>`).
 - Terms: [GLOSSARY.md](GLOSSARY.md)
 - Decisions: [docs/adr/](docs/adr/)
 - First slice: [ADR 23](docs/adr/0023-first-slice.md)

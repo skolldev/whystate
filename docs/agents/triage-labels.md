@@ -32,6 +32,6 @@ Then check for overlap. The orchestrator runs up to three tickets at once and do
 2. B depends on a design A will settle, such as the entry shape, a message type or an MCP tool's description.
 3. Both will change the same file or the same shared test harness.
 
-The hotspots so far: the event log's entry shape, `sessions.ts`, the tool descriptions in `mcp.ts`, `withWhyState` and `WhyStateConnection`, and the seam 1 harness and its spec setup.
+The hotspots so far: the event log's entry shape, `sessions.ts`, the tool descriptions in `tools.ts`, `withWhyState` and `WhyStateConnection`, and the seam 1 harness and its spec setup.
 
 For each overlap, add a native `blocked_by` link. The ticket that settles the shared design goes first. If neither does, the lower-numbered ticket goes first. Give the reason in the blocked ticket's "Blocked by" section, for example `#16 (overlap: both rewrite the seam 1 harness)`. That way the executor knows it doesn't need #16's code. When a retro reports a collision that triage missed, tighten this rule.

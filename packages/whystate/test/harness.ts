@@ -60,9 +60,34 @@ export function ids(entries: unknown): number[] {
   return (entries as { id: number }[]).map((entry) => entry.id);
 }
 
+/** What a one-shot CLI command printed, and its exit code. */
+export interface CliRun {
+  code: number | null;
+  stdout: string;
+  stderr: string;
+}
+
+/** Runs a one-shot `whystate` command, such as `query list_stores`, and waits for it to exit. */
+export function runCli(args: string[]): Promise<CliRun> {
+  const child = spawn(cli[0], [...cli.slice(1), ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
+  let stdout = '';
+  let stderr = '';
+  child.stdout.setEncoding('utf8').on('data', (chunk: string) => (stdout += chunk));
+  child.stderr.setEncoding('utf8').on('data', (chunk: string) => (stderr += chunk));
+  return new Promise((resolve, reject) => {
+    child.once('error', reject);
+    child.once('close', (code) => resolve({ code, stdout, stderr }));
+  });
+}
+
 export interface SeamThree {
   /** This test's agent, a real MCP client of a real `whystate mcp`. Read it inside a test or hook. */
   readonly agent: Agent;
+  /**
+   * Runs `whystate query <args>` against this test's daemon, as an agent
+   * without MCP would: `query(['list_stores'])`.
+   */
+  query(args: string[]): Promise<CliRun>;
   /**
    * The id of the session the fixture was imported as. With no live session,
    * it is also the session tools default to.
@@ -89,10 +114,11 @@ export interface SeamThree {
  * each test it starts a real daemon (`whystate --port 0`) and a real
  * `whystate mcp` connected to it, and, given a `fixture`, imports it with
  * `import_session`. After each test it stops both. No app ever connects, so
- * the imported fixture is the only session, and the default one.
+ * the imported fixture is the only session, and the default one. `query`
+ * runs `whystate query` against the same daemon.
  */
 export function useSeamThree(fixture?: Fixture): SeamThree {
-  let current: { daemon: ChildProcess; client: Client; agent: Agent; session?: string; dir?: string } | undefined;
+  let current: { daemon: ChildProcess; port: number; client: Client; agent: Agent; session?: string; dir?: string } | undefined;
   const started = () => {
     if (!current) throw new Error('useSeamThree: the daemon and agent exist only inside a test');
     return current;
@@ -102,7 +128,7 @@ export function useSeamThree(fixture?: Fixture): SeamThree {
     const daemon = spawn(cli[0], [...cli.slice(1), '--port', '0'], { stdio: ['ignore', 'pipe', 'inherit'] });
     const port = await readPort(daemon);
     const client = new Client({ name: 'whystate-test-agent', version: '0.0.0' });
-    current = { daemon, client, agent: agentFor(client) };
+    current = { daemon, port, client, agent: agentFor(client) };
     await client.connect(
       new StdioClientTransport({ command: cli[0], args: [...cli.slice(1), 'mcp', '--port', String(port)], stderr: 'inherit' }),
     );
@@ -129,6 +155,9 @@ export function useSeamThree(fixture?: Fixture): SeamThree {
       return started().agent;
     },
     entries,
+    query(args) {
+      return runCli(['query', ...args, '--port', String(started().port)]);
+    },
     async changes(store, path) {
       const changes = await entries(path === undefined ? { store } : { store, path });
       return changes.filter((entry) => entry.kind === 'change');

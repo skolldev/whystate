@@ -43,7 +43,7 @@ One Playwright test, `packages/demo/e2e/smoke.spec.ts`, drives the demo app in a
 
 ## Seam 3: a recorded session file in, MCP answers out
 
-Vitest without Angular, in `packages/whystate/test/`. Example: `import.spec.ts`. Helpers: `harness.ts`; `useSeamThree(fixture)` there is how a new spec starts. This is ADR 20's contract-test seam (ADR 29).
+Vitest without Angular, in `packages/whystate/test/`. Example: `import.spec.ts`. The agent here also runs `whystate query`, the same tools from the shell: `seam.query(['get_state', '--store', 'cart'])` runs it against the test's daemon, and `runCli(args)` runs any one-shot command. Test `query` only for what it adds, how flags become inputs and where output and errors go (`query.spec.ts`); a tool's answers are tested once, over MCP. Helpers: `harness.ts`; `useSeamThree(fixture)` there is how a new spec starts. This is ADR 20's contract-test seam (ADR 29).
 
 - **Use it for a query tool's edge cases**, such as `path_history`, `find_first` and `diff` on parent and child paths, tagged values, `NaN`, destroyed instances or dropped entries, and for refusing bad imports. The log is fixed, so a test needs no polling and no store. Use seam 1 when the test is about recording: what a store call puts in the log, causes, sessions, reconnects, or export from a live session.
 - **Start each `describe` with `const seam = useSeamThree('shop')`.** Before each test it starts a real daemon and `whystate mcp` from source and imports the named fixture; `seam.session` is its id. `useSeamThree()` imports nothing, for tests that import a file of their own (`seam.file(name, contents)`, `readFixture(name)`).
