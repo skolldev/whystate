@@ -1613,8 +1613,14 @@ function isMethodCall(value: unknown): value is MethodCall {
   );
 }
 
+/** An event alone: a link that also has a `method` must be a valid method call, which the links' readers check first. */
 function isEventDispatch(value: unknown): value is EventDispatch {
-  return typeof value === 'object' && value !== null && typeof (value as { event?: unknown }).event === 'string';
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as { event?: unknown }).event === 'string' &&
+    !('method' in value)
+  );
 }
 
 /** Whether a path segment is an array index as patches name it: a whole number without leading zeros (`1`, not `01` or `-0`). */
