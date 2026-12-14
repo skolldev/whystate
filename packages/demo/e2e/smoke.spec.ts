@@ -23,18 +23,18 @@ test('an agent sees every change the demo app makes, with its cause and confiden
     { kind: 'navigation', route: shopRoute },
     { kind: 'created', store: 'catalog#1' },
     { kind: 'created', store: 'cart#1' },
-    { kind: 'change', store: 'catalog#1', paths: ['query', 'searching'], cause: { confidence: 'exact', chain: 'search' } },
-    { kind: 'change', store: 'catalog#1', paths: ['searching', 'results'], cause: { confidence: 'likely', chain: 'search' } },
+    { kind: 'change', store: 'catalog#1', paths: ['query', 'searching'], cause: { confidence: 'exact', chain: 'catalog.search' } },
+    { kind: 'change', store: 'catalog#1', paths: ['searching', 'results'], cause: { confidence: 'likely', chain: 'catalog.search' } },
     { kind: 'event', event: '[Cart] itemAdded' },
     { kind: 'change', store: 'cart#1', cause: { confidence: 'exact', chain: '[Cart] itemAdded' } },
-    { kind: 'change', store: 'catalog#1', paths: ['sold.apple'], cause: { confidence: 'exact', chain: 'checkout > recordSale' } },
-    { kind: 'change', store: 'cart#1', paths: ['orders'], cause: { confidence: 'exact', chain: 'checkout' } },
+    { kind: 'change', store: 'catalog#1', paths: ['sold.apple'], cause: { confidence: 'exact', chain: 'cart.checkout > catalog.recordSale' } },
+    { kind: 'change', store: 'cart#1', paths: ['orders'], cause: { confidence: 'exact', chain: 'cart.checkout' } },
     { kind: 'event', event: '[Cart] cleared' },
-    { kind: 'change', store: 'cart#1', cause: { confidence: 'exact', chain: 'checkout > [Cart] cleared' } },
-    { kind: 'change', store: 'catalog#1', paths: ['query', 'searching'], cause: { confidence: 'exact', chain: 'search' } },
+    { kind: 'change', store: 'cart#1', cause: { confidence: 'exact', chain: 'cart.checkout > [Cart] cleared' } },
+    { kind: 'change', store: 'catalog#1', paths: ['query', 'searching'], cause: { confidence: 'exact', chain: 'catalog.search' } },
     // The search answers while the featured products are still loading.
-    { kind: 'change', store: 'catalog#1', paths: ['searching', 'results'], cause: { confidence: 'ambiguous', candidates: ['search', 'loadFeatured'] } },
-    { kind: 'change', store: 'catalog#1', paths: ['featured'], cause: { confidence: 'likely', chain: 'loadFeatured' } },
+    { kind: 'change', store: 'catalog#1', paths: ['searching', 'results'], cause: { confidence: 'ambiguous', candidates: ['catalog.search', 'catalog.loadFeatured'] } },
+    { kind: 'change', store: 'catalog#1', paths: ['featured'], cause: { confidence: 'likely', chain: 'catalog.loadFeatured' } },
   ]);
 
   const added = entries.find((entry) => entry.kind === 'change' && entry['store'] === 'cart#1')!;
@@ -46,8 +46,8 @@ test('an agent sees every change the demo app makes, with its cause and confiden
   expect(await agent.call('get_change', { id: ambiguous.id })).toMatchObject({
     cause: {
       candidates: [
-        { chain: 'search', calls: [{ store: 'catalog#1', method: 'search', args: ['pe'] }] },
-        { chain: 'loadFeatured', calls: [{ store: 'catalog#1', method: 'loadFeatured', args: [] }] },
+        { chain: 'catalog.search', calls: [{ store: 'catalog#1', method: 'search', args: ['pe'] }] },
+        { chain: 'catalog.loadFeatured', calls: [{ store: 'catalog#1', method: 'loadFeatured', args: [] }] },
       ],
     },
   });

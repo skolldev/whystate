@@ -33,9 +33,9 @@ describe('change history', () => {
 
     await seam.agent.entries([
       { store: 'cart#1', kind: 'created' },
-      { store: 'cart#1', kind: 'change', paths: ['items'], cause: { confidence: 'exact', chain: 'addItem' } },
-      { store: 'cart#1', kind: 'change', paths: ['total'], cause: { confidence: 'exact', chain: 'addItem' } },
-      { store: 'cart#1', kind: 'change', paths: ['coupon'], cause: { confidence: 'exact', chain: 'applyCoupon' } },
+      { store: 'cart#1', kind: 'change', paths: ['items'], cause: { confidence: 'exact', chain: 'cart.addItem' } },
+      { store: 'cart#1', kind: 'change', paths: ['total'], cause: { confidence: 'exact', chain: 'cart.addItem' } },
+      { store: 'cart#1', kind: 'change', paths: ['coupon'], cause: { confidence: 'exact', chain: 'cart.applyCoupon' } },
     ]);
   });
 
@@ -94,8 +94,8 @@ describe('change history', () => {
 
     expect(await seam.agent.call('path_history', { store: 'cart', path: 'items[0].name' })).toEqual([
       { id: created!.id, kind: 'start', from: 'created', time: created!.time, absent: true },
-      { id: apple!.id, kind: 'change', time: apple!.time, value: 'apple', cause: { confidence: 'exact', chain: 'addItem' } },
-      { id: pear!.id, kind: 'change', time: pear!.time, value: 'apple', cause: { confidence: 'exact', chain: 'addItem' } },
+      { id: apple!.id, kind: 'change', time: apple!.time, value: 'apple', cause: { confidence: 'exact', chain: 'cart.addItem' } },
+      { id: pear!.id, kind: 'change', time: pear!.time, value: 'apple', cause: { confidence: 'exact', chain: 'cart.addItem' } },
     ]);
   });
 
@@ -119,7 +119,7 @@ describe('change history', () => {
       id: seven!.id,
       time: seven!.time,
       value: 7,
-      cause: { confidence: 'exact', chain: 'addItem' },
+      cause: { confidence: 'exact', chain: 'cart.addItem' },
     });
   });
 

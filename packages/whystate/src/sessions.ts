@@ -409,9 +409,7 @@ export class Sessions {
           ('store' in entry && (entry.store.id === filter.store || entry.store.name === filter.store))) &&
         // Only changes have paths and causes; a path or method filter leaves out every other kind.
         (filter.method === undefined ||
-          (entry.kind === 'change' && callsOf(entry.cause).some(
-            (call) => ('method' in call ? call.method : 'event' in call ? undefined : call.label) === filter.method,
-          ))) &&
+          (entry.kind === 'change' && callsOf(entry.cause).some((call) => matchesMethod(call, filter.method!)))) &&
         (path === undefined || (entry.kind === 'change' && touches(entry, path))),
     );
     return page(matches, filter).map((entry) =>
@@ -731,7 +729,7 @@ export class Sessions {
 export interface EntryFilter extends Paging {
   /** A store instance id (`cart#2`) or a store name (`cart`, all its instances). */
   store?: string;
-  /** Changes with a call of this method, or a `causedBy` label with this text, anywhere in their cause's chain. */
+  /** Changes with a call of this method (`checkout`, any store's, or `cart.checkout`, only that store's), or a `causedBy` label with this text, anywhere in their cause's chain. */
   method?: string;
   /** Changes that touched this path, a parent of it or a child of it. */
   path?: string;
@@ -1164,7 +1162,7 @@ function summarize(entry: LogEntry) {
 
 /**
  * A cause as `list_changes` shows it: its confidence and the chain of method
- * names and event types (`checkout > [Order] placed`), or for an ambiguous
+ * calls and event types (`cart.checkout > [Order] placed`), or for an ambiguous
  * cause each candidate's.
  */
 function causeSummary(cause: Cause) {
@@ -1195,8 +1193,30 @@ function causeInFull(cause: Cause) {
   }
 }
 
+/** A chain as an agent reads it: `cart.checkout > [Order] placed`, each method call qualified by its store's name. */
 function chainOf(calls: Call[]): string {
-  return calls.map((call) => ('method' in call ? call.method : 'event' in call ? call.event : call.label)).join(' > ');
+  return calls.map((call) => ('method' in call ? qualifiedMethod(call) : 'event' in call ? call.event : call.label)).join(' > ');
+}
+
+/** A method call's link in a chain: its store's name, not its instance id, then the method (`cart.checkout`). */
+function qualifiedMethod(call: { storeId: string; method: string }): string {
+  return `${storeNameOf(call.storeId)}.${call.method}`;
+}
+
+/** The store name in an instance id: `cart` in `cart#2`. The number after the last `#` is the instance's. */
+function storeNameOf(id: string): string {
+  const hash = id.lastIndexOf('#');
+  return hash === -1 ? id : id.slice(0, hash);
+}
+
+/**
+ * Whether a link matches `list_changes`' method filter: a method call by its
+ * bare name (`checkout`, any store's) or qualified (`cart.checkout`, only that
+ * store's), or a `causedBy` label by its exact text. Events never match.
+ */
+function matchesMethod(call: Call, filter: string): boolean {
+  if ('method' in call) return call.method === filter || qualifiedMethod(call) === filter;
+  return !('event' in call) && call.label === filter;
 }
 
 /** Each call as `get_change` shows it: a method call's store, method and arguments, a `causedBy` label, or an event's type and payload. */

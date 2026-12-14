@@ -110,10 +110,10 @@ describe('causes', () => {
 
     const [, added] = await seam.agent.entries([
       { store: 'cart#1', kind: 'created' },
-      { store: 'cart#1', kind: 'change', cause: { confidence: 'exact', chain: 'addItem' } },
+      { store: 'cart#1', kind: 'change', cause: { confidence: 'exact', chain: 'cart.addItem' } },
     ]);
     expect(await seam.agent.call('get_change', { id: added!.id })).toMatchObject({
-      cause: { confidence: 'exact', chain: 'addItem', calls: [{ store: 'cart#1', method: 'addItem', args: ['apple', 3] }] },
+      cause: { confidence: 'exact', chain: 'cart.addItem', calls: [{ store: 'cart#1', method: 'addItem', args: ['apple', 3] }] },
     });
   });
 
@@ -124,9 +124,9 @@ describe('causes', () => {
 
     const [, , , nested] = await seam.agent.entries([
       { kind: 'created' },
-      { kind: 'change', cause: { confidence: 'exact', chain: 'addItem' } },
-      { kind: 'change', cause: { confidence: 'exact', chain: 'replaceAll > clear' } },
-      { kind: 'change', cause: { confidence: 'exact', chain: 'replaceAll > addItem' } },
+      { kind: 'change', cause: { confidence: 'exact', chain: 'cart.addItem' } },
+      { kind: 'change', cause: { confidence: 'exact', chain: 'cart.replaceAll > cart.clear' } },
+      { kind: 'change', cause: { confidence: 'exact', chain: 'cart.replaceAll > cart.addItem' } },
     ]);
     expect(await seam.agent.call('get_change', { id: nested!.id })).toMatchObject({
       cause: {
@@ -144,10 +144,10 @@ describe('causes', () => {
 
     const [, , , , cleared] = await seam.agent.entries([
       { store: 'cart#1', kind: 'created' },
-      { store: 'cart#1', kind: 'change', cause: { chain: 'addItem' } },
+      { store: 'cart#1', kind: 'change', cause: { chain: 'cart.addItem' } },
       { store: 'order#1', kind: 'created' },
-      { store: 'order#1', kind: 'change', cause: { confidence: 'exact', chain: 'checkout' } },
-      { store: 'cart#1', kind: 'change', cause: { confidence: 'exact', chain: 'checkout > clear' } },
+      { store: 'order#1', kind: 'change', cause: { confidence: 'exact', chain: 'order.checkout' } },
+      { store: 'cart#1', kind: 'change', cause: { confidence: 'exact', chain: 'order.checkout > cart.clear' } },
     ]);
     expect(await seam.agent.call('get_change', { id: cleared!.id })).toMatchObject({
       cause: {
@@ -165,10 +165,10 @@ describe('causes', () => {
 
     const [, , , checkedOut, cleared] = await seam.agent.entries([
       { kind: 'created' },
-      { kind: 'change', cause: { chain: 'addItem' } },
+      { kind: 'change', cause: { chain: 'cart.addItem' } },
       { kind: 'created' },
-      { kind: 'change', cause: { chain: 'checkout' } },
-      { kind: 'change', cause: { chain: 'checkout > clear' } },
+      { kind: 'change', cause: { chain: 'order.checkout' } },
+      { kind: 'change', cause: { chain: 'order.checkout > cart.clear' } },
     ]);
 
     expect(ids(await seam.agent.call('list_changes', { method: 'checkout' }))).toEqual(ids([checkedOut, cleared]));
@@ -242,7 +242,7 @@ describe('causes', () => {
 
     const [, incremented] = await seam.agent.entries([
       { store: 'unprobed#1', kind: 'created' },
-      { store: 'unprobed#1', kind: 'change', cause: { chain: 'increment' } },
+      { store: 'unprobed#1', kind: 'change', cause: { chain: 'unprobed.increment' } },
     ]);
     expect(await seam.agent.call('get_change', { id: incremented!.id })).toMatchObject({
       cause: { confidence: 'exact', calls: [{ store: 'unprobed#1', method: 'increment' }] },

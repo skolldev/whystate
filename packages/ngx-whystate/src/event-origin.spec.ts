@@ -60,12 +60,12 @@ describe('event origins', () => {
     const [, , dispatched, launched] = await seam.agent.entries([
       { kind: 'created', store: 'fleet#1' },
       { kind: 'created', store: 'contracts#1' },
-      { kind: 'event', event: '[Contracts] planCommitted', cause: { confidence: 'likely', chain: 'commitPlan' } },
-      { kind: 'change', store: 'fleet#1', cause: { confidence: 'likely', chain: 'commitPlan > [Contracts] planCommitted' } },
+      { kind: 'event', event: '[Contracts] planCommitted', cause: { confidence: 'likely', chain: 'contracts.commitPlan' } },
+      { kind: 'change', store: 'fleet#1', cause: { confidence: 'likely', chain: 'contracts.commitPlan > [Contracts] planCommitted' } },
     ]);
 
     expect(await seam.agent.call('get_change', { id: dispatched!.id })).toMatchObject({
-      cause: { confidence: 'likely', chain: 'commitPlan', calls: [{ store: 'contracts#1', method: 'commitPlan', args: ['p-1'] }] },
+      cause: { confidence: 'likely', chain: 'contracts.commitPlan', calls: [{ store: 'contracts#1', method: 'commitPlan', args: ['p-1'] }] },
     });
     expect((await seam.agent.call('list_changes', { method: 'commitPlan' })) as Entry[]).toMatchObject([
       { id: launched!.id, kind: 'change' },
@@ -79,12 +79,12 @@ describe('event origins', () => {
     await seam.agent.entries([
       { kind: 'created', store: 'planner#1' },
       { kind: 'created', store: 'contracts#1' },
-      { kind: 'event', event: '[Contracts] planCommitted', cause: { confidence: 'likely', chain: 'commitPlan' } },
+      { kind: 'event', event: '[Contracts] planCommitted', cause: { confidence: 'likely', chain: 'contracts.commitPlan' } },
       { kind: 'event', event: '[Planner] draftCleared' },
       {
         kind: 'change',
         store: 'planner#1',
-        cause: { confidence: 'likely', chain: 'commitPlan > [Contracts] planCommitted > [Planner] draftCleared' },
+        cause: { confidence: 'likely', chain: 'contracts.commitPlan > [Contracts] planCommitted > [Planner] draftCleared' },
       },
     ]);
   });
@@ -96,12 +96,12 @@ describe('event origins', () => {
     await seam.agent.entries([
       { kind: 'created', store: 'planner#1' },
       { kind: 'created', store: 'contracts#1' },
-      { kind: 'event', event: '[Contracts] planCommitted', cause: { confidence: 'likely', chain: 'commitQueued' } },
+      { kind: 'event', event: '[Contracts] planCommitted', cause: { confidence: 'likely', chain: 'contracts.commitQueued' } },
       { kind: 'event', event: '[Planner] draftCleared' },
       {
         kind: 'change',
         store: 'planner#1',
-        cause: { confidence: 'likely', chain: 'commitQueued > [Contracts] planCommitted > [Planner] draftCleared' },
+        cause: { confidence: 'likely', chain: 'contracts.commitQueued > [Contracts] planCommitted > [Planner] draftCleared' },
       },
     ]);
   });
@@ -113,13 +113,13 @@ describe('event origins', () => {
     await seam.agent.entries([
       { kind: 'created', store: 'fleet#1' },
       { kind: 'created', store: 'contracts#1' },
-      { kind: 'event', event: '[Contracts] planCommitted', cause: { confidence: 'ambiguous', candidates: ['refuel', 'commitPlan'] } },
+      { kind: 'event', event: '[Contracts] planCommitted', cause: { confidence: 'ambiguous', candidates: ['fleet.refuel', 'contracts.commitPlan'] } },
       {
         kind: 'change',
         store: 'fleet#1',
         cause: {
           confidence: 'ambiguous',
-          candidates: ['refuel > [Contracts] planCommitted', 'commitPlan > [Contracts] planCommitted'],
+          candidates: ['fleet.refuel > [Contracts] planCommitted', 'contracts.commitPlan > [Contracts] planCommitted'],
         },
       },
     ]);
