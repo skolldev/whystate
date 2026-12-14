@@ -16,6 +16,8 @@ export interface WithWhyStateOptions {
    * Paths of the state to keep out of the log, such as large caches or blobs.
    * Written as in `get_state` (`cache`, `items[0].blob`); `*` matches any key
    * or index (`items[*].blob`). The agent sees `{ $type: 'Excluded' }` there.
+   * A change that touches only excluded paths isn't recorded at all, so the
+   * call that made it doesn't appear either.
    */
   // Not `SerializeOptions['exclude']`: the published types can't name the
   // protocol, which isn't published. Passing it to `serialize()` keeps it in step.
