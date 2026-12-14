@@ -111,9 +111,11 @@ describe('the default session', () => {
     firstCart.add(10);
 
     await expect.poll(() => seam.agent.call('get_state', { store: 'cart', path: 'total' })).toBe(2);
+    const secondTab = (await sessions()).find((session) => session.id !== first!.id)!;
     const { notes } = await seam.agent.callWithNotes('list_stores');
-    expect(notes).toHaveLength(1);
-    expect(notes[0]).not.toContain(first!.id);
+    expect(notes).toEqual([
+      `Answered from session ${secondTab.id} (${secondTab.url}), the most recently focused of 2 live sessions. Pass session to choose another; list_sessions lists them.`,
+    ]);
     second.close();
   });
 

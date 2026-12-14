@@ -27,7 +27,7 @@ interface Session {
   url: string | undefined;
   firstSeenAt: number;
   lastActiveAt: number;
-  /** When the app last said its tab got focus; undefined if it never did. Not exported. */
+  /** When the daemon last heard that the app's tab got focus; undefined if it never did. Not exported. */
   lastFocusedAt: number | undefined;
   /** Open sockets bound to this session. A reloading tab briefly has two. */
   sockets: number;
@@ -241,12 +241,15 @@ export class Sessions {
         break;
       case 'navigation':
         if (typeof message.url !== 'string') throw new Error('A navigation must carry a URL');
-        if (message.href !== undefined && typeof message.href !== 'string') throw new Error('A navigation\'s href must be a string');
+        if (message.href !== undefined && (typeof message.href !== 'string' || !URL.canParse(message.href))) {
+          throw new Error('A navigation\'s href must be an absolute URL');
+        }
         session.url = message.href ?? session.url;
         this.#append(session, { kind: 'navigation', id: session.lastEntryId + 1, time: timeOf(message.time, now), route: message.url });
         break;
       case 'focus':
-        session.lastFocusedAt = timeOf(message.time, now);
+        // The daemon's clock, like lastActiveAt's: an app's clock can't pin its session as the default.
+        session.lastFocusedAt = now;
         break;
       case 'event':
         if (typeof message.event !== 'string') throw new Error('An event must carry its type');
@@ -1413,12 +1416,13 @@ function overlaps(a: string[], b: string[]): boolean {
   return true;
 }
 
-/** The app's time for a message, or the daemon's if the app sent none. */
 /** Positive when `a` was focused more recently than `b`, or, with equal focus or none, active more recently. */
 function compareRecency(a: Session, b: Session): number {
-  return (a.lastFocusedAt ?? -Infinity) - (b.lastFocusedAt ?? -Infinity) || a.lastActiveAt - b.lastActiveAt;
+  // Times are positive, so 0 stands for never focused.
+  return (a.lastFocusedAt ?? 0) - (b.lastFocusedAt ?? 0) || a.lastActiveAt - b.lastActiveAt;
 }
 
+/** The app's time for a message, or the daemon's if the app sent none. */
 function timeOf(time: unknown, now: number): number {
   return typeof time === 'number' && Number.isFinite(time) ? time : now;
 }

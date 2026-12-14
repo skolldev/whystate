@@ -103,7 +103,7 @@ export interface NavigationMessage {
 
 /**
  * The app's window gained focus, or its document became visible; also sent on
- * connect when the document has focus. The daemon answers queries that name
+ * connect when the document has focus. Never buffered while disconnected. The daemon answers queries that name
  * no session from the session focused most recently.
  */
 export interface FocusMessage {

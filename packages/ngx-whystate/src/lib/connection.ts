@@ -9,6 +9,7 @@ import {
   type AppMessage,
   type ChangeMessage,
   type EventDispatch,
+  type FocusMessage,
   type HelloMessage,
   type JsonValue,
   type StoreCreatedMessage,
@@ -98,12 +99,16 @@ export class WhyStateConnection {
   /**
    * Tells the daemon each time the person brings this tab forward: its window
    * gains focus, or its document becomes visible. Returns what stops it.
+   * Focus while disconnected isn't buffered: a late one would be stale, and
+   * the connection reports focus itself when it opens.
    */
   #listenForFocus(): () => void {
     const window = globalThis.window as Window | undefined;
     const document = globalThis.document as Document | undefined;
     if (!window || !document) return () => undefined;
-    const focused = () => this.#send({ type: 'focus', time: Date.now() });
+    const focused = () => {
+      if (this.#socket?.readyState === WebSocket.OPEN) this.#socket.send(JSON.stringify(focusMessage()));
+    };
     const visibilityChanged = () => {
       if (document.visibilityState === 'visible') focused();
     };
@@ -219,7 +224,7 @@ export class WhyStateConnection {
       };
       socket.send(JSON.stringify(hello));
       // A tab that has focus as it connects is the one the person is using.
-      if (globalThis.document?.hasFocus()) socket.send(JSON.stringify({ type: 'focus', time: Date.now() } satisfies StoreMessage));
+      if (globalThis.document?.hasFocus()) socket.send(JSON.stringify(focusMessage()));
       for (const message of this.#buffer) socket.send(JSON.stringify(message));
       this.#buffer = [];
       for (const store of this.#live.values()) this.#markSent(store);
@@ -300,6 +305,10 @@ function tabInstanceCounters(): Map<string, number> {
     // Disabled storage, or a value that isn't ours: count from 1.
   }
   return counters;
+}
+
+function focusMessage(): FocusMessage {
+  return { type: 'focus', time: Date.now() };
 }
 
 function randomId(): string {

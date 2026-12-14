@@ -15,16 +15,15 @@ export interface QueryRequest {
 }
 
 /**
- * The answer to a query. `notice` says which session answered, when the query
+ * A query's result. `notice` says which session answered, when the query
  * named none and several live sessions could have (see `Sessions.defaultNotice`).
  */
-export type QueryResponse = { result: unknown; notice?: string } | { error: string };
-
-/** A query's result, with the daemon's notice if it gave one. */
 export interface Answer {
   result: unknown;
   notice?: string;
 }
+
+export type QueryResponse = Answer | { error: string };
 
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
