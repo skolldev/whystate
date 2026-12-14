@@ -101,9 +101,10 @@ describe('importing an export', () => {
       // The pear's change adds it to a cart that holds only the apple.
       const withPearOperation = (operation: object) => {
         const shop = readFixture('shop');
-        const entries = shop['entries'] as { kind: string; patch?: { op: string; path: string }[] }[];
+        const entries = shop['entries'] as { id: number; kind: string; patch?: { op: string; path: string }[] }[];
         const pear = entries.find((entry) => entry.kind === 'change' && entry.patch?.[0]?.path === '/items/1');
-        return { shop: { ...shop, entries: entries.map((entry) => (entry === pear ? { ...entry, patch: [operation] } : entry)) }, pear: pear as unknown as { id: number } };
+        if (!pear) throw new Error('The shop fixture no longer adds the pear at /items/1');
+        return { shop: { ...shop, entries: entries.map((entry) => (entry === pear ? { ...entry, patch: [operation] } : entry)) }, pear };
       };
       const value = { name: 'pear', price: 4, tags: { $type: 'Set', values: [] } };
 

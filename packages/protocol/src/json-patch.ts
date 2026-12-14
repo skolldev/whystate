@@ -161,7 +161,7 @@ function overlap(first: number[], second: number[]): number {
 }
 
 /** An array index as JSON pointers write it: a whole number without leading zeros. */
-const INDEX = /^(0|[1-9][0-9]*)$/;
+const ARRAY_INDEX = /^(0|[1-9][0-9]*)$/;
 
 /**
  * The index `key` names in `array` for `operation`, as RFC 6902 allows it:
@@ -172,7 +172,7 @@ const INDEX = /^(0|[1-9][0-9]*)$/;
 function arrayIndex(array: JsonValue[], key: string, operation: JsonPatchOperation): number {
   const isAdd = operation.op === 'add';
   if (isAdd && key === '-') return array.length;
-  if (!INDEX.test(key)) throw new Error(`Path ${operation.path} does not end in an array index`);
+  if (!ARRAY_INDEX.test(key)) throw new Error(`Path ${operation.path} does not end in an array index`);
   const index = Number(key);
   if (index > (isAdd ? array.length : array.length - 1)) {
     throw new Error(`Path ${operation.path} is past the end of an array of ${array.length} elements`);
@@ -212,7 +212,7 @@ function escape(key: string): string {
  */
 function child(value: JsonValue, segment: string): JsonValue | undefined {
   if (Array.isArray(value)) {
-    return INDEX.test(segment) && Number(segment) < value.length ? value[Number(segment)] : undefined;
+    return ARRAY_INDEX.test(segment) && Number(segment) < value.length ? value[Number(segment)] : undefined;
   }
   return isObject(value) && Object.hasOwn(value, segment) ? value[segment] : undefined;
 }
