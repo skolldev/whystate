@@ -61,7 +61,7 @@ Needs Angular 22+, `@ngrx/signals` 22+, `@angular/router` 22+, RxJS 7.4+ and Nod
    npx whystate query find_first --store cart --path total --equals '{"$type":"Number","value":"NaN"}'
    ```
 
-   Inputs are flags named as the tool's inputs are. A list input repeats its flag (`--kind change --kind event`), and an object input takes JSON. The result is JSON on stdout. Which session answered, when there was a choice, and errors go to stderr, and an error exits with 1. `whystate query` never starts a daemon, since an app has to be connected to it first.
+   Inputs are flags named as the tool's inputs are. A list input repeats its flag (`--kind change --kind event`), and `--equals` takes JSON (`--equals null`, `--equals '"Rome"'`). The result is JSON on stdout. Which session answered, when there was a choice, and errors go to stderr, and an error exits with 1. `whystate query` never starts a daemon, since an app has to be connected to it first.
 
    To tell the agent about whystate, install the skill, which covers both MCP and `whystate query`:
 

@@ -382,24 +382,24 @@ export class Sessions {
    */
   diff(sessionId: string | undefined, store: string, from: number, to: number | undefined, path: string | undefined) {
     const session = this.#session(sessionId);
-    const first = this.#storeAt(session, store, from);
-    const second = to === undefined ? this.#currentStore(session, store) : this.#storeAt(session, store, to);
-    if (first !== second) {
+    const instance = this.#storeAt(session, store, from);
+    const instanceAtTo = to === undefined ? this.#currentStore(session, store) : this.#storeAt(session, store, to);
+    if (instance !== instanceAtTo) {
       throw new QueryError(
-        `${store} is ${first.id} at #${from} but ${second.id} ${to === undefined ? 'now' : `at #${to}`}, and diff compares one store instance. Pass one of these ids as store.`,
+        `${store} is ${instance.id} at #${from} but ${instanceAtTo.id} ${to === undefined ? 'now' : `at #${to}`}, and diff compares one store instance. Pass one of these ids as store.`,
       );
     }
     const segments = path === undefined ? [] : parseStatePath(path);
-    const before = lookup(stateAt(session, first, from), segments);
-    const after = lookup(to === undefined ? second.state : stateAt(session, second, to), segments);
+    const before = lookup(stateAt(session, instance, from), segments);
+    const after = lookup(to === undefined ? instance.state : stateAt(session, instance, to), segments);
     if (before === undefined && after === undefined) {
-      throw new QueryError(`${first.id} has no value at ${path} at #${from}, nor ${to === undefined ? 'now' : `at #${to}`}.`);
+      throw new QueryError(`${instance.id} has no value at ${path} at #${from}, nor ${to === undefined ? 'now' : `at #${to}`}.`);
     }
     const changes: DiffItem[] =
       before === undefined ? [{ op: 'add', path: formatPath(segments), after: after! }]
       : after === undefined ? [{ op: 'remove', path: formatPath(segments), before }]
       : diff(before, after).map((operation) => diffItem(operation, before, segments));
-    return { store: first.id, diff: changes };
+    return { store: instance.id, diff: changes };
   }
 
   /**
@@ -921,7 +921,8 @@ function movedElements(patch: JsonPatch, before: JsonValue): MovedElements[] {
   return moved;
 }
 
-const DEFAULT_LIST_LIMIT = 50;
+/** How many entries or items a list gives when no `limit` is passed. */
+export const DEFAULT_LIST_LIMIT = 50;
 
 /** The value at a path at one point, or that the path has no value there (below a missing key or a `null`). */
 type ValueOrAbsent = { value: JsonValue } | { absent: true };

@@ -69,11 +69,19 @@ describe('list_entries filters', () => {
       { confidence: null, kind: null, excludeStore: null },
     ]) {
       expect(ids(await seam.entries(omitted)), JSON.stringify(omitted)).toEqual(ids(all));
-      expect(await seam.agent.call('summarize_entries', omitted), JSON.stringify(omitted)).toEqual(await seam.agent.call('summarize_entries'));
+      // summarize_entries takes the same inputs but `limit`.
+      const filters: Record<string, unknown> = { ...omitted };
+      delete filters['limit'];
+      expect(await seam.agent.call('summarize_entries', filters), JSON.stringify(filters)).toEqual(await seam.agent.call('summarize_entries'));
     }
     expect(await seam.agent.call('get_state', { store: 'cart', path: null, at: null, session: null })).toEqual(
       await seam.agent.call('get_state', { store: 'cart' }),
     );
+  });
+
+  it('refuses an input the tool does not take, such as a renamed one, rather than ignore it', async () => {
+    expect(await seam.agent.callError('list_entries', { method: 'addItem' })).toContain('method');
+    expect(await seam.agent.callError('find_first', { store: 'cart', path: 'customer', equals: null, flags: 'i' })).toContain('flags');
   });
 
   it('refuses an unknown level or kind', async () => {

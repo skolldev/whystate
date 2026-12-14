@@ -15,7 +15,7 @@ import {
 } from '@whystate/protocol';
 import { errorMessage, type Answer } from './daemon-api.ts';
 import { importFile } from './import-file.ts';
-import { ENTRY_KINDS, type SessionExport } from './sessions.ts';
+import { DEFAULT_LIST_LIMIT, ENTRY_KINDS, type SessionExport } from './sessions.ts';
 
 /**
  * Runs a query on the daemon and returns its result and notice, throwing the
@@ -81,7 +81,8 @@ function withoutSafeIntegerBounds(value: unknown): unknown {
 /**
  * Checks a tool's input as an agent sent it. `null` or an empty list for an
  * optional input counts as omitted, since some clients send one for every
- * input they don't use; `equals` keeps its `null`, a value to look for.
+ * input they don't use; `equals` keeps its `null`, a value to look for. An
+ * input the tool doesn't take is refused, so a renamed one isn't ignored.
  */
 export function parseInput(tool: Tool, input: Record<string, unknown>): z.ZodSafeParseResult<Record<string, unknown>> {
   const shape = tool.inputSchema ?? {};
@@ -91,7 +92,7 @@ export function parseInput(tool: Tool, input: Record<string, unknown>): z.ZodSaf
         key === 'equals' || !Object.hasOwn(shape, key) || (value !== null && !(Array.isArray(value) && value.length === 0)),
     ),
   );
-  return z.object(shape).safeParse(given);
+  return z.strictObject(shape).safeParse(given);
 }
 
 /** Declares a tool whose `run` sees its input typed by its schema. */
@@ -160,7 +161,7 @@ export function tools(frontEnd: FrontEnd): Tool[] {
       .optional()
       .describe(`Only ${what} after this entry id (0 for the start of the log), or at or after this ISO time.`);
   const limit = (what: string) =>
-    z.number().int().positive().max(1000).default(50).describe(`At most this many ${what}, up to 1000. Defaults to 50.`);
+    z.number().int().positive().max(1000).default(DEFAULT_LIST_LIMIT).describe(`At most this many ${what}, up to 1000. Defaults to 50.`);
 
   /** The filters list_entries and summarize_entries share. */
   const entryFilters = {
