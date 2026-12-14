@@ -89,8 +89,8 @@ describe('importing an export', () => {
       const entries = shop['entries'] as { id: number; kind: string; cause?: { calls: unknown[] } }[];
       const index = entries.findIndex((entry) => entry.kind === 'change');
       const change = entries[index]!;
-      const mixed = entries.map((entry, at) =>
-        at === index ? { ...change, cause: { ...change.cause!, calls: [{ event: 'x', method: 'm' }] } } : entry,
+      const mixed = entries.map((entry, position) =>
+        position === index ? { ...change, cause: { ...change.cause!, calls: [{ event: 'x', method: 'm' }] } } : entry,
       );
       const path = seam.file('mixed.whystate.json', JSON.stringify({ ...shop, entries: mixed }));
 
