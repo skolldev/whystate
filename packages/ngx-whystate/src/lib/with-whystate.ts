@@ -240,16 +240,31 @@ function installProbeAccessor(): void {
   }
 }
 
-/** Whether `instance` exposes every wrapper in `methods` under its own name. */
+/**
+ * Whether `instance` exposes every wrapper in `methods` under its own name,
+ * itself or inside the wrapper of a later `withWhyState()` on the same store.
+ */
 function hasWrappers(instance: object, methods: Record<string | symbol, unknown>): boolean {
-  return Reflect.ownKeys(methods).every((key) => (instance as Record<string | symbol, unknown>)[key] === methods[key]);
+  return Reflect.ownKeys(methods).every((key) => {
+    let member = (instance as Record<string | symbol, unknown>)[key];
+    while (member !== methods[key]) {
+      member = typeof member === 'function' ? innerMethods.get(member) : undefined;
+      if (member === undefined) return false;
+    }
+    return true;
+  });
 }
+
+/** The method each wrapper runs, so a wrapper can be found inside a later `withWhyState()`'s. */
+const innerMethods = new WeakMap<object, unknown>();
 
 /** A function that runs `method` as a tracked call, and keeps its own properties (such as an `rxMethod`'s `destroy`). */
 function wrapMethod(instance: TrackedInstance, name: string, method: (...args: unknown[]) => unknown) {
-  return Object.assign(function (this: unknown, ...args: unknown[]) {
+  const wrapper = Object.assign(function (this: unknown, ...args: unknown[]) {
     return callTracked(instance, name, method, this, args);
   }, method);
+  innerMethods.set(wrapper, method);
+  return wrapper;
 }
 
 /** How many frames a change's stack keeps, from the code that changed the state on: V8's default for a whole stack. */
