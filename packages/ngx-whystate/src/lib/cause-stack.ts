@@ -13,7 +13,7 @@ const stack: Call[] = [];
 
 /**
  * The candidate chains that led to the bottom of {@link stack}, when it is a
- * guess: while an event dispatched outside any method or event is on it, the
+ * guess: while an event dispatched outside any method, event or label is on it, the
  * chains of the async calls in flight then, on any store instance (ADR 16).
  * None when the stack's bottom has no origin, or the stack is empty. One makes
  * a change's cause `likely` rather than `exact`, several `ambiguous`.
@@ -27,7 +27,8 @@ interface InFlight {
   readonly started: number;
 }
 
-let started = 0;
+/** How many async calls have started, numbering each in-flight call. */
+let callsStarted = 0;
 
 /** The store instances alive right now, whose calls in flight are the candidate origins of an event. */
 const live = new Set<TrackedInstance>();
@@ -96,8 +97,11 @@ export function callTracked<T>(instance: TrackedInstance, name: string, method: 
  */
 export function dispatchTracked<T>(event: EventDispatch, dispatch: (origin: GuessedCause | undefined) => T): T {
   const outer = origins;
-  if (stack.length === 0) origins = inFlightAnywhere();
-  const origin = stack.length === 0 ? guess(origins) : undefined;
+  let origin: GuessedCause | undefined;
+  if (stack.length === 0) {
+    origins = inFlightAnywhere();
+    origin = guess(origins);
+  }
   stack.push(event);
   try {
     return deliveriesTracked(() => dispatch(origin));
@@ -127,7 +131,7 @@ let swapped = false;
 /**
  * Runs `run` with `queueScheduler.schedule` swapped for one that runs the work
  * it is given with the cause stack set to the chain at the time it was
- * scheduled, and puts the stack back after.
+ * scheduled, and with its origins, and puts both back after.
  *
  * NgRx's `Dispatcher.dispatch` (checked on 22.0.1) runs the reducers at once,
  * then hands the event to `Events`, which `withEventHandlers` handlers and
@@ -142,9 +146,10 @@ let swapped = false;
  * Only work with no delay is wrapped: delayed work runs on a timer, after the
  * chain is over. The swap lasts for the outermost tracked dispatch, which also
  * runs every delivery it queued, since the queue empties before the first
- * `schedule` call returns. So the {@link origins} of the outermost dispatch
- * hold for each delivery too: only a dispatch with an empty stack sets them,
- * and the stack is never empty while a delivery runs.
+ * `schedule` call returns, unless the dispatch was made from work already
+ * running on `queueScheduler` (`observeOn(queueScheduler)`): then even the
+ * outermost delivery waits until the dispatch returns. Either way the work
+ * also gets back the {@link origins} of the time it was scheduled (#167).
  */
 function deliveriesTracked<T>(run: () => T): T {
   if (swapped) return run();
@@ -156,14 +161,18 @@ function deliveriesTracked<T>(run: () => T): T {
   scheduler.schedule = function (this: unknown, work, delay, state) {
     if (delay !== undefined && delay > 0) return schedule.call(this, work, delay, state);
     const chain = [...stack];
+    const chainOrigins = origins;
     return schedule.call(
       this,
       function (this: SchedulerAction<unknown>, state?: unknown) {
         const outer = stack.splice(0, stack.length, ...chain);
+        const outerOrigins = origins;
+        origins = chainOrigins;
         try {
           work.call(this, state);
         } finally {
           stack.splice(0, stack.length, ...outer);
+          origins = outerOrigins;
         }
       },
       delay,
@@ -213,7 +222,7 @@ function inFlightAnywhere(): Call[][] {
 
 /** Puts a call with `chains` in flight on `instance`, and returns the function that ends it. */
 function putInFlight(instance: TrackedInstance, chains: Call[][]): () => void {
-  const call: InFlight = { chains, started: (started += 1) };
+  const call: InFlight = { chains, started: (callsStarted += 1) };
   instance.inFlight.add(call);
   return () => instance.inFlight.delete(call);
 }

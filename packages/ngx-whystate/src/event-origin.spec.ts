@@ -3,7 +3,7 @@ import { inject } from '@angular/core';
 import { patchState, signalStore, withMethods, withState } from '@ngrx/signals';
 import { Dispatcher, event, Events, on, withEventHandlers, withReducer } from '@ngrx/signals/events';
 import { rxMethod } from '@ngrx/signals/rxjs-interop';
-import { map, switchMap, tap, timer } from 'rxjs';
+import { map, observeOn, queueScheduler, switchMap, tap, timer } from 'rxjs';
 import { withWhyState } from './public-api';
 import { useSeamOne, type Entry } from './testing/harness';
 
@@ -16,6 +16,10 @@ const ContractsStore = signalStore(
   withState({ plan: '' }),
   withMethods((store, dispatcher = inject(Dispatcher)) => ({
     commitPlan: rxMethod<string>(switchMap(() => timer(0).pipe(tap(() => dispatcher.dispatch(planCommitted()))))),
+    // Dispatches from work running on queueScheduler, so NgRx delivers the event to `Events` after the dispatch returns.
+    commitQueued: rxMethod<string>(
+      switchMap(() => timer(0).pipe(observeOn(queueScheduler), tap(() => dispatcher.dispatch(planCommitted())))),
+    ),
   })),
   withWhyState('contracts'),
 );
@@ -81,6 +85,23 @@ describe('event origins', () => {
         kind: 'change',
         store: 'planner#1',
         cause: { confidence: 'likely', chain: 'commitPlan > [Contracts] planCommitted > [Planner] draftCleared' },
+      },
+    ]);
+  });
+
+  it('gives the handlers of an event with an origin that origin, also when its delivery waits until the dispatch returns', async () => {
+    TestBed.inject(PlannerStore);
+    TestBed.inject(ContractsStore).commitQueued('p-4');
+
+    await seam.agent.entries([
+      { kind: 'created', store: 'planner#1' },
+      { kind: 'created', store: 'contracts#1' },
+      { kind: 'event', event: '[Contracts] planCommitted', cause: { confidence: 'likely', chain: 'commitQueued' } },
+      { kind: 'event', event: '[Planner] draftCleared' },
+      {
+        kind: 'change',
+        store: 'planner#1',
+        cause: { confidence: 'likely', chain: 'commitQueued > [Contracts] planCommitted > [Planner] draftCleared' },
       },
     ]);
   });
