@@ -6,7 +6,7 @@ Status: accepted (2026-12-12)
 `ready-for-agent` tickets are built by unattended Claude Code executors. A deterministic orchestrator picks the tickets, runs the executors in sandboxes, files their retros and merges their PRs when CI passes. `docs/agents/orchestrator.md` describes how it works.
 
 - **Orchestrator:** a TypeScript loop in `.sandcastle/main.mts` on [Sandcastle](https://github.com/mattpocock/sandcastle)'s `blank` template. No LLM picks tickets or merges.
-- **Sandbox:** Sandcastle's `bwrap()` in WSL Ubuntu, with the repo at `~/repos/whystate`. Windows paths are kept off `PATH`. If a sandboxed process can start Windows programs, the agents get their own WSL distro with interop off.
+- **Sandbox:** Sandcastle's `bwrap()` in WSL Ubuntu, with the repo at `~/repos/whystate`. Windows paths are kept off `PATH`. If a sandboxed process can start Windows programs, the agents get their own WSL distro with interop off. On macOS, Sandcastle's `seatbelt()` plays the same part, with the host's own tools, and `sandboxProvider()` picks it by platform.
 - **Executors:** Claude Code on Opus, logged in with the Claude subscription. One session per ticket, continued phase by phase: implement, then retro, then PR text, then any fixes.
 - **Skills:** copied from `mattpocock-skills@1.3.1` into `.claude/skills/` word for word, because the sandbox can't see host plugins. Changes for unattended use go in the orchestrator's prompts.
 - **GitHub access:** only the orchestrator writes to GitHub. The sandbox gets no token, and executors return the retro and PR text as structured output.

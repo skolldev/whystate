@@ -1,10 +1,16 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import type { BindMountCreateOptions, BindMountSandboxHandle, SandboxHooks } from "@ai-hero/sandcastle";
 import { bwrap } from "@ai-hero/sandcastle/sandboxes/bwrap";
+import { seatbelt } from "@ai-hero/sandcastle/sandboxes/seatbelt";
+
+// The native sandbox for this host: Seatbelt on macOS, Bubblewrap on Linux and WSL2.
+// Both see a mount at its own host path, and both throw NativeSandboxUnavailableError
+// rather than run unsandboxed.
+export const SANDBOX_KIND = process.platform === "darwin" ? "seatbelt" : "bwrap";
 
 // Host caches shared with every sandbox (docs/agents/orchestrator.md, "Host setup").
 // Each sandbox gets a fresh private home, so without these every install starts cold.
@@ -12,8 +18,12 @@ import { bwrap } from "@ai-hero/sandcastle/sandboxes/bwrap";
 function pnpmStore(): string {
   const path = execFileSync("pnpm", ["store", "path"], { encoding: "utf8" }).trim();
   mkdirSync(path, { recursive: true });
-  return path;
+  return realpathSync(path);
 }
+
+// Where Playwright installs browsers by default on this OS.
+const playwrightCache = () =>
+  process.platform === "darwin" ? join(homedir(), "Library", "Caches", "ms-playwright") : join(homedir(), ".cache", "ms-playwright");
 
 export function sandboxProvider() {
   const store = pnpmStore();
@@ -22,7 +32,7 @@ export function sandboxProvider() {
 
   const mounts: { hostPath: string; sandboxPath: string; readonly?: boolean }[] = [
     { hostPath: store, sandboxPath: store },
-    { hostPath: corepack, sandboxPath: corepack },
+    { hostPath: realpathSync(corepack), sandboxPath: realpathSync(corepack) },
   ];
   const env: Record<string, string> = {
     npm_config_store_dir: store,
@@ -32,8 +42,8 @@ export function sandboxProvider() {
     NO_COLOR: "1",
   };
 
-  const playwright = join(homedir(), ".cache", "ms-playwright");
-  if (existsSync(playwright)) {
+  const playwright = existsSync(playwrightCache()) ? realpathSync(playwrightCache()) : undefined;
+  if (playwright !== undefined) {
     mounts.push({ hostPath: playwright, sandboxPath: playwright, readonly: true });
     env.PLAYWRIGHT_BROWSERS_PATH = playwright;
   }
@@ -41,7 +51,20 @@ export function sandboxProvider() {
   const secrets = secretsDir();
   mounts.push({ hostPath: secrets, sandboxPath: secrets, readonly: true });
 
-  return withSecretsInFile(bwrap({ mounts, env }), secrets);
+  const provider =
+    SANDBOX_KIND === "seatbelt"
+      ? seatbelt({
+          mounts,
+          env,
+          // Headless Chromium for the Playwright smoke test. Playwright launches it
+          // with --no-sandbox, which Seatbelt needs: macOS refuses nested sandboxes.
+          machServices: {
+            register: ["org.chromium.*"],
+            lookup: ["org.chromium.Chromium.MachPortRendezvousServer.*"],
+          },
+        })
+      : bwrap({ mounts, env });
+  return withSecretsInFile(provider, secrets);
 }
 
 // Secrets don't reach the sandbox through `env` (#102). bwrap() turns every env
@@ -52,6 +75,8 @@ export function sandboxProvider() {
 // and every command sources it first, so only the file's path is in any argv.
 // This keeps the token out of process lists, not away from the agent: `claude`
 // needs it in its environment, where any process of the same uid can read it.
+// seatbelt() passes env through the process environment, not argv, but goes
+// through the same file so both providers keep secrets out of create()'s options.
 
 export const SECRET_PREFIX = "sk-ant-";
 const isSecret = (key: string, value: string) => key === "CLAUDE_CODE_OAUTH_TOKEN" || value.startsWith(SECRET_PREFIX);
@@ -62,7 +87,8 @@ const SHELL_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 let secrets: string | undefined;
 function secretsDir(): string {
   if (secrets === undefined) {
-    const dir = mkdtempSync(join(tmpdir(), "whystate-sandbox-secrets-"));
+    // realpath: macOS's tmpdir() is under /var, a symlink to /private/var.
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "whystate-sandbox-secrets-")));
     process.once("exit", () => rmSync(dir, { recursive: true, force: true }));
     secrets = dir;
   }
@@ -70,13 +96,13 @@ function secretsDir(): string {
 }
 const shellQuote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
 
-// What bwrap()'s provider has at runtime; its public type hides `create`.
+// What bwrap()'s and seatbelt()'s providers have at runtime; their public type hides `create`.
 type CreatingProvider = { create: (options: BindMountCreateOptions) => Promise<BindMountSandboxHandle> };
 
 function withSecretsInFile<P extends object>(provider: P, dir: string): P {
   const target = provider as unknown as CreatingProvider;
   const create = target.create;
-  if (typeof create !== "function") throw new Error("sandboxProvider: bwrap() returned a provider without create()");
+  if (typeof create !== "function") throw new Error(`sandboxProvider: ${SANDBOX_KIND}() returned a provider without create()`);
 
   // Replaced in place, not spread into a new object: markNativeSandboxProvider()
   // marks the provider object itself (a WeakSet), and a copy would lose the mark.

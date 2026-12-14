@@ -8,9 +8,9 @@ Status: built, not yet run. The first run is at the end.
 
 | Piece | Where | What it does |
 | --- | --- | --- |
-| Orchestrator | `.sandcastle/main.mts` and `.sandcastle/lib/`, run on the WSL host | Picks tickets, runs executors, writes to GitHub, merges |
+| Orchestrator | `.sandcastle/main.mts` and `.sandcastle/lib/`, run on the WSL or macOS host | Picks tickets, runs executors, writes to GitHub, merges |
 | Prompts | `.sandcastle/prompts/*.md` | The text of each turn. `rules.md` holds the rules for working unattended, shared by `implement.md` and `resume.md` |
-| Executor | Claude Code in a `bwrap()` sandbox, one per ticket | Implements, writes the retro and writes the PR text |
+| Executor | Claude Code in a native sandbox, one per ticket: `bwrap()` on WSL, `seatbelt()` on macOS | Implements, writes the retro and writes the PR text |
 | Skills | `.claude/skills/`, copied from `mattpocock-skills@1.3.1` (see `VENDORED.md`) | `implement`, `retro`, `tdd`, `code-review`, `writing-for-agents`, `pr`, `codebase-design` |
 | State | GitHub, plus `.sandcastle/` (gitignored) | GitHub holds assignees, PRs and labels. `.sandcastle/` holds session ids and logs |
 
@@ -23,7 +23,18 @@ Run `scripts/setup-wsl-host.sh` inside WSL. It does all of the following and end
 - Tools: `bubblewrap` (apt), Node 24 (NodeSource apt, so it sits in `/usr/bin` where the sandbox sees it), pnpm (corepack), Claude Code (native installer) and `gh`, logged in. The orchestrator needs `gh`. The sandbox does not.
 - `/etc/wsl.conf` has `[interop] appendWindowsPath=false`. `pnpm sandcastle:check` tries to start a Windows `.exe` from inside the sandbox. If that works, run the agents in their own WSL distro with interop off.
 - `.sandcastle/.env` holds `CLAUDE_CODE_OAUTH_TOKEN`, made with `claude setup-token`, and no `GH_TOKEN`. The token never goes on a command line, where `ps` would print it (#102): `sandboxProvider()` in `.sandcastle/lib/sandbox.mts` passes it through a mode-0600 file instead, relying on Sandcastle internals. Its test is the Orchestrator seam in `docs/agents/testing.md`. When upgrading Sandcastle, also rerun `pnpm sandcastle:check` on the host.
-- The sandbox mounts the host pnpm store and corepack cache read-write and `~/.cache/ms-playwright` read-only. `onSandboxReady` runs `pnpm install --frozen-lockfile`. The sandbox sets `NO_COLOR=1`, so check and test output carries no ANSI codes.
+- The sandbox mounts the host pnpm store and corepack cache read-write and the Playwright browser cache (`~/.cache/ms-playwright`) read-only. `onSandboxReady` runs `pnpm install --frozen-lockfile`. The sandbox sets `NO_COLOR=1`, so check and test output carries no ANSI codes.
+
+## Host setup (macOS)
+
+`sandboxProvider()` picks Sandcastle's `seatbelt()` on macOS: it runs `/usr/bin/sandbox-exec` with a deny-by-default profile, so there is nothing to install for the sandbox itself. It needs macOS 14 or later, and the orchestrator must not run inside another Seatbelt sandbox (such as a sandboxed Claude Code session): macOS refuses to nest them, and `seatbelt()` throws `NativeSandboxUnavailableError`.
+
+- Tools: Node 24, pnpm, Claude Code and `gh`, logged in, all on `PATH`. The sandbox sees each `PATH` dir read-only and nothing else of your home: not `~/.ssh`, not `~/.config/gh`, and not the Keychain, so a `gh` login stored there stays on the host.
+- `.sandcastle/.env` as on WSL: `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`, no `GH_TOKEN`.
+- Playwright's browsers in its macOS cache, `~/Library/Caches/ms-playwright`: `pnpm --filter @whystate/demo exec playwright install chromium`. The sandbox mounts it read-only and allows the Mach services headless Chromium registers (`org.chromium.*`).
+- Run `pnpm sandcastle:check`. On macOS it skips the WSL interop check. Seatbelt has no PID namespace, so the host's process list covers every sandboxed process, and the check reads only that one.
+
+Seatbelt shares the host's network, `localhost` included, as bwrap does. It can't signal host processes, but it can't fully hide them either.
 
 ## The loop
 
@@ -70,7 +81,7 @@ The orchestrator does not check whether two tickets edit the same code. Triage a
 
 `.sandcastle/state.json` holds each ticket's phase, session id, fix attempts, retro issue, filed follow-ups and PR, so a restart picks up where it stopped. `.sandcastle/logs/issue-<n>/` holds one log per turn. Both are gitignored. To look inside a session yourself, `claude --resume <session id>` from the ticket's worktree.
 
-A finished ticket's worktree stays in `.sandcastle/worktrees/` until no ticket is in flight. A sandbox's bwrap mounts are fixed when it is created and include every other worktree's `.git/worktrees/<name>` dir. Removing one while another sandbox is open makes that sandbox's next turn fail with `bwrap: Can't find source path`.
+A finished ticket's worktree stays in `.sandcastle/worktrees/` until no ticket is in flight. A sandbox's bwrap mounts are fixed when it is created and include every other worktree's `.git/worktrees/<name>` dir. Removing one while another sandbox is open makes that sandbox's next turn fail with `bwrap: Can't find source path`. Seatbelt doesn't fail this way, but the orchestrator parks sandboxes the same way on both.
 
 **How Sandcastle picks a ticket's branch** (`@ai-hero/sandcastle` 0.19.0). `createSandbox` is given `branch: agent/issue-<n>` and `baseBranch: origin/main`, and runs `git worktree add <path> <branch>`:
 
@@ -83,6 +94,6 @@ So a branch that exists only on `origin`, because an earlier run pushed it and i
 
 ## First run
 
-1. In WSL: `bash scripts/setup-wsl-host.sh`. Fix any FAIL line from the sandbox check.
+1. In WSL: `bash scripts/setup-wsl-host.sh`. On macOS: the steps in "Host setup (macOS)". Fix any FAIL line from the sandbox check.
 2. `pnpm orchestrate --cap 1 --only 2`. #2 adds the `ci` workflow, so its own PR is the first one CI checks.
 3. Read the retro issue it files before letting more tickets run.
