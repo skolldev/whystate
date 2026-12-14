@@ -1224,7 +1224,7 @@ function parseExport(document: unknown): ParsedExport {
         }
         const moved = movedElements(patch, store.state);
         try {
-          // Applied even when a snapshot follows, since queries still read the patch.
+          // Applied even when the change carries a snapshot, since queries still read the patch.
           const patched = applyPatch(store.state, patch);
           store.state = (state as JsonValue | undefined) ?? patched;
         } catch (error) {
