@@ -84,6 +84,20 @@ describe('importing an export', () => {
       expect(await seam.agent.call('list_sessions')).toEqual([]);
     });
 
+    it('refuses a cause link that has both an event and a method', async () => {
+      const shop = readFixture('shop');
+      const entries = shop['entries'] as { id: number; kind: string; cause?: { calls: unknown[] } }[];
+      const index = entries.findIndex((entry) => entry.kind === 'change');
+      const change = entries[index]!;
+      const mixed = entries.map((entry, position) =>
+        position === index ? { ...change, cause: { ...change.cause!, calls: [{ event: 'x', method: 'm' }] } } : entry,
+      );
+      const path = seam.file('mixed.whystate.json', JSON.stringify({ ...shop, entries: mixed }));
+
+      expect(await seam.agent.callError('import_session', { path })).toContain(`change #${change.id} is malformed`);
+      expect(await seam.agent.call('list_sessions')).toEqual([]);
+    });
+
     it('refuses entry ids that repeat or go backwards', async () => {
       const shop = readFixture('shop');
       const entries = shop['entries'] as { id: number }[];

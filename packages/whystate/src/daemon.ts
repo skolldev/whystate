@@ -1,12 +1,13 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { WebSocketServer, type RawData, type WebSocket } from 'ws';
-import { APP_SOCKET_PATH, DAEMON_HOST, PROTOCOL_VERSION, type AppMessage, type JsonValue } from '@whystate/protocol';
-import { QueryError, Sessions, type Condition } from './sessions.ts';
-import { errorMessage, type Health, type QueryRequest, type QueryResponse } from './daemon-api.ts';
+import { APP_SOCKET_PATH, CONFIDENCE_LEVELS, DAEMON_HOST, PROTOCOL_VERSION, type AppMessage, type JsonValue } from '@whystate/protocol';
+import { ENTRY_KINDS, QueryError, Sessions, type Condition, type EntryMatch } from './sessions.ts';
+import { errorMessage, type Health, type QueryRequest, type QueryResponse, type StopResponse } from './daemon-api.ts';
 
 export interface RunningDaemon {
   port: number;
+  /** Closes the daemon's sockets: apps fall back to buffering and reconnecting (ADR 10). A `POST /stop` request does the same. */
   close(): Promise<void>;
 }
 
@@ -17,8 +18,20 @@ export interface RunningDaemon {
 export async function startDaemon(port: number, maxEntries?: number): Promise<RunningDaemon> {
   const sessions = new Sessions(maxEntries);
   const sockets = new WebSocketServer({ noServer: true });
+  let closing: Promise<void> | undefined;
+  // server.close stops listening at once, then waits for open requests, such as a stop request, to finish.
+  const close = (): Promise<void> =>
+    (closing ??= new Promise<void>((resolve) => {
+      for (const client of sockets.clients) client.terminate();
+      server.close(() => resolve());
+    }));
   const server = createServer((request, response) => {
-    handleHttp(sessions, request, response).catch((error: unknown) => {
+    // server.close only closes connections idle at the time. Once closing, close each one as its answer
+    // finishes, so a keep-alive connection, such as an MCP process's, can't keep the process running.
+    response.once('finish', () => {
+      if (closing) setImmediate(() => server.closeIdleConnections());
+    });
+    handleHttp(sessions, close, request, response).catch((error: unknown) => {
       send(response, 500, { error: errorMessage(error) });
     });
   });
@@ -36,14 +49,7 @@ export async function startDaemon(port: number, maxEntries?: number): Promise<Ru
     server.listen(port, DAEMON_HOST, () => resolve());
   });
 
-  return {
-    port: (server.address() as AddressInfo).port,
-    close: () =>
-      new Promise<void>((resolve) => {
-        for (const client of sockets.clients) client.terminate();
-        server.close(() => resolve());
-      }),
-  };
+  return { port: (server.address() as AddressInfo).port, close };
 }
 
 function acceptApp(sessions: Sessions, ws: WebSocket): void {
@@ -91,7 +97,12 @@ function acceptApp(sessions: Sessions, ws: WebSocket): void {
   });
 }
 
-async function handleHttp(sessions: Sessions, request: IncomingMessage, response: ServerResponse): Promise<void> {
+async function handleHttp(
+  sessions: Sessions,
+  close: () => Promise<void>,
+  request: IncomingMessage,
+  response: ServerResponse,
+): Promise<void> {
   const path = new URL(request.url ?? '/', 'http://localhost').pathname;
 
   if (request.method === 'GET' && path === '/health') {
@@ -100,9 +111,7 @@ async function handleHttp(sessions: Sessions, request: IncomingMessage, response
     return;
   }
 
-  // Requiring a JSON content type forces a CORS preflight, which we never answer,
-  // so web pages open in the browser can't query the daemon.
-  if (request.method === 'POST' && path === '/query' && request.headers['content-type'] === 'application/json') {
+  if (isJsonPost(request, path, '/query')) {
     const { tool, args } = JSON.parse(await readBody(request)) as QueryRequest;
     try {
       const result = answer(sessions, tool, args);
@@ -115,7 +124,22 @@ async function handleHttp(sessions: Sessions, request: IncomingMessage, response
     return;
   }
 
+  // `whystate stop`. The port is free once the answer arrives: close() stops listening before it is sent.
+  if (isJsonPost(request, path, '/stop')) {
+    void close();
+    send(response, 200, { stopped: true } satisfies StopResponse);
+    return;
+  }
+
   send(response, 404, { error: 'Not found' });
+}
+
+/**
+ * Requiring a JSON content type forces a CORS preflight, which we never answer,
+ * so web pages open in the browser can't query or stop the daemon.
+ */
+function isJsonPost(request: IncomingMessage, path: string, expected: string): boolean {
+  return request.method === 'POST' && path === expected && request.headers['content-type'] === 'application/json';
 }
 
 /** The tools that don't answer from a session, so never say which one answered. */
@@ -131,13 +155,9 @@ function answer(sessions: Sessions, tool: string, args: Record<string, unknown>)
     case 'get_state':
       return sessions.getState(session, requiredString(args, 'store'), optionalString(args, 'path'), optionalInteger(args, 'at'));
     case 'list_changes':
-      return sessions.listEntries(session, {
-        store: optionalString(args, 'store'),
-        method: optionalString(args, 'method'),
-        path: optionalString(args, 'path'),
-        since: optionalSince(args),
-        limit: optionalInteger(args, 'limit'),
-      });
+      return sessions.listEntries(session, { ...entryMatch(args), limit: optionalInteger(args, 'limit') });
+    case 'summarize_changes':
+      return sessions.summarizeEntries(session, entryMatch(args));
     case 'path_history':
       return sessions.pathHistory(session, requiredString(args, 'store'), requiredString(args, 'path'), {
         since: optionalSince(args),
@@ -223,9 +243,40 @@ function requiredCondition(args: Record<string, unknown>): Condition {
   }
 }
 
+/** The filters `list_changes` and `summarize_changes` share. */
+function entryMatch(args: Record<string, unknown>): EntryMatch {
+  return {
+    store: optionalString(args, 'store'),
+    method: optionalString(args, 'method'),
+    path: optionalString(args, 'path'),
+    confidence: optionalList(args, 'confidence', CONFIDENCE_LEVELS),
+    kind: optionalList(args, 'kind', ENTRY_KINDS),
+    excludeStore: optionalList(args, 'excludeStore'),
+    since: optionalSince(args),
+  };
+}
+
+/** A list of strings, each one of `allowed` if given. Only `excludeStore` may be empty: an empty list of levels or kinds would match nothing. */
+function optionalList<Value extends string>(args: Record<string, unknown>, key: string, allowed?: readonly Value[]): Value[] | undefined {
+  const value = args[key];
+  if (value === undefined || value === null) return undefined;
+  if (allowed === undefined) {
+    if (!Array.isArray(value) || !value.every((item) => typeof item === 'string')) throw new QueryError(`${key} must be a list of strings`);
+    return value as Value[];
+  }
+  if (!Array.isArray(value) || value.length === 0 || !value.every((item) => allowed.includes(item as Value))) {
+    throw new QueryError(`${key} must be a non-empty list of ${allowed.join(', ')}`);
+  }
+  return value as Value[];
+}
+
 /** An entry id or an ISO time. */
 function optionalSince(args: Record<string, unknown>): number | string | undefined {
-  return typeof args['since'] === 'string' ? args['since'] : optionalInteger(args, 'since');
+  const since = args['since'];
+  if (since === undefined || since === null || typeof since === 'string') return since ?? undefined;
+  // 0 is before the first entry: from the start of the log.
+  if (!Number.isInteger(since) || (since as number) < 0) throw new QueryError('since must be an entry id, 0, or an ISO time');
+  return since as number;
 }
 
 function send(response: ServerResponse, status: number, body: unknown): void {

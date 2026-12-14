@@ -102,6 +102,19 @@ const UnprobedStore = signalStore(
   hideFromProbe(withWhyState('unprobed')),
 );
 
+// Two withWhyState() features on one store: the second wraps the first's wrappers.
+const TwiceRecordedStore = signalStore(
+  { providedIn: 'root' },
+  withState({ count: 0 }),
+  withMethods((store) => ({
+    increment(): void {
+      patchState(store, (state) => ({ count: state.count + 1 }));
+    },
+  })),
+  withWhyState('inner'),
+  withWhyState('outer'),
+);
+
 describe('causes', () => {
   const seam = useSeamOne();
 
@@ -247,6 +260,19 @@ describe('causes', () => {
     expect(await seam.agent.call('get_change', { id: incremented!.id })).toMatchObject({
       cause: { confidence: 'exact', calls: [{ store: 'unprobed#1', method: 'increment' }] },
     });
+    expect(warn.mock.calls.filter(([message]) => String(message).includes('@ngrx/signals'))).toEqual([]);
+  });
+
+  it("gives no warning about wrapping methods when a second withWhyState() wraps the first's wrappers", async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    TestBed.inject(TwiceRecordedStore).increment();
+
+    await seam.agent.entries([
+      { store: 'inner#1', kind: 'created' },
+      { store: 'outer#1', kind: 'created' },
+      { store: 'inner#1', kind: 'change', cause: { confidence: 'exact' } },
+      { store: 'outer#1', kind: 'change', cause: { confidence: 'exact' } },
+    ]);
     expect(warn.mock.calls.filter(([message]) => String(message).includes('@ngrx/signals'))).toEqual([]);
   });
 });

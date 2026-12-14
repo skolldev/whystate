@@ -1,6 +1,7 @@
 import { runInNewContext } from 'node:vm';
 import {
   applyPatch,
+  CONFIDENCE_LEVELS,
   diff,
   formatStatePath,
   parsePointer,
@@ -408,26 +409,64 @@ export class Sessions {
    * The entries in a session's log, oldest first, filtered: changes, the
    * creation and destruction of store instances, navigations, NgRx events and
    * reloads. With `since`, the first `limit` entries after it; without, the
-   * newest `limit`. A store filter leaves out navigations, events and reloads; a path or
-   * method filter keeps only changes.
+   * newest `limit`. A store filter leaves out navigations, events and reloads; a path,
+   * method or confidence filter keeps only changes.
    */
   listEntries(sessionId: string | undefined, filter: EntryFilter) {
-    const session = this.#session(sessionId);
-    const path = filter.path === undefined ? undefined : parseStatePath(filter.path);
-    const matches = [...session.log.values()].filter(
-      (entry) =>
-        (filter.store === undefined ||
-          ('store' in entry && (entry.store.id === filter.store || entry.store.name === filter.store))) &&
-        // Only changes have paths and causes; a path or method filter leaves out every other kind.
-        (filter.method === undefined ||
-          (entry.kind === 'change' && callsOf(entry.cause).some((call) => matchesMethod(call, filter.method!)))) &&
-        (path === undefined || (entry.kind === 'change' && touches(entry, path))),
-    );
-    return page(matches, filter).map((entry) =>
+    return page(matching(this.#session(sessionId), filter), filter).map((entry) =>
       entry.kind === 'change' ?
         { ...summarize(entry), paths: entry.patch.map((operation) => formatPath(parsePointer(operation.path))) }
       : summarize(entry),
     );
+  }
+
+  /**
+   * Counts over the entries `match` keeps, all of them, unpaged: their
+   * number, the first and the last; how many of each kind; the changes by
+   * confidence, overall and for each store name; and the `TOP_CHAINS` most
+   * frequent causes of changes. Counts of zero are left out. One pass over
+   * the log, whose cap bounds what it holds.
+   */
+  summarizeEntries(sessionId: string | undefined, match: EntryMatch) {
+    const entries = after(matching(this.#session(sessionId), match), match.since);
+    const kinds = new Map<EntryKind, number>();
+    const confidence = new Map<Confidence, number>();
+    // Keyed by store name and chain, which the app supplies, so Maps (see CODING_STANDARDS.md).
+    const stores = new Map<string, { changes: number; confidence: Map<Confidence, number> }>();
+    const chains = new Map<string, { cause: ReturnType<typeof causeSummary>; count: number }>();
+    for (const entry of entries) {
+      increment(kinds, entry.kind);
+      if (entry.kind !== 'change') continue;
+      const level = entry.cause.confidence;
+      increment(confidence, level);
+      let store = stores.get(entry.store.name);
+      if (!store) stores.set(entry.store.name, (store = { changes: 0, confidence: new Map() }));
+      store.changes += 1;
+      increment(store.confidence, level);
+      if (level === 'unknown') continue;
+      const cause = causeSummary(entry.cause);
+      const key = JSON.stringify(cause);
+      const chain = chains.get(key);
+      if (chain) chain.count += 1;
+      else chains.set(key, { cause, count: 1 });
+    }
+    const first = entries[0];
+    const last = entries.at(-1);
+    return {
+      total: entries.length,
+      first: first === undefined ? null : { id: first.id, time: iso(first.time) },
+      last: last === undefined ? null : { id: last.id, time: iso(last.time) },
+      kinds: counts(ENTRY_KINDS, kinds),
+      confidence: counts(CONFIDENCE_LEVELS, confidence),
+      stores: [...stores]
+        .sort(([a, x], [b, y]) => y.changes - x.changes || (a < b ? -1 : a > b ? 1 : 0))
+        .map(([store, { changes, confidence }]) => ({ store, changes, confidence: counts(CONFIDENCE_LEVELS, confidence) })),
+      // A stable sort: chains with the same count stay oldest first.
+      chains: [...chains.values()]
+        .sort((a, b) => b.count - a.count)
+        .slice(0, TOP_CHAINS)
+        .map(({ cause, count }) => ({ ...cause, count })),
+    };
   }
 
   /**
@@ -741,13 +780,54 @@ export class Sessions {
   }
 }
 
-export interface EntryFilter extends Paging {
+/** What `list_changes` and `summarize_changes` keep of a log, before paging. */
+export interface EntryMatch {
   /** A store instance id (`cart#2`) or a store name (`cart`, all its instances). */
   store?: string;
   /** Changes with a call of this method (`checkout`, any store's, or `cart.checkout`, only that store's), or a `causedBy` label with this text, anywhere in their cause's chain. */
   method?: string;
   /** Changes that touched this path, a parent of it or a child of it. */
   path?: string;
+  /** Changes whose cause has one of these confidence levels. */
+  confidence?: readonly Confidence[];
+  /** Entries of one of these kinds. */
+  kind?: readonly EntryKind[];
+  /** Store instance ids or store names whose entries are left out; entries without a store are kept. */
+  excludeStore?: readonly string[];
+  /** Only entries after this entry id (0 for all), or at or after this ISO time. */
+  since?: number | string;
+}
+
+export interface EntryFilter extends EntryMatch, Paging {}
+
+type Confidence = Cause['confidence'];
+type EntryKind = LogEntry['kind'];
+
+/** Every kind of log entry. */
+export const ENTRY_KINDS = ['change', 'created', 'destroyed', 'navigation', 'event', 'reload'] as const satisfies readonly EntryKind[];
+// Fails to compile if a kind of `LogEntry` is missing from the list.
+true satisfies Exclude<EntryKind, (typeof ENTRY_KINDS)[number]> extends never ? true : false;
+
+/**
+ * The entries of a session's log that `match` keeps, oldest first, before
+ * `since` and `limit` page them. Linear in the log: each test is a lookup
+ * in a set, apart from the method and path filters, which walk one change.
+ */
+function matching(session: Session, match: EntryMatch): LogEntry[] {
+  const path = match.path === undefined ? undefined : parseStatePath(match.path);
+  const confidence = match.confidence === undefined ? undefined : new Set(match.confidence);
+  const kind = match.kind === undefined ? undefined : new Set(match.kind);
+  const excluded = new Set(match.excludeStore);
+  return [...session.log.values()].filter(
+    (entry) =>
+      (match.store === undefined || ('store' in entry && (entry.store.id === match.store || entry.store.name === match.store))) &&
+      !('store' in entry && (excluded.has(entry.store.id) || excluded.has(entry.store.name))) &&
+      (kind === undefined || kind.has(entry.kind)) &&
+      // Only changes have paths and causes; a path, method or confidence filter leaves out every other kind.
+      (confidence === undefined || (entry.kind === 'change' && confidence.has(entry.cause.confidence))) &&
+      (match.method === undefined || (entry.kind === 'change' && callsOf(entry.cause).some((call) => matchesMethod(call, match.method!)))) &&
+      (path === undefined || (entry.kind === 'change' && touches(entry, path))),
+  );
 }
 
 /** A page of a list ordered by entry id: as `list_changes` pages its entries. */
@@ -759,9 +839,27 @@ export interface Paging {
 
 /** With `since`, the first `limit` items after it; without, the newest `limit`. */
 function page<Item extends { id: number; time: number }>(items: Item[], { since, limit = DEFAULT_LIST_LIMIT }: Paging): Item[] {
-  const sinceTime = typeof since === 'string' ? parseTime(since) : undefined;
-  const matches = since === undefined ? items : items.filter((item) => (typeof since === 'number' ? item.id > since : item.time >= sinceTime!));
-  return since === undefined ? matches.slice(-limit) : matches.slice(0, limit);
+  return since === undefined ? items.slice(-limit) : after(items, since).slice(0, limit);
+}
+
+/** The items after entry id `since` (all of them for 0), or at or after ISO time `since`; all of them without `since`. */
+function after<Item extends { id: number; time: number }>(items: Item[], since: number | string | undefined): Item[] {
+  if (since === undefined) return items;
+  if (typeof since === 'number') return items.filter((item) => item.id > since);
+  const time = parseTime(since);
+  return items.filter((item) => item.time >= time);
+}
+
+/** How many chains `summarize_changes` gives, the most frequent first. */
+const TOP_CHAINS = 20;
+
+function increment<Key>(counts: Map<Key, number>, key: Key): void {
+  counts.set(key, (counts.get(key) ?? 0) + 1);
+}
+
+/** The counts of `keys`, a fixed list, as an object in its order, leaving out counts of zero. */
+function counts<Key extends string>(keys: readonly Key[], of: Map<Key, number>): Partial<Record<Key, number>> {
+  return Object.fromEntries(keys.filter((key) => of.has(key)).map((key) => [key, of.get(key)!])) as Partial<Record<Key, number>>;
 }
 
 /**
@@ -1515,8 +1613,14 @@ function isMethodCall(value: unknown): value is MethodCall {
   );
 }
 
+/** An event alone: a link that also has a `method` must be a valid method call, which the links' readers check first. */
 function isEventDispatch(value: unknown): value is EventDispatch {
-  return typeof value === 'object' && value !== null && typeof (value as { event?: unknown }).event === 'string';
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as { event?: unknown }).event === 'string' &&
+    !('method' in value)
+  );
 }
 
 /** Whether a path segment is an array index as patches name it: a whole number without leading zeros (`1`, not `01` or `-0`). */
