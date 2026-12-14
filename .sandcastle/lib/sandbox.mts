@@ -130,7 +130,11 @@ function withSecretsInFile<P extends object>(provider: P, dir: string): P {
     }
     return {
       ...handle,
-      exec: async (command, opts) => handle.exec(`set -a; . ${shellQuote(file)}; set +a; ${command}`, opts),
+      // TMPPREFIX: zsh makes heredoc temp files under it (default /tmp/zsh), not
+      // under $TMPDIR, and Seatbelt denies /tmp. seatbelt() sets TMPDIR after our
+      // env, so it can only be derived here, inside the sandbox.
+      exec: async (command, opts) =>
+        handle.exec(`set -a; . ${shellQuote(file)}; set +a; export TMPPREFIX="\${TMPDIR:-/tmp}/zsh"; ${command}`, opts),
       close: async () => {
         try {
           await handle.close();

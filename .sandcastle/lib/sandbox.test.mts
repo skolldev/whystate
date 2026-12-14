@@ -174,6 +174,22 @@ test("while a sandboxed sleep runs, no process command line holds the token", { 
   }
 });
 
+// zsh makes heredoc and here-string temp files under $TMPPREFIX (default /tmp/zsh),
+// not $TMPDIR, and Seatbelt denies /tmp. Agents commit with heredocs, so a failure
+// here makes every unattended run fail its commits (#206, #220).
+test("a zsh heredoc and here-string run in the sandbox", { skip }, async () => {
+  const zsh = await sandbox().exec("command -v zsh");
+  if (zsh.exitCode !== 0) {
+    assert.notEqual(SANDBOX_KIND, "seatbelt", "zsh isn't on PATH in the Seatbelt sandbox");
+    return;
+  }
+  const result = await sandbox().exec(`zsh -c 'cat <<<here-string; cat <<EOF
+heredoc
+EOF'`);
+  assert.equal(result.exitCode, 0, `zsh exited ${result.exitCode}: ${result.stderr}`);
+  assert.equal(result.stdout, "here-string\nheredoc\n");
+});
+
 test("after close(), the secrets file is gone", { skip }, async () => {
   const files = filesHoldingToken();
   assert.equal(files.length, 1, `expected one secrets file holding the token before close(), found ${files.length}`);

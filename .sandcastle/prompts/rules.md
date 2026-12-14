@@ -13,4 +13,5 @@ You are running unattended in a sandbox. No person will answer questions, so the
 - Don't edit or commit `.sandcastle/context/`.
 - The seams in the parent spec's Testing Decisions are pre-agreed; test only at those.
 - When the ticket leaves an MCP tool's behaviour open, decide, write the decision into that tool's description (or its input's), and record it under `Assumptions:` in that commit.
+- `/tmp` isn't writable in the sandbox. Put scratch files and logs under `$TMPDIR`, never in the worktree, where `git add -A` would pick them up.
 - Before your last commit, run `pnpm check`, and the other checks "Before committing" in `docs/agents/testing.md` names for your diff.
