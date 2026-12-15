@@ -3,7 +3,7 @@
 Project name: **whystate**. The Angular library is `ngx-whystate`; the CLI is `whystate`.
 
 - **Store**: an NgRx SignalStore definition (`signalStore(...)`).
-- **Store instance**: one live instance of a store. Root-provided stores have one; component-provided stores can have many.
+- **Store instance**: one live instance of a store. Root-provided stores have one; component-provided stores can have many. A reload ends every instance and starts new ones, so a store's instances follow one another over a session. A query that names a store rather than an instance follows them in order, as one history, when no two were alive at once.
 - **WhyState feature**: the store feature (`withWhyState()`) that captures state changes from a store instance.
 - **Change**: one recorded state update: the state patch, timestamp, store instance, and its cause (if known).
 - **Cause**: what triggered a change: the chain of store method calls, dispatched **events** and `causedBy` labels that led to it (across stores, e.g. `cart.checkout > [Order] placed`, or `telemetry sampler > fleet.applyTelemetry` for work the app labelled with `causedBy`; a chain prints each method call as its store's name and the method, `cart.checkout`, and events and labels as they are), their arguments and payloads, the call stack, and a confidence.

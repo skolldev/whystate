@@ -47,7 +47,7 @@ describe('store instances', () => {
     const second = TestBed.createComponent(CartComponent);
     second.componentInstance.cart.add(4);
 
-    await expect.poll(() => seam.agent.call('list_stores')).toMatchObject([
+    await expect.poll(() => seam.agent.call('list_stores', { includeDestroyed: true })).toMatchObject([
       { id: 'cart#1', component: 'CartComponent', destroyedAt: expect.any(String) },
       { id: 'cart#2', component: 'CartComponent', destroyedAt: null },
     ]);
@@ -68,7 +68,7 @@ describe('store instances', () => {
     expect(await seam.agent.call('get_state', { store: 'cart', at: created!.id })).toEqual({ total: 0 });
   });
 
-  it('picks the sole live instance for a bare store name, or asks the agent to choose', async () => {
+  it('picks the sole live instance for a bare store name, the last one if none is alive, or asks the agent to choose', async () => {
     const first = TestBed.createComponent(CartComponent);
     const second = TestBed.createComponent(CartComponent);
     first.componentInstance.cart.add(3);
@@ -81,8 +81,7 @@ describe('store instances', () => {
     await expect.poll(() => seam.agent.call('get_state', { store: 'cart' })).toEqual({ total: 4 });
 
     second.destroy();
-    await expect
-      .poll(() => seam.agent.callError('get_state', { store: 'cart' }))
-      .toContain('cart has no live instance, and 2 destroyed ones: cart#1, cart#2');
+    await expect.poll(() => seam.agent.call('list_stores')).toEqual([]);
+    expect(await seam.agent.call('get_state', { store: 'cart' })).toEqual({ total: 4 });
   });
 });

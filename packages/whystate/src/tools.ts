@@ -151,8 +151,15 @@ export function tools(frontEnd: FrontEnd): Tool[] {
     z
       .string()
       .describe(
-        `A store instance id such as \`cart#2\`, or a store name such as \`cart\`. A name picks its one live instance${when}; if there are several, or none and several destroyed ones, the error lists the ids to choose from.`,
+        `A store instance id such as \`cart#2\`, or a store name such as \`cart\`. A name picks its live instance${when}, or, if none is alive, the one created last; if several are alive, the error lists the ids to choose from.`,
       );
+
+  /** A store whose history path_history and find_first follow: one instance, or all of a name's across reloads. */
+  const followedStore = z
+    .string()
+    .describe(
+      'A store instance id such as `cart#2`, for that instance alone, or a store name such as `cart`, which follows all of the store\'s instances in the order they were created, as one history, such as across reloads of the tab. If two of them were alive at once, the error lists the ids to choose from.',
+    );
 
   /** Paging, as list_entries pages: `what` names the things paged. */
   const since = (what: string) =>
@@ -231,10 +238,16 @@ export function tools(frontEnd: FrontEnd): Tool[] {
 
     forwarded(
       'list_stores',
-      'Lists the store instances of a session: each one\'s `id`, like `cart#2`, its store `name`, the component that provides it (null for stores provided outside a component) and when it was destroyed (`destroyedAt`, null while it is alive). ' +
-        'Pass an id or a name as `store` to other tools. Destroyed instances stay listed while their destruction is still in the log. ' +
-        'Ids are unique within a session, across reloads of the tab: an instance from before a reload is listed as destroyed, and the reloaded app\'s instances take the next numbers (`cart#2`).',
-      { session },
+      'Lists the store instances alive in a session: each one\'s `id`, like `cart#2`, its store `name`, the component that provides it (null for stores provided outside a component) and when it was destroyed (`destroyedAt`, null while it is alive). ' +
+        'Pass an id or a name as `store` to other tools. ' +
+        'Ids are unique within a session, across reloads of the tab: an instance from before a reload is destroyed, and the reloaded app\'s instances take the next numbers (`cart#2`).',
+      {
+        includeDestroyed: z
+          .boolean()
+          .optional()
+          .describe('Also lists destroyed instances, such as those from before a reload, while their destruction is still in the log.'),
+        session,
+      },
     ),
 
     forwarded(
@@ -302,9 +315,9 @@ export function tools(frontEnd: FrontEnd): Tool[] {
 
     forwarded(
       'path_history',
-      'Shows how the value at a path in one store instance evolved, oldest first, in one call, as `items`, with the `total` number of items that matched. ' +
-        'The first item, `kind: "created"`, is the value when the instance was created, with the id of its `created` entry, ' +
-        'or, if its creation has been dropped from the log, which drops the oldest entries of the store or event type with the most, `kind: "log start"`, the value right after the oldest entry in the log from which its state is known, with that entry\'s id, whatever its kind. ' +
+      'Shows how the value at a path in a store evolved, oldest first, in one call, as `items`, with the `total` number of items that matched. ' +
+        'Each store instance followed starts with an item `kind: "created"`, the value when it was created, with the id of its `created` entry; ' +
+        'the first one\'s is instead, if its creation has been dropped from the log, which drops the oldest entries of the store or event type with the most, `kind: "log start"`, the value right after the oldest entry in the log from which its state is known, with that entry\'s id, whatever its kind. ' +
         'After it comes one item, `kind: "change"`, per change of that instance that touched the path: one that set it, replaced a parent of it (such as the whole `items` array), changed something inside it, or moved another array element to it by adding or removing one before it, the same changes list_entries gives for `path`. ' +
         'Each item has the entry `id`, its `time` (ISO) and the `value` at the path right after that entry, tagged like state; where the path does not exist then (a missing key, or below a `null`), the item has `absent: true` and no `value`. ' +
         'A change item also has its `cause`: its `confidence`, and the `chain` of an `exact` or `likely` cause, ' +
@@ -313,13 +326,13 @@ export function tools(frontEnd: FrontEnd): Tool[] {
         ' ' +
         CAUSE_GUIDE_POINTER +
         ' A change that touched the path is listed even if it left the value as it was, such as one that replaced a parent with an equal value. ' +
-        'The store is one of the instances list_stores lists. A destroyed instance\'s history ends with its last change; list_stores says when it was destroyed. ' +
+        'A destroyed instance\'s history ends with its last change; with a name, the next instance\'s `created` item follows, such as after a reload. ' +
         'It is an error if the path has no value at any item, such as a misspelt path. ' +
         'Without `since` it returns the newest `limit` items; with `since`, the first `limit` items after it, so the first item is left out when it is older than `since` or than the newest `limit` changes, and a `since` after the last item gives an empty list. ' +
         'Pass an item\'s id to get_entry for the change in full, or as `at` to get_state for the whole state then. ' +
         TAGGED_VALUES_POINTER,
       {
-        store: storeRef(''),
+        store: followedStore,
         path: z.string().describe(pathInput('An empty path follows the whole state.')),
         since: since('items'),
         limit: limit('items'),
@@ -329,10 +342,10 @@ export function tools(frontEnd: FrontEnd): Tool[] {
 
     forwarded(
       'find_first',
-      'Finds when the value at a path in one store instance first met a condition, such as when `total` became NaN or `user` became null, in one call. ' +
-        'It walks the same items path_history gives, with no paging: the value at the start of the search, then the value right after each change of that instance that touched the path. ' +
-        'The search starts at `since`, or else where path_history starts: when the instance was created, or at the oldest entry its state is known at if its creation has been dropped. ' +
-        'It returns one of three answers. ' +
+      'Finds when the value at a path in a store first met a condition, such as when `total` became NaN or `user` became null, in one call. ' +
+        'It walks the same items path_history gives, with no paging: the value at the start of the search, then the value right after each change that touched the path and, with a store name that follows several instances, each later instance\'s value when it was created. ' +
+        'The search starts at `since`, or else where path_history starts: when the first instance was created, or at the oldest entry its state is known at if its creation has been dropped. ' +
+        'It returns one of four answers. ' +
         '`found: "already true"` when the value already meets the condition at the start, so no change in the search made it so: the start\'s `id`, `from` (`"created"`, `"log start"` or `"since"`), `time` and `value`. ' +
         'Use list_entries or path_history to see what made it so before then, or pass a later `since`. ' +
         '`found: "change"` for the first change after which the value meets it: its entry `id`, `time`, the `value` after it, and its `cause`: its `confidence`, and the `chain` of an `exact` or `likely` cause, ' +
@@ -340,15 +353,16 @@ export function tools(frontEnd: FrontEnd): Tool[] {
         ', or each candidate\'s chain in `chains` for an `ambiguous` one.' +
         ' ' +
         CAUSE_GUIDE_POINTER +
+        ' `found: "created"` when the value first meets it as a later instance is created, such as one a reloaded page restored: the `created` entry\'s `id`, `time` and `value`, and no cause, since no change made it so.' +
         ' `found: "none"` when nothing meets it, which is an answer, not an error: the `searchedFrom` entry id and `changesTested`, the number of changes after it that touched the path. ' +
         'Each answer also gives the condition as it was understood, as `equals` or `matches`. ' +
         'Where the path has no value (a missing key, or below a `null`), no condition is met. ' +
-        'Times are ISO. The store is one of the instances list_stores lists; a destroyed instance is searched up to its last change. ' +
-        'It is an error if the path has no value at any point of the instance\'s history, such as a misspelt path. ' +
+        'Times are ISO. A destroyed instance is searched up to its last change. ' +
+        'It is an error if the path has no value at any point of the store\'s history, such as a misspelt path. ' +
         'Pass an id to get_entry for the change in full, or as `at` to get_state for the whole state then. ' +
         TAGGED_VALUES_POINTER,
       {
-        store: storeRef(''),
+        store: followedStore,
         path: z.string().describe(pathInput('An empty path tests the whole state.')),
         equals: z
           .unknown()
@@ -374,18 +388,16 @@ export function tools(frontEnd: FrontEnd): Tool[] {
 
     forwarded(
       'diff',
-      'Shows everything that changed in one store instance between two points, in one call: each changed path with its value at `from` and at `to`. ' +
-        'Returns the `store` instance id compared and its `diff`, in the same shape as get_entry\'s diff: an item per changed path, with `op` (`add`, `replace` or `remove`), the `path`, ' +
+      'Shows everything that changed in a store between two points, in one call: each changed path with its value at `from` and at `to`. ' +
+        'Returns the `store` instance id compared, or, when a store name is a different instance at each point, such as across a reload, the instance at `from` as `fromStore` and at `to` as `toStore`; and the `diff`, in the same shape as get_entry\'s diff: an item per changed path, with `op` (`add`, `replace` or `remove`), the `path`, ' +
         'its value `before` (at `from`; none for `add`) and `after` (at `to`; none for `remove`), tagged like state. ' +
         `${ARRAY_DIFF_POINTER} With \`path\` inside an array, the diff is of the value there. A path inside an object or a tagged value (such as a Date's \`value\`) is its own item. Paths are written as get_state takes them, with array indexes in brackets. ` +
-        'It compares the two states, not the changes between them: a value changed and changed back is not listed, and an empty `diff` means the instance, or the part at `path`, is the same at both points. ' +
+        'It compares the two states, not the changes between them: a value changed and changed back is not listed, and an empty `diff` means the state, or the part at `path`, is the same at both points. ' +
         '`before` is always the state at `from`, so a `from` newer than `to` shows the changes undone. ' +
-        'It covers one store instance only; there is no session-wide diff. Use list_entries with `store`, `path` and `since` to see the changes in between, and get_entry for their causes. ' +
+        'It covers one store only; there is no session-wide diff. Use list_entries with `store`, `path` and `since` to see the changes in between, and get_entry for their causes. ' +
         TAGGED_VALUES_POINTER,
       {
-        store: storeRef(
-          ' at `from`, and at `to` or now; it is an error if it picks different instances at the two points, such as a destroyed one and the one that replaced it',
-        ),
+        store: storeRef(' at `from`, and at `to` or now, which can be different instances, such as a destroyed one and the one that replaced it'),
         from: diffPoint(
           'It is an error if the store instance did not exist yet at that entry, or if the entry, or the store\'s state then, has been dropped from the log, as for get_state.',
         ),

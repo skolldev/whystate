@@ -7,7 +7,7 @@ describe('importing an export', () => {
 
     it('lists every store instance, the destroyed one too, in the session tools default to', async () => {
       expect(await seam.agent.call('list_sessions')).toMatchObject([{ id: seam.session, imported: true, default: true }]);
-      const stores = await seam.agent.call('list_stores');
+      const stores = await seam.agent.call('list_stores', { includeDestroyed: true });
       expect(stores).toEqual([
         expect.objectContaining({ id: 'cart#1', name: 'cart', destroyedAt: null }),
         expect.objectContaining({ id: 'note#1', name: 'note', destroyedAt: expect.any(String) }),

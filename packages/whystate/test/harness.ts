@@ -20,8 +20,11 @@ const cli = [process.execPath, '--conditions=source', join(import.meta.dirname, 
  *   arrays, nested objects, a Date, a Map, Sets, `null` and `NaN`, changed with
  *   every cause confidence, and two `note` instances, the first destroyed.
  * - `capped`: a `cart` whose log has dropped its oldest entries to the cap.
+ * - `reloads`: a `settings` store followed across a reload, whose second
+ *   instance starts with the theme the first one saved, and two `note`
+ *   instances alive at once, both destroyed.
  */
-export type Fixture = 'shop' | 'capped';
+export type Fixture = 'shop' | 'capped' | 'reloads';
 
 /** Where the fixture `name` is checked in. */
 export function fixturePath(name: Fixture): string {

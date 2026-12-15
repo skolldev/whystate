@@ -5,7 +5,7 @@ import { DaemonClient, errorMessage } from './daemon-api.ts';
 import { CLI_FRONT_END, parseInput, tools, type Tool } from './tools.ts';
 
 /** How `whystate query` reads a flag's value for an input, from the input's schema. */
-type InputKind = 'text' | 'integer' | 'id or time' | 'list' | 'json';
+type InputKind = 'text' | 'integer' | 'id or time' | 'list' | 'flag' | 'json';
 
 interface Input {
   /** The input's name, which is also its flag (`--excludeStore`), as descriptions name it. */
@@ -44,7 +44,10 @@ export async function runQuery(argv: string[]): Promise<void> {
     port: { type: 'string', short: 'p' },
     help: { type: 'boolean', short: 'h' },
   };
-  for (const input of inputs) options[input.name] = { type: 'string', multiple: input.kind === 'list' };
+  for (const input of inputs) {
+    // A boolean input is a flag without a value: present is true.
+    options[input.name] = input.kind === 'flag' ? { type: 'boolean' } : { type: 'string', multiple: input.kind === 'list' };
+  }
 
   let values: Record<string, string | boolean | (string | boolean)[] | undefined>;
   try {
@@ -65,7 +68,7 @@ export async function runQuery(argv: string[]): Promise<void> {
     const value = values[input.name];
     if (value === undefined) continue;
     try {
-      args[input.name] = readValue(input, value as string | string[]);
+      args[input.name] = typeof value === 'boolean' ? value : readValue(input, value as string | string[]);
     } catch (error) {
       return fail(`whystate query ${tool.name}: --${input.name} is not JSON: ${errorMessage(error)}. ${helpHint}`);
     }
@@ -123,6 +126,7 @@ function kindOf(schema: z.ZodType): InputKind {
   if (schema instanceof z.ZodString) return 'text';
   if (schema instanceof z.ZodNumber) return 'integer';
   if (schema instanceof z.ZodArray) return 'list';
+  if (schema instanceof z.ZodBoolean) return 'flag';
   if (schema instanceof z.ZodUnion && schema.options.some((option) => option instanceof z.ZodNumber)) return 'id or time';
   return 'json';
 }
@@ -139,8 +143,14 @@ const PLACEHOLDERS: Record<InputKind, string> = {
   integer: '<n>',
   'id or time': '<id or ISO time>',
   list: '<value>',
+  flag: '',
   json: '<json>',
 };
+
+/** An input's flag as usage shows it: with a placeholder for its value, unless it is a flag without one. */
+function flagOf(input: Input): string {
+  return input.kind === 'flag' ? `--${input.name}` : `--${input.name} ${PLACEHOLDERS[input.kind]}`;
+}
 
 function toolList(served: Tool[]): string {
   const width = Math.max(...served.map((tool) => tool.name.length));
@@ -159,7 +169,7 @@ function toolList(served: Tool[]): string {
 
 function toolHelp(tool: Tool, inputs: Input[]): string {
   const usage = inputs.map((input) => {
-    const flag = `--${input.name} ${PLACEHOLDERS[input.kind]}`;
+    const flag = flagOf(input);
     const repeated = input.kind === 'list' ? `${flag}...` : flag;
     return input.required ? repeated : `[${repeated}]`;
   });
@@ -170,7 +180,7 @@ function toolHelp(tool: Tool, inputs: Input[]): string {
       const notes = [input.required ? 'required' : 'optional'];
       if (input.kind === 'list') notes.push('repeat the flag for each value');
       if (input.kind === 'json') notes.push('JSON');
-      lines.push(`  --${input.name} ${PLACEHOLDERS[input.kind]} (${notes.join('; ')})`, `      ${input.description}`);
+      lines.push(`  ${flagOf(input)} (${notes.join('; ')})`, `      ${input.description}`);
     }
   }
   lines.push('', `  --port <port> (optional) The daemon's port. Defaults to ${DEFAULT_PORT}.`);

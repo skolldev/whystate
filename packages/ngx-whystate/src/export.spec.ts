@@ -52,7 +52,7 @@ interface Session {
  */
 async function answers(agent: Agent, session?: string) {
   const inSession = session === undefined ? {} : { session };
-  const stores = (await agent.call('list_stores', inSession)) as { id: string; destroyedAt: string | null }[];
+  const stores = (await agent.call('list_stores', { includeDestroyed: true, ...inSession })) as { id: string; destroyedAt: string | null }[];
   const { entries } = (await agent.call('list_entries', { limit: 1000, ...inSession })) as { entries: Entry[] };
   const changes = [];
   const states: Record<string, unknown> = {};

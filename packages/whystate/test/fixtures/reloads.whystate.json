@@ -1,0 +1,255 @@
+{
+  "format": "whystate-export",
+  "formatVersion": 5,
+  "whystateVersion": "0.0.0",
+  "exportedAt": "2026-12-13T09:00:14.000Z",
+  "session": {
+    "id": "fixture-reloads",
+    "url": "http://localhost:3000/",
+    "firstSeenAt": 1797152400000,
+    "lastActiveAt": 1797152413000,
+    "lastEntryId": 13
+  },
+  "instances": [
+    {
+      "id": "settings#1",
+      "name": "settings",
+      "instance": 1,
+      "createdAt": 1797152401000,
+      "destroyedAt": 1797152411000,
+      "destroyedEntry": 11,
+      "createdEntry": 1,
+      "base": {
+        "theme": "night",
+        "panel": "closed"
+      },
+      "baseEntry": 1
+    },
+    {
+      "id": "note#1",
+      "name": "note",
+      "instance": 1,
+      "component": "NoteComponent",
+      "createdAt": 1797152404000,
+      "destroyedAt": 1797152408000,
+      "destroyedEntry": 8,
+      "createdEntry": 4,
+      "base": {
+        "text": "",
+        "pinned": false
+      },
+      "baseEntry": 4
+    },
+    {
+      "id": "note#2",
+      "name": "note",
+      "instance": 2,
+      "component": "NoteComponent",
+      "createdAt": 1797152405000,
+      "destroyedAt": 1797152409000,
+      "destroyedEntry": 9,
+      "createdEntry": 5,
+      "base": {
+        "text": "",
+        "pinned": false
+      },
+      "baseEntry": 5
+    },
+    {
+      "id": "settings#2",
+      "name": "settings",
+      "instance": 2,
+      "createdAt": 1797152412000,
+      "createdEntry": 12,
+      "base": {
+        "theme": "day",
+        "panel": "closed"
+      },
+      "baseEntry": 12
+    }
+  ],
+  "stores": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "entries": [
+    {
+      "kind": "created",
+      "id": 1,
+      "store": 0,
+      "time": 1797152401000
+    },
+    {
+      "kind": "change",
+      "id": 2,
+      "store": 0,
+      "time": 1797152402000,
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/theme",
+          "value": "day"
+        }
+      ],
+      "stack": "Error\n    at fixture",
+      "cause": {
+        "confidence": "exact",
+        "calls": [
+          {
+            "storeId": "settings#1",
+            "method": "setTheme",
+            "args": [
+              "day"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "kind": "change",
+      "id": 3,
+      "store": 0,
+      "time": 1797152403000,
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/panel",
+          "value": "open"
+        }
+      ],
+      "stack": "Error\n    at fixture",
+      "cause": {
+        "confidence": "exact",
+        "calls": [
+          {
+            "storeId": "settings#1",
+            "method": "openPanel",
+            "args": []
+          }
+        ]
+      }
+    },
+    {
+      "kind": "created",
+      "id": 4,
+      "store": 1,
+      "time": 1797152404000
+    },
+    {
+      "kind": "created",
+      "id": 5,
+      "store": 2,
+      "time": 1797152405000
+    },
+    {
+      "kind": "change",
+      "id": 6,
+      "store": 1,
+      "time": 1797152406000,
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/text",
+          "value": "ring twice"
+        }
+      ],
+      "stack": "Error\n    at fixture",
+      "cause": {
+        "confidence": "exact",
+        "calls": [
+          {
+            "storeId": "note#1",
+            "method": "write",
+            "args": [
+              "ring twice"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "kind": "change",
+      "id": 7,
+      "store": 2,
+      "time": 1797152407000,
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/text",
+          "value": "leave at the door"
+        }
+      ],
+      "stack": "Error\n    at fixture",
+      "cause": {
+        "confidence": "exact",
+        "calls": [
+          {
+            "storeId": "note#2",
+            "method": "write",
+            "args": [
+              "leave at the door"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "kind": "destroyed",
+      "id": 8,
+      "store": 1,
+      "time": 1797152408000
+    },
+    {
+      "kind": "destroyed",
+      "id": 9,
+      "store": 2,
+      "time": 1797152409000
+    },
+    {
+      "kind": "reload",
+      "id": 10,
+      "time": 1797152410000,
+      "url": "http://localhost:3000/"
+    },
+    {
+      "kind": "destroyed",
+      "id": 11,
+      "store": 0,
+      "time": 1797152411000
+    },
+    {
+      "kind": "created",
+      "id": 12,
+      "store": 3,
+      "time": 1797152412000
+    },
+    {
+      "kind": "change",
+      "id": 13,
+      "store": 3,
+      "time": 1797152413000,
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/theme",
+          "value": "dusk"
+        }
+      ],
+      "stack": "Error\n    at fixture",
+      "cause": {
+        "confidence": "exact",
+        "calls": [
+          {
+            "storeId": "settings#2",
+            "method": "setTheme",
+            "args": [
+              "dusk"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

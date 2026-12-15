@@ -108,8 +108,10 @@ describe('path_history', () => {
         { id: created.id, kind: 'created', time: created.time, value: '' },
         { id: write.id, kind: 'change', time: write.time, value: 'ring twice', cause: { confidence: 'exact', chain: 'note.write' } },
       ]);
-      // A name picks the live instance, as get_state does.
+      // A name follows the store's instances one after another.
       expect(await history({ store: 'note', path: 'text' })).toMatchObject([
+        { id: created.id, kind: 'created', value: '' },
+        { id: write.id, kind: 'change', value: 'ring twice' },
         { kind: 'created', value: '' },
         { kind: 'change', value: 'leave at the door' },
       ]);

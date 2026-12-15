@@ -100,9 +100,8 @@ describe('diff', () => {
       expect(await seam.agent.callError('diff', { store: 'basket', from: first!.id })).toBe(
         await seam.agent.callError('get_state', { store: 'basket', at: first!.id }),
       );
-      // A name that picks a different instance at each end is refused: diff compares one instance.
-      expect(await seam.agent.callError('diff', { store: 'note', from: first!.id })).toContain('note#1');
-      expect(await seam.agent.callError('diff', { store: 'note', from: first!.id })).toContain('note#2');
+      // A name that picks a different instance at each end compares the two, naming each.
+      expect(await seam.agent.call('diff', { store: 'note', from: first!.id })).toMatchObject({ fromStore: 'note#1', toStore: 'note#2' });
       const entries = await seam.entries();
       const created = entries.find((entry) => entry.kind === 'created' && entry.store === 'cart#1')!;
       const newest = entries.at(-1)!.id;

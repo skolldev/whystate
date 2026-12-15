@@ -55,6 +55,16 @@ describe('whystate query', () => {
     }
   });
 
+  test('takes --includeDestroyed as a flag without a value', async () => {
+    const run = await seam.query(['list_stores', '--includeDestroyed']);
+
+    expect(run.code).toBe(0);
+    const expected = await seam.agent.call('list_stores', { includeDestroyed: true });
+    expect(JSON.parse(run.stdout)).toEqual(expected);
+    expect(expected).toContainEqual(expect.objectContaining({ id: 'note#1', destroyedAt: expect.any(String) }));
+    expect((await seam.query(['list_stores', '--help'])).stdout).toMatch(/\[--includeDestroyed\]/);
+  });
+
   test('takes --from, --to and --cause', async () => {
     const [first, second] = await seam.changes('cart');
 

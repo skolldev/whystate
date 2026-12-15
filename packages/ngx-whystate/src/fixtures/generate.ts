@@ -105,6 +105,25 @@ const NoteStore = signalStore(
   withWhyState('note'),
 );
 
+/** What the settings store keeps across page loads, as an app keeps it in `localStorage`. */
+let saved = { theme: 'night' };
+
+const SettingsStore = signalStore(
+  { providedIn: 'root' },
+  // Each page load restores the saved theme; the panel starts closed.
+  withState(() => ({ theme: saved.theme, panel: 'closed' })),
+  withMethods((store) => ({
+    setTheme(theme: string): void {
+      saved = { theme };
+      patchState(store, { theme });
+    },
+    openPanel(): void {
+      patchState(store, { panel: 'open' });
+    },
+  })),
+  withWhyState('settings'),
+);
+
 @Component({ selector: 'app-note', template: '', providers: [NoteStore] })
 class NoteComponent {
   readonly note = inject(NoteStore);
@@ -199,6 +218,29 @@ describe('seam 3 fixtures', () => {
     warn.mockRestore();
 
     await save('shop', { store: 'cart#1', kind: 'change', paths: ['shipping'], cause: { confidence: 'unknown' } });
+  });
+
+  it('reloads: a store followed across a reload, and two instances of one store alive at once', async () => {
+    saved = { theme: 'night' };
+    await open();
+    const settings = TestBed.inject(SettingsStore);
+    settings.setTheme('day');
+    settings.openPanel();
+    // Two note instances alive at once, both ended by the reload.
+    const first = TestBed.createComponent(NoteComponent);
+    const second = TestBed.createComponent(NoteComponent);
+    first.componentInstance.note.write('ring twice');
+    second.componentInstance.note.write('leave at the door');
+    await expect
+      .poll(async () => ((await agent.call('list_entries', { limit: 1 })) as { entries: unknown[] }).entries.at(-1))
+      .toMatchObject({ store: 'note#2', kind: 'change' });
+
+    // The tab reloads: the app boots again in the same tab, and settings#2 starts with the saved theme.
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({ providers: [provideWhyState({ url: daemon.url })] });
+    TestBed.inject(SettingsStore).setTheme('dusk');
+
+    await save('reloads', { store: 'settings#2', kind: 'change', paths: ['theme'] });
   });
 
   it('capped: a log that has dropped its oldest entries to the cap', async () => {
