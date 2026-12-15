@@ -8,8 +8,8 @@ describe('a store name', () => {
   /** The log's entries, matched by kind and store, in order. */
   async function matched() {
     const entries = await seam.entries();
-    const one = (kind: string, store?: string, from = 0): Entry =>
-      entries.find((entry, index) => index >= from && entry.kind === kind && (store === undefined || entry.store === store))!;
+    const one = (kind: string, store?: string): Entry =>
+      entries.find((entry) => entry.kind === kind && (store === undefined || entry.store === store))!;
     const firstCreated = one('created', 'settings#1');
     const [day, open] = entries.filter((entry) => entry.kind === 'change' && entry.store === 'settings#1');
     const reload = one('reload');

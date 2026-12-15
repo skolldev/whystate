@@ -138,12 +138,12 @@ function flagNames(message: string, inputs: Input[]): string {
   return named;
 }
 
-const PLACEHOLDERS: Record<InputKind, string> = {
+/** The placeholder for a flag's value in usage; a flag without a value has none. */
+const PLACEHOLDERS: Record<Exclude<InputKind, 'flag'>, string> = {
   text: '<text>',
   integer: '<n>',
   'id or time': '<id or ISO time>',
   list: '<value>',
-  flag: '',
   json: '<json>',
 };
 

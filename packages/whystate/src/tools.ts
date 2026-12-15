@@ -158,7 +158,7 @@ export function tools(frontEnd: FrontEnd): Tool[] {
   const followedStore = z
     .string()
     .describe(
-      'A store instance id such as `cart#2`, for that instance alone, or a store name such as `cart`, which follows all of the store\'s instances in the order they were created, as one history, such as across reloads of the tab. If two of them were alive at once, the error lists the ids to choose from.',
+      'A store instance id such as `cart#2`, for that instance alone, or a store name such as `cart`, which follows all of the store\'s instances still in the log in the order they were created, as one history, such as across reloads of the tab. If two of them were alive at once, the error lists the ids to choose from.',
     );
 
   /** Paging, as list_entries pages: `what` names the things paged. */
@@ -318,7 +318,7 @@ export function tools(frontEnd: FrontEnd): Tool[] {
       'Shows how the value at a path in a store evolved, oldest first, in one call, as `items`, with the `total` number of items that matched. ' +
         'Each store instance followed starts with an item `kind: "created"`, the value when it was created, with the id of its `created` entry; ' +
         'the first one\'s is instead, if its creation has been dropped from the log, which drops the oldest entries of the store or event type with the most, `kind: "log start"`, the value right after the oldest entry in the log from which its state is known, with that entry\'s id, whatever its kind. ' +
-        'After it comes one item, `kind: "change"`, per change of that instance that touched the path: one that set it, replaced a parent of it (such as the whole `items` array), changed something inside it, or moved another array element to it by adding or removing one before it, the same changes list_entries gives for `path`. ' +
+        'After it comes one item, `kind: "change"`, per change of the instance that touched the path: one that set it, replaced a parent of it (such as the whole `items` array), changed something inside it, or moved another array element to it by adding or removing one before it, the same changes list_entries gives for `path`. ' +
         'Each item has the entry `id`, its `time` (ISO) and the `value` at the path right after that entry, tagged like state; where the path does not exist then (a missing key, or below a `null`), the item has `absent: true` and no `value`. ' +
         'A change item also has its `cause`: its `confidence`, and the `chain` of an `exact` or `likely` cause, ' +
         CHAIN_FORMAT +

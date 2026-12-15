@@ -391,8 +391,8 @@ export class Sessions {
     const after = lookup(to === undefined ? instanceAtTo.state : stateAt(session, instanceAtTo, to), segments);
     const stores = instance === instanceAtTo ? { store: instance.id } : { fromStore: instance.id, toStore: instanceAtTo.id };
     if (before === undefined && after === undefined) {
-      const named = instance === instanceAtTo ? instance.id : `${store} (${instance.id}, then ${instanceAtTo.id})`;
-      throw new QueryError(`${named} has no value at ${path} at #${from}, nor ${to === undefined ? 'now' : `at #${to}`}.`);
+      const label = instance === instanceAtTo ? instance.id : `${store} (${instance.id}, then ${instanceAtTo.id})`;
+      throw new QueryError(`${label} has no value at ${path} at #${from}, nor ${to === undefined ? 'now' : `at #${to}`}.`);
     }
     const changes: DiffItem[] =
       before === undefined ? [{ op: 'add', path: formatPath(segments), after: after! }]
@@ -624,7 +624,7 @@ export class Sessions {
     const byId = session.stores.get(ref) ?? session.instances.find((instance) => instance.id === ref);
     if (byId) return [byId];
     const named = session.instances.filter((instance) => instance.name === ref).sort((a, b) => a.createdEntry - b.createdEntry);
-    if (named.length === 0) throw new QueryError(`No store ${ref} in session ${session.id}. list_stores shows the known ones.`);
+    if (named.length === 0) throw noStore(session, ref, '');
     let ended = 0;
     for (const instance of named) {
       if (instance.createdEntry < ended) {
@@ -652,9 +652,7 @@ export class Sessions {
     const byId = candidates.find((store) => store.id === ref);
     if (byId) return byId;
     const named = candidates.filter((store) => store.name === ref);
-    if (named.length === 0) {
-      throw new QueryError(`No store ${ref} in session ${session.id}${errorSuffix}. list_stores shows the known ones.`);
-    }
+    if (named.length === 0) throw noStore(session, ref, errorSuffix);
     const alive = named.filter(isAlive);
     if (alive.length === 1) return alive[0]!;
     if (alive.length > 1) {
@@ -989,8 +987,8 @@ function history(session: Session, targets: StoreInstance[], path: string): Hist
     }
   }
   if (items.every((item) => !('value' in item))) {
-    const named = targets.length === 1 ? targets[0]!.id : targets[0]!.name;
-    throw new QueryError(`${named} has no value at ${path}, and no change in the log gave it one.`);
+    const label = targets.length === 1 ? targets[0]!.id : targets[0]!.name;
+    throw new QueryError(`${label} has no value at ${path}, and no change in the log gave it one.`);
   }
   return items;
 }
@@ -1441,6 +1439,11 @@ function diffItem(operation: JsonPatchOperation, before: JsonValue, prefix: stri
     ...(operation.op === 'add' ? {} : { before: lookup(before, inner) ?? null }),
     ...(operation.op === 'remove' ? {} : { after: operation.value }),
   };
+}
+
+/** The error for a store reference that names no instance; `when` says at which entry, if any. */
+function noStore(session: Session, ref: string, when: string): QueryError {
+  return new QueryError(`No store ${ref} in session ${session.id}${when}. list_stores shows the known ones.`);
 }
 
 /** The error for an entry id that was never recorded. */
