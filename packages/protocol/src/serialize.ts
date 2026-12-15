@@ -43,7 +43,30 @@ export const TAGGED_VALUES_GUIDE =
   '`{ $type: "Set", values }`, `{ $type: "Number", value: "NaN" }` (also "Infinity" and "-Infinity"), `{ $type: "BigInt", value }` and ' +
   '`{ $type: "Symbol", description }`. Class instances carry `$class`, the class name, next to their fields; an Error also has `name` and `message`. ' +
   'These are markers for what was not recorded: `{ $type: "Function", name }`, `{ $type: "Circular", path }` (the path of the enclosing value it refers back to, "" for the root), ' +
-  '`{ $type: "Excluded" }` (left out by the store\'s `exclude` option) and `{ $type: "Unserializable", reason }` (reading it threw).';
+  '`{ $type: "Excluded" }` (left out by the store\'s `exclude` option) and `{ $type: "Unserializable", reason }` (reading it threw). ' +
+  '`{ $type: "Omitted", bytes }` marks a value left out of this answer for size: get_state with its path returns it, or more of it; ' +
+  'with `start`, it is a value too long to show whole, and `start` its beginning.';
+
+/**
+ * A value whystate left out of a tool's answer to keep it within the response
+ * cap, `bytes` its size as compact JSON. With `start`, the value asked for was
+ * cut: `start` holds its beginning, a prefix of a string or the first items
+ * of an array or the first keys of an object. Made only when answering:
+ * never stored in a log or written to an export.
+ */
+export type Omitted = { $type: 'Omitted'; bytes: number } | { $type: 'Omitted'; bytes: number; start: JsonValue };
+
+/** The marker for a value of `bytes` bytes left out of an answer, with the `start` of a value cut. */
+export function omitted(bytes: number, start?: JsonValue): Omitted {
+  return start === undefined ? { $type: 'Omitted', bytes } : { $type: 'Omitted', bytes, start };
+}
+
+/** Whether `value` holds an `Omitted` marker, at its root or anywhere inside it. */
+export function holdsOmitted(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(holdsOmitted);
+  if (value === null || typeof value !== 'object') return false;
+  return (value as { $type?: unknown }).$type === 'Omitted' || Object.values(value).some(holdsOmitted);
+}
 
 /**
  * What the MCP tools that return serialized values, other than get_state, say

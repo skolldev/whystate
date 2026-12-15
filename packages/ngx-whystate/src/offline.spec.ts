@@ -114,11 +114,15 @@ describe('while the daemon is down', { timeout: 2 * reconnect.timeout + 5_000 },
     const agent = await startDaemonAndAgent();
 
     await expect.poll(() => agent.call('get_state', { store: 'cart', path: 'total' }), reconnect).toBe(1_500);
-    const { entries } = (await agent.call('list_entries', { limit: 1_000 })) as { entries: Entry[] };
-    const [created, first] = entries;
+    const {
+      entries: [created],
+    } = (await agent.call('list_entries', { kind: ['created'] })) as { entries: Entry[] };
+    const {
+      entries: [first],
+    } = (await agent.call('list_entries', { since: created!.id, limit: 1 })) as { entries: Entry[] };
     expect(created).toMatchObject({ kind: 'created' });
     expect(first).toMatchObject({ kind: 'change' });
-    const kept = entries.filter((entry) => entry.kind === 'change').length;
+    const { total: kept } = (await agent.call('summarize_entries', { kind: ['change'] })) as { total: number };
     expect(kept).toBeGreaterThan(0);
     expect(kept).toBeLessThan(1_500);
     // The instance starts at the state the dropped changes led to, so the ones kept still add up.

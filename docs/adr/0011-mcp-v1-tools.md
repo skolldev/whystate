@@ -15,6 +15,7 @@ Status: accepted (2026-12-12)
 - `export_session`
 - Revised in #82: `import_session` is added, so an agent can load an export someone attached to a bug report.
 - Revised in #172: `list_changes` also filters by cause `confidence`, by entry `kind` and with `excludeStore`, and `summarize_changes` is added: it takes the same filters and returns counts by kind, store, confidence and chain, so an agent no longer pages through the whole log and tallies it to find, say, the `unknown` changes. `since: 0` means from the start of the log. `limit` stays capped at 1,000, so the work an agent's input causes stays bounded.
+- Revised in #241: `limit` has no maximum. The response cap (ADR 30) bounds the work instead: a list stops collecting items when its response is full, and returns the ones that fit with the `total` that matched.
 - Revised in #240: the tools are named for what they return. `list_changes`, `get_change` and `summarize_changes` return or count entries of every kind, so they are `list_entries`, `get_entry` and `summarize_entries`; the old names are gone, not aliased. `diff` takes `from` and `to`, and the `method` filter is `cause`, which also matches an event type. The other tools keep their names.
 
 ## Decision

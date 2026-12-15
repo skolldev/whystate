@@ -76,7 +76,7 @@ export interface ChangeMessage {
   patch: JsonPatch;
   /** The full state after this change. Present on periodic snapshots only. */
   state?: JsonValue;
-  /** `new Error().stack` taken when the change happened. */
+  /** The app's frames of `new Error().stack` taken when the change happened, without whystate's and its dependencies'; empty if it had none. */
   stack: string;
   /** The app's route when the change happened (see `NavigationMessage`). Absent without the router or before its first navigation. */
   route?: string;

@@ -64,6 +64,8 @@ test('an agent sees every change the demo app makes, with its cause and confiden
   const [first] = stack.split('\n');
   expect(stack).not.toMatch(/captureStack/);
   expect(first).not.toMatch(/@ngrx|@angular|ngx-whystate|vite[\\/]deps/);
+  // Below it too, the stack holds only the app's frames: none of the dependencies the dev server prebundles.
+  expect(stack).not.toMatch(/vite[\\/]deps/);
   expect(await sourceOf(page, first!)).toBe('src/app/catalog.store.ts');
 });
 

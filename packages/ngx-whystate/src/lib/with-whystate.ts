@@ -267,13 +267,15 @@ function wrapMethod(instance: TrackedInstance, name: string, method: (...args: u
   return wrapper;
 }
 
-/** How many frames a change's stack keeps, from the code that changed the state on: V8's default for a whole stack. */
+/** How many of the app's frames a change's stack keeps, from the code that changed the state on: V8's default for a whole stack. */
 const STACK_FRAMES = 10;
 
 /**
- * Where the frames that come before the code that changed the state live:
- * whystate's own (`captureStack`, the watcher), NgRx's (`patchState`,
- * `notifyWatchers`, `executeWatcher`) and Angular's (`untracked`). Each is
+ * Where the frames that aren't the app's live, which a change's stack leaves
+ * out: those before the code that changed the state, whystate's own
+ * (`captureStack`, the watcher), NgRx's (`patchState`, `notifyWatchers`,
+ * `executeWatcher`) and Angular's (`untracked`), and those below it, such as
+ * whystate's method wrapper and Angular's listeners. Each is
  * matched against a frame's whole line, so against its file location, as a
  * test run gives it (the packages' paths), an install (`node_modules/…`) or a
  * dev server that prebundles dependencies (anything under `…/vite/deps/`:
@@ -297,9 +299,12 @@ const INTERNAL_FRAMES: readonly RegExp[] = [
 ];
 
 /**
- * The current call stack, from the first frame that isn't whystate's, NgRx's
- * or Angular's on, so that it starts at the code that changed the state; the
- * whole stack if every frame is theirs. Without the `Error` header line.
+ * The app's frames of the current call stack: from the first frame that isn't
+ * whystate's, NgRx's or Angular's on, so that it starts at the code that
+ * changed the state, leaving out every frame of theirs below it too (such as
+ * whystate's method wrapper, or Angular's event listener); empty if every
+ * frame is theirs, as for a change made without a `patchState`. Without the
+ * `Error` header line.
  *
  * Its own first frame says which file whystate is in, and the leading frames
  * in that file are whystate's even where no pattern knows the file: an app
@@ -324,8 +329,11 @@ function captureStack(): string {
   let start = 0;
   while (whystateFile !== undefined && start < lines.length && frameFile(lines[start]) === whystateFile) start += 1;
   if (!isInternal(lines[start])) start = 0;
-  const first = lines.findIndex((line, index) => index >= start && line.trim() !== '' && !isInternal(line));
-  return (first === -1 ? lines : lines.slice(first, first + STACK_FRAMES)).join('\n');
+  return lines
+    .slice(start)
+    .filter((line) => line.trim() !== '' && !isInternal(line))
+    .slice(0, STACK_FRAMES)
+    .join('\n');
 }
 
 function isInternal(line: string | undefined): boolean {

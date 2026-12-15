@@ -20,6 +20,7 @@ import {
   type MethodCall,
   type GuessedCause,
 } from '@whystate/protocol';
+import { fitList, fitValue, large, type Large } from './fit.ts';
 import { WHYSTATE_VERSION } from './version.ts';
 
 /** A query an agent made that can't be answered, e.g. an unknown session. Shown to the agent as is. */
@@ -360,16 +361,17 @@ export class Sessions {
 
   /**
    * The state of a store instance, or the value at `path` in it: the current
-   * state, or the state as of log entry `at` (after it).
+   * state, or the state as of log entry `at` (after it). Within the response
+   * cap: its largest values inside it are `Omitted` markers until it fits.
    */
   getState(sessionId: string | undefined, store: string, path: string | undefined, at: number | undefined): JsonValue {
     const session = this.#session(sessionId);
     if (at === undefined) {
       const target = this.#currentStore(session, store);
-      return valueAt(target.state, path, target.id);
+      return fitValue(valueAt(target.state, path, target.id));
     }
     const target = this.#storeAt(session, store, at);
-    return valueAt(stateAt(session, target, at), path, target.id);
+    return fitValue(valueAt(stateAt(session, target, at), path, target.id));
   }
 
   /**
@@ -396,8 +398,8 @@ export class Sessions {
       throw new QueryError(`${instance.id} has no value at ${path} at #${from}, nor ${to === undefined ? 'now' : `at #${to}`}.`);
     }
     const changes: DiffItem[] =
-      before === undefined ? [{ op: 'add', path: formatPath(segments), after: after! }]
-      : after === undefined ? [{ op: 'remove', path: formatPath(segments), before }]
+      before === undefined ? [{ op: 'add', path: formatPath(segments), after: large(after!) }]
+      : after === undefined ? [{ op: 'remove', path: formatPath(segments), before: large(before) }]
       : diff(before, after).map((operation) => diffItem(operation, before, segments));
     return { store: instance.id, diff: changes };
   }
@@ -406,20 +408,20 @@ export class Sessions {
    * The entries in a session's log, oldest first, filtered: changes, the
    * creation and destruction of store instances, navigations, NgRx events and
    * reloads. With `since`, the first `limit` entries after it; without, the
-   * newest `limit`; and the `total` that matched. A store filter leaves out
-   * navigations, events and reloads; a path, cause or confidence filter keeps
-   * only changes.
+   * newest `limit`; as many as fit in the response cap; and the `total` that
+   * matched. A store filter leaves out navigations, events and reloads; a
+   * path, cause or confidence filter keeps only changes.
    */
   listEntries(sessionId: string | undefined, filter: EntryFilter) {
-    const { total, items } = page(matching(this.#session(sessionId), filter), filter);
-    return {
-      total,
-      entries: items.map((entry) =>
+    return page(
+      matching(this.#session(sessionId), filter),
+      filter,
+      (entry) =>
         entry.kind === 'change' ?
           { ...summarize(entry), paths: entry.patch.map((operation) => formatPath(parsePointer(operation.path))) }
         : summarize(entry),
-      ),
-    };
+      (total, entries) => ({ total, entries }),
+    );
   }
 
   /**
@@ -477,13 +479,18 @@ export class Sessions {
    * its creation was dropped, then its value after each change that touched the
    * path (as `list_entries`' path filter means it), with the change's cause.
    * The store resolves as in `getState` without `at`; `since` and `limit`
-   * page through the items as `listEntries` pages through entries.
+   * page through the items as `listEntries` pages through entries. A value
+   * over the item value cap is the first thing left out when they don't fit.
    */
   pathHistory(sessionId: string | undefined, store: string, path: string, paging: Paging) {
     const session = this.#session(sessionId);
     const { start, changes } = history(session, this.#currentStore(session, store), path);
-    const { total, items } = page<HistoryItem>([start, ...changes], paging);
-    return { total, items: items.map(withIsoTime) };
+    return page<HistoryItem>(
+      [start, ...changes],
+      paging,
+      (item) => withIsoTime('value' in item ? { ...item, value: large(item.value) } : item),
+      (total, items) => ({ total, items }),
+    );
   }
 
   /**
@@ -511,19 +518,20 @@ export class Sessions {
 
     const index = firstMeeting(condition, [start, ...changes].map(valueOf));
     // The condition as it was understood, echoed in every answer.
-    const asked = 'matches' in condition ? { matches: condition.matches } : { equals: condition.equals };
+    const asked = 'matches' in condition ? { matches: condition.matches } : { equals: large(condition.equals) };
     if (index === 0) {
-      return { found: 'already true' as const, ...asked, id: start.id, from: start.from, time: iso(start.time), value: valueOf(start)! };
+      return { found: 'already true' as const, ...asked, id: start.id, from: start.from, time: iso(start.time), value: large(valueOf(start)!) };
     }
     if (index === -1) return { found: 'none' as const, ...asked, searchedFrom: start.id, changesTested: changes.length };
     const match = changes[index - 1]!;
-    return { found: 'change' as const, ...asked, id: match.id, time: iso(match.time), value: valueOf(match)!, cause: match.cause };
+    return { found: 'change' as const, ...asked, id: match.id, time: iso(match.time), value: large(valueOf(match)!), cause: match.cause };
   }
 
   /**
    * One log entry in full. For a change: what it changed (with the values
-   * before and after), its cause, its route and its stack trace. For an NgRx
-   * event: its type and payload, and its guessed origin if it has one.
+   * before and after), its cause, its route and its stack trace, left out
+   * when the app captured no frame of its own. For an NgRx event: its type
+   * and payload, and its guessed origin if it has one.
    */
   getEntry(sessionId: string | undefined, id: number) {
     const session = this.#session(sessionId);
@@ -531,7 +539,7 @@ export class Sessions {
     if (entry.kind === 'event') {
       return {
         ...summarize(entry),
-        ...(entry.payload === undefined ? {} : { payload: entry.payload }),
+        ...(entry.payload === undefined ? {} : { payload: large(entry.payload) }),
         ...(entry.cause === undefined ? {} : { origin: causeInFull(entry.cause) }),
       };
     }
@@ -541,7 +549,7 @@ export class Sessions {
       ...summarize(entry),
       cause: causeInFull(entry.cause),
       diff: entry.patch.map((operation) => diffItem(operation, before, [])),
-      stack: entry.stack,
+      ...(entry.stack === '' ? {} : { stack: entry.stack }),
     };
   }
 
@@ -852,15 +860,19 @@ export interface Paging {
 }
 
 /**
- * With `since`, the first `limit` items after it; without, the newest
- * `limit`. `total` counts every item after `since`, not only the page.
+ * A page of `items` as `frame` lays it out: with `since`, the first `limit`
+ * items after it; without, the newest `limit`; in both, only as many as fit
+ * in the response cap, each item as `render` shows it. `total` counts every
+ * item after `since`, not only the page.
  */
 function page<Item extends { id: number; time: number }>(
   items: Item[],
   { since, limit = DEFAULT_LIST_LIMIT }: Paging,
-): { total: number; items: Item[] } {
+  render: (item: Item) => unknown,
+  frame: (total: number, items: JsonValue[]) => Record<string, unknown>,
+): Record<string, unknown> {
   const matched = after(items, since);
-  return { total: matched.length, items: since === undefined ? matched.slice(-limit) : matched.slice(0, limit) };
+  return fitList(matched, { newest: since === undefined, limit }, render, (fitted) => frame(matched.length, fitted));
 }
 
 /** The items after entry id `since` (all of them for 0), or at or after ISO time `since`; all of them without `since`. */
@@ -1377,10 +1389,10 @@ function matchesLink(call: Call, filter: string): boolean {
 /** Each call as `get_entry` shows it: a method call's store, method and arguments, a `causedBy` label, or an event's type and payload. */
 function callsInFull(calls: Call[]) {
   return calls.map((call) =>
-    'method' in call ? { store: call.storeId, method: call.method, args: call.args }
+    'method' in call ? { store: call.storeId, method: call.method, args: large(call.args) }
     : 'event' in call ?
       call.payload === undefined ? { event: call.event }
-      : { event: call.event, payload: call.payload }
+      : { event: call.event, payload: large(call.payload) }
     : { label: call.label },
   );
 }
@@ -1399,7 +1411,7 @@ function callsOf(cause: Cause): Call[] {
 }
 
 /** One item of a diff, as `get_entry` and `diff` give it: a changed path with its value before and after. */
-type DiffItem = { op: JsonPatchOperation['op']; path: string; before?: JsonValue; after?: JsonValue };
+type DiffItem = { op: JsonPatchOperation['op']; path: string; before?: Large; after?: Large };
 
 /**
  * The diff item for a patch operation applied to `before`, the value at
@@ -1410,8 +1422,8 @@ function diffItem(operation: JsonPatchOperation, before: JsonValue, prefix: stri
   return {
     op: operation.op,
     path: formatPath([...prefix, ...inner]),
-    ...(operation.op === 'add' ? {} : { before: lookup(before, inner) ?? null }),
-    ...(operation.op === 'remove' ? {} : { after: operation.value }),
+    ...(operation.op === 'add' ? {} : { before: large(lookup(before, inner) ?? null) }),
+    ...(operation.op === 'remove' ? {} : { after: large(operation.value) }),
   };
 }
 

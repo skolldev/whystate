@@ -1,7 +1,8 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { WebSocketServer, type RawData, type WebSocket } from 'ws';
-import { APP_SOCKET_PATH, CONFIDENCE_LEVELS, DAEMON_HOST, PROTOCOL_VERSION, type AppMessage, type JsonValue } from '@whystate/protocol';
+import { APP_SOCKET_PATH, CONFIDENCE_LEVELS, DAEMON_HOST, holdsOmitted, PROTOCOL_VERSION, type AppMessage, type JsonValue } from '@whystate/protocol';
+import { fitAnswer } from './fit.ts';
 import { ENTRY_KINDS, QueryError, Sessions, type Condition, type EntryMatch } from './sessions.ts';
 import { errorMessage, type Health, type QueryRequest, type QueryResponse, type StopResponse } from './daemon-api.ts';
 
@@ -114,7 +115,8 @@ async function handleHttp(
   if (isJsonPost(request, path, '/query')) {
     const { tool, args } = JSON.parse(await readBody(request)) as QueryRequest;
     try {
-      const result = answer(sessions, tool, args);
+      // An export goes to the front end's file, not to the agent, so it is never cut to the response cap.
+      const result = tool === 'export_session' ? answer(sessions, tool, args) : fitAnswer(answer(sessions, tool, args));
       const notice = SESSIONLESS_TOOLS.has(tool) ? undefined : sessions.defaultNotice(optionalString(args, 'session'));
       send(response, 200, (notice === undefined ? { result } : { result, notice }) satisfies QueryResponse);
     } catch (error) {
@@ -225,7 +227,14 @@ function optionalInteger(args: Record<string, unknown>, key: string): number | u
 function condition(args: Record<string, unknown>): Condition {
   const matches = optionalString(args, 'matches');
   if (matches !== undefined) return { matches };
-  if (Object.hasOwn(args, 'equals') && args['equals'] !== undefined) return { equals: args['equals'] as JsonValue };
+  if (Object.hasOwn(args, 'equals') && args['equals'] !== undefined) {
+    if (holdsOmitted(args['equals'])) {
+      throw new QueryError(
+        'equals holds an Omitted marker, which stands for a value left out of an answer for size: no value in the log equals it. Pass the value itself, as get_state with the marker\'s path returns it.',
+      );
+    }
+    return { equals: args['equals'] as JsonValue };
+  }
   throw new QueryError(
     'Pass equals or matches: equals for the value to look for, such as `equals: 7`, or `equals: null` to look for null; matches for a regular expression a string must match, such as `matches: "^Ro"`.',
   );

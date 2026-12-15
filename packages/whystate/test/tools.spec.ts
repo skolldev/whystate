@@ -1,6 +1,6 @@
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { fixturePath, useSeamThree } from './harness.ts';
+import { fixturePath, readFixture, useSeamThree } from './harness.ts';
 
 describe('the tools, as tools/list gives them', () => {
   const seam = useSeamThree();
@@ -70,5 +70,17 @@ describe('the results', () => {
 
     expect(exported).toEqual({ path, entryCount: total, session: seam.session });
     expect(imported).toEqual({ session: expect.any(String), entryCount: total, exportedAt: expect.any(String) });
+  });
+
+  it("leave out the stack of a change the app captured none of its own frames for", async () => {
+    const document = readFixture('shop') as { entries: { id: number; kind: string; stack?: string }[] };
+    const [first, second] = document.entries.filter((entry) => entry.kind === 'change');
+    first!.stack = '';
+    const { session } = (await seam.agent.call('import_session', { path: seam.file('no-stack.whystate.json', JSON.stringify(document)) })) as {
+      session: string;
+    };
+
+    expect(await seam.agent.call('get_entry', { id: first!.id, session })).not.toHaveProperty('stack');
+    expect(await seam.agent.call('get_entry', { id: second!.id, session })).toHaveProperty('stack', second!.stack);
   });
 });

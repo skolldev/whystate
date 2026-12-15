@@ -161,7 +161,7 @@ export function tools(frontEnd: FrontEnd): Tool[] {
       .optional()
       .describe(`Only ${what} after this entry id (0 for the start of the log), or at or after this ISO time.`);
   const limit = (what: string) =>
-    z.number().int().positive().max(1000).default(DEFAULT_LIST_LIMIT).describe(`At most this many ${what}, up to 1000. Defaults to 50.`);
+    z.number().int().positive().default(DEFAULT_LIST_LIMIT).describe(`At most this many ${what}, fewer if they don't fit in one answer. Defaults to 50.`);
 
   /** The filters list_entries and summarize_entries share. */
   const entryFilters = {
@@ -406,7 +406,7 @@ export function tools(frontEnd: FrontEnd): Tool[] {
 
     forwarded(
       'get_entry',
-      'Returns one log entry in full. For a change: its diff (each changed path with its `op`, `add`, `replace` or `remove`, and its value `before` and `after`), its cause, the route it happened on and the stack trace captured when it happened, starting at the first frame outside whystate, NgRx, Angular and the other dependencies the dev server prebundles (under `vite/deps/`), such as the store method that called `patchState`; frames point into the dev server\'s bundles, not mapped to source files (for a change made without a `patchState`, which is recorded later, the stack of the check whystate runs rather than of the code that changed it). ' +
+      'Returns one log entry in full. For a change: its diff (each changed path with its `op`, `add`, `replace` or `remove`, and its value `before` and `after`), its cause, the route it happened on and the app\'s frames of the stack trace captured when it happened, starting at the code that called `patchState`, such as a store method, without the frames of whystate, NgRx, Angular and the other dependencies the dev server prebundles (under `vite/deps/`); frames point into the dev server\'s bundles, not mapped to source files. A change with no frame of the app\'s, such as one made without a `patchState`, has no `stack`. ' +
         ARRAY_DIFF_GUIDE +
         ' For a `created` or `destroyed` entry: its store instance, time and providing component. For a `navigation`: its time and route. For a `reload`: its time and url. ' +
         'For an `event`: its time, its type in `event`, its `payload`, tagged like state, left out for an event without one, and its guessed origin in `origin`, `likely` or `ambiguous`, left out for an event dispatched inside a method, event or label, or while no async method was running. ' +

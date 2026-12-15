@@ -46,8 +46,9 @@ describe('change size', () => {
     const [first] = stack.split('\n');
     expect(first).toMatch(/push .*change-size\.spec\.ts/);
     expect(stack).not.toMatch(/captureStack|executeWatcher|notifyWatchers|patchState|@ngrx/);
-    // Below the method, the frames that called it: whystate's wrapper, then the test's own line.
+    // Below the method, the app's frames that called it, the test's own line, without whystate's wrapper between them.
     expect(stack.split('\n').slice(1).join('\n')).toContain('change-size.spec.ts');
+    expect(stack).not.toMatch(/ngx-whystate[\\/]src[\\/]lib[\\/]/);
   });
 
   it('diffs an array by element when elements were appended, prepended, or shifted off its start and pushed', async () => {

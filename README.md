@@ -129,7 +129,7 @@ Each session's event log holds:
 - **method arguments**: the arguments of every store method call that caused a change;
 - **event payloads**: the payload of every NgRx event dispatched to the global dispatcher;
 - **routes**: the page URL when the app connected and after each reload, the URL of every navigation, with its query string, and the route each change happened on;
-- **stack traces**: the call stack taken when each change happened.
+- **stack traces**: the app's frames of the call stack taken when each change happened, without whystate's and its dependencies'.
 
 It is kept only in the daemon's memory, on the developer's machine: the daemon listens on 127.0.0.1, keeps 10,000 entries per session (`--max-entries <n>` on `npx whystate` or `npx whystate mcp` changes that; see install step 3), and loses them all when it stops. Over the cap it drops the oldest entry of the store or event type with the most entries (navigations and reloads count as one), so a store that changes on a timer drops only its own history, and a quiet store's survives. Nothing is sent anywhere else. Your agent sees whatever its tools return.
 

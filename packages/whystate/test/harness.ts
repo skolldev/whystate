@@ -20,8 +20,12 @@ const cli = [process.execPath, '--conditions=source', join(import.meta.dirname, 
  *   arrays, nested objects, a Date, a Map, Sets, `null` and `NaN`, changed with
  *   every cause confidence, and two `note` instances, the first destroyed.
  * - `capped`: a `cart` whose log has dropped its oldest entries to the cap.
+ * - `large`: a `catalog` whose state is over the response cap: `products`
+ *   (40 products, set by an NgRx event with them as payload, then by a method
+ *   with them as argument, then renamed one), `notes` (one long string), and
+ *   `ticks`, changed 130 times, more entries than one response holds.
  */
-export type Fixture = 'shop' | 'capped';
+export type Fixture = 'shop' | 'capped' | 'large';
 
 /** Where the fixture `name` is checked in. */
 export function fixturePath(name: Fixture): string {
@@ -110,10 +114,10 @@ export interface SeamThree {
   /** Writes `contents` to a file in a folder of this test's own, and returns its path. */
   file(name: string, contents: string): string;
   /**
-   * The entries `list_entries` gives for `filter` (its inputs: `store`, `path`,
-   * `cause`, `since`), oldest first: the newest 1000 without `since`, which is
-   * all of them for a fixture. Take the ids for `at`, `since` and `get_entry`
-   * from what this returns, never a hard-coded number.
+   * Every entry `list_entries` gives for `filter` (its inputs: `store`, `path`,
+   * `cause`, `since`), oldest first, paging forward from `since` (the start
+   * of the log without it) until it has the `total`. Take the ids for `at`,
+   * `since` and `get_entry` from what this returns, never a hard-coded number.
    */
   entries(filter?: Record<string, unknown>): Promise<Entry[]>;
   /**
@@ -161,8 +165,17 @@ export function useSeamThree(fixture?: Fixture): SeamThree {
     if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
   });
 
-  const entries = async (filter: Record<string, unknown> = {}) =>
-    ((await started().agent.call('list_entries', { limit: 1000, ...filter })) as { entries: Entry[] }).entries;
+  const entries = async (filter: Record<string, unknown> = {}) => {
+    const all: Entry[] = [];
+    let since: unknown = filter['since'] ?? 0;
+    for (;;) {
+      const page = (await started().agent.call('list_entries', { ...filter, since, limit: 5000 })) as { total: number; entries: Entry[] };
+      all.push(...page.entries);
+      // `total` counts the matches after `since`: this page holds the rest when it holds that many.
+      if (page.entries.length >= page.total || page.entries.length === 0) return all;
+      since = page.entries.at(-1)!.id;
+    }
+  };
 
   return {
     get agent() {

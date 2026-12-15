@@ -13,6 +13,7 @@ Status: accepted (2026-12-15)
   - `tools/list`: 12,000 bytes, and 2,000 for any one tool;
   - `instructions`: 1,500 bytes;
   - any one response: 20,000 bytes of compact JSON. A list returns the items that fit and the total that matched. A value too large is replaced by a marker giving its size, at a path an agent can ask for.
+  - Built in #241: the cap is `RESPONSE_CAP` in `packages/whystate/src/fit.ts`, which applies it to every answer but the export `export_session` writes to a file. The marker, `{"$type":"Omitted","bytes":n}`, is defined in `@whystate/protocol` and made only when answering. A value in a list item over `ITEM_VALUE_CAP`, 2,000 bytes, becomes one before any item is dropped; `get_state` replaces the largest values inside the value asked for, and cuts a value with none worth replacing, such as one long string, giving its `start`.
 - A cap is raised, and a tool is added, only by a person's decision: the ticket names the new number or the tool.
 - There is no help tool, no MCP resource and no `outputSchema`.
 - This replaces the earlier rule that a tool's description is its whole contract (#82, #227). A tool's contract is its name, its inputs and its behaviour, which the tests at seams 1 and 3 hold.

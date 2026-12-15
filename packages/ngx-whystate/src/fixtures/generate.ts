@@ -12,7 +12,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { Component, Injectable, inject } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { patchState, signalStore, withMethods, withState } from '@ngrx/signals';
+import { patchState, signalStore, type, withMethods, withState } from '@ngrx/signals';
+import { eventGroup, injectDispatch, on, withReducer } from '@ngrx/signals/events';
 import { causedBy, provideWhyState, withWhyState } from '../public-api';
 import type { SessionExport } from 'whystate/src/sessions.ts';
 import { connectAgent, startDaemon, type Agent, type Daemon } from '../testing/harness';
@@ -105,6 +106,38 @@ const NoteStore = signalStore(
   withWhyState('note'),
 );
 
+interface Product {
+  name: string;
+  description: string;
+}
+
+const catalogEvents = eventGroup({
+  source: 'Catalog',
+  events: { imported: type<{ products: Product[] }>() },
+});
+
+/** A store whose state is several times the response cap: each of its large values alone is over it. */
+const CatalogStore = signalStore(
+  { providedIn: 'root', protectedState: false },
+  withState({ products: [] as Product[], notes: '', ticks: 0 }),
+  withReducer(on(catalogEvents.imported, ({ payload }) => ({ products: payload.products }))),
+  withMethods((store) => ({
+    load(products: Product[]): void {
+      patchState(store, { products });
+    },
+    rename(index: number, name: string): void {
+      patchState(store, (state) => ({ products: state.products.map((product, at) => (at === index ? { ...product, name } : product)) }));
+    },
+    write(notes: string): void {
+      patchState(store, { notes });
+    },
+    tick(): void {
+      patchState(store, (state) => ({ ticks: state.ticks + 1 }));
+    },
+  })),
+  withWhyState('catalog'),
+);
+
 @Component({ selector: 'app-note', template: '', providers: [NoteStore] })
 class NoteComponent {
   readonly note = inject(NoteStore);
@@ -133,7 +166,7 @@ describe('seam 3 fixtures', () => {
    */
   async function save(name: string, last: Record<string, unknown>) {
     await expect
-      .poll(async () => ((await agent.call('list_entries', { limit: 1000 })) as { entries: unknown[] }).entries.at(-1))
+      .poll(async () => ((await agent.call('list_entries', { limit: 1 })) as { entries: unknown[] }).entries.at(-1))
       .toMatchObject(last);
     const { path } = (await agent.call('export_session', { path: join(dir, `${name}.json`) })) as { path: string };
     const document = stabilize(JSON.parse(readFileSync(path, 'utf8')) as SessionExport, name);
@@ -207,6 +240,27 @@ describe('seam 3 fixtures', () => {
     for (const [name, price] of [['apple', 3], ['pear', 4], ['plum', 5], ['fig', 6]] as const) cart.addItem(name, price);
 
     await save('capped', { store: 'cart#1', kind: 'change', paths: ['total'], cause: { confidence: 'exact', chain: 'cart.addItem' } });
+  });
+
+  it('large: a store whose state, values, arguments and payloads are over the response cap, and a log longer than one response', async () => {
+    // No periodic snapshots: each would repeat the whole large state.
+    await open({ snapshotEvery: 1000 });
+    const catalog = TestBed.inject(CatalogStore);
+    const products = (version: number) =>
+      Array.from({ length: 40 }, (_, index) => ({ name: `product ${index}`, description: `v${version} ${'lorem ipsum '.repeat(45)}` }));
+
+    // A large event payload, and a change it caused.
+    TestBed.runInInjectionContext(() => injectDispatch(catalogEvents)).imported({ products: products(1) });
+    // A large argument, and a large value before and after.
+    catalog.load(products(2));
+    // Changes inside a large value.
+    catalog.rename(0, 'first');
+    // A single string over the cap.
+    catalog.write('notes '.repeat(4000));
+    // More small changes than one response holds.
+    for (let tick = 0; tick < 130; tick += 1) catalog.tick();
+
+    await save('large', { store: 'catalog#1', kind: 'change', paths: ['ticks'], cause: { confidence: 'exact', chain: 'catalog.tick' } });
   });
 });
 
