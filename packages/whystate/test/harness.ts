@@ -24,8 +24,11 @@ const cli = [process.execPath, '--conditions=source', join(import.meta.dirname, 
  *   (40 products, set by an NgRx event with them as payload, then by a method
  *   with them as argument, then renamed one), `notes` (one long string), and
  *   `ticks`, changed 130 times, more entries than one response holds.
+ * - `reloads`: a `settings` store followed across a reload, whose second
+ *   instance starts with the theme the first one saved, and two `note`
+ *   instances alive at once, both destroyed.
  */
-export type Fixture = 'shop' | 'capped' | 'large';
+export type Fixture = 'shop' | 'capped' | 'reloads' | 'large';
 
 /** Where the fixture `name` is checked in. */
 export function fixturePath(name: Fixture): string {

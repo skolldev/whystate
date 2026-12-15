@@ -153,7 +153,7 @@ function answer(sessions: Sessions, tool: string, args: Record<string, unknown>)
     case 'list_sessions':
       return sessions.listSessions();
     case 'list_stores':
-      return sessions.listStores(session);
+      return sessions.listStores(session, optionalBoolean(args, 'includeDestroyed') ?? false);
     case 'get_state':
       return sessions.getState(session, requiredString(args, 'store'), optionalString(args, 'path'), optionalInteger(args, 'at'));
     case 'list_entries':
@@ -217,6 +217,13 @@ function optionalInteger(args: Record<string, unknown>, key: string): number | u
   if (value === undefined || value === null) return undefined;
   if (!Number.isInteger(value) || (value as number) < 1) throw new QueryError(`${key} must be a positive integer`);
   return value as number;
+}
+
+function optionalBoolean(args: Record<string, unknown>, key: string): boolean | undefined {
+  const value = args[key];
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'boolean') throw new QueryError(`${key} must be true or false`);
+  return value;
 }
 
 /**

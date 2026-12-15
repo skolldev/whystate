@@ -15,6 +15,21 @@ const CartStore = signalStore(
   withWhyState('cart'),
 );
 
+/** What the settings store keeps across page loads, as an app keeps it in `localStorage`. */
+let savedTheme = 'night';
+
+const SettingsStore = signalStore(
+  { providedIn: 'root' },
+  withState(() => ({ theme: savedTheme })),
+  withMethods((store) => ({
+    setTheme(theme: string): void {
+      savedTheme = theme;
+      patchState(store, { theme });
+    },
+  })),
+  withWhyState('settings'),
+);
+
 const NoteStore = signalStore(withState({ text: '' }), withWhyState('note'));
 
 @Component({ selector: 'app-note', template: '', providers: [NoteStore] })
@@ -55,14 +70,49 @@ describe('reloads', () => {
     ]);
   }
 
-  it('lists the instance from before the reload as destroyed, next to the live one', async () => {
+  it('lists the live instance, and the one from before the reload with includeDestroyed', async () => {
     await changeAndReload();
 
-    expect(await seam.agent.call('list_stores')).toMatchObject([
+    expect(await seam.agent.call('list_stores')).toEqual([expect.objectContaining({ id: 'cart#2', name: 'cart', destroyedAt: null })]);
+    expect(await seam.agent.call('list_stores', { includeDestroyed: true })).toMatchObject([
       { id: 'cart#1', name: 'cart', destroyedAt: expect.any(String) },
       { id: 'cart#2', name: 'cart', destroyedAt: null },
     ]);
     expect(await seam.agent.call('get_state', { store: 'cart', path: 'total' })).toBe(2);
+  });
+
+  it('follows a store name across reloads, to a change made before them', async () => {
+    savedTheme = 'night';
+    /** Opens the app in this tab and returns its settings, restored from the saved theme. */
+    const openSettings = () => {
+      TestBed.configureTestingModule({ providers: [provideWhyState({ url: seam.daemon.url })] });
+      return TestBed.inject(SettingsStore);
+    };
+    const firstLoad = [
+      { store: 'settings#1', kind: 'created' },
+      { store: 'settings#1', kind: 'change' },
+    ];
+    const secondLoad = [...firstLoad, { kind: 'reload' }, { store: 'settings#1', kind: 'destroyed' }, { store: 'settings#2', kind: 'created' }];
+    openSettings().setTheme('day');
+    await seam.agent.entries(firstLoad);
+    TestBed.resetTestingModule();
+    openSettings();
+    await seam.agent.entries(secondLoad);
+    TestBed.resetTestingModule();
+    expect(openSettings().theme()).toBe('day');
+    const [, day] = await seam.agent.entries([
+      ...secondLoad,
+      { kind: 'reload' },
+      { store: 'settings#2', kind: 'destroyed' },
+      { store: 'settings#3', kind: 'created' },
+    ]);
+
+    expect(await seam.agent.call('find_first', { store: 'settings', path: 'theme', equals: 'day', since: 0 })).toMatchObject({
+      found: 'change',
+      id: day!.id,
+      cause: { confidence: 'exact', chain: 'settings.setTheme' },
+    });
+    expect(await seam.agent.call('list_stores')).toEqual([expect.objectContaining({ id: 'settings#3', destroyedAt: null })]);
   });
 
   it('finds a change made before the reload by the old id', async () => {
@@ -76,9 +126,11 @@ describe('reloads', () => {
   it('names both instances when diff compares a name across the reload', async () => {
     const [, beforeReload] = await changeAndReload();
 
-    const error = await seam.agent.callError('diff', { store: 'cart', from: beforeReload!.id });
-    expect(error).toContain('cart#1');
-    expect(error).toContain('cart#2');
+    expect(await seam.agent.call('diff', { store: 'cart', from: beforeReload!.id })).toEqual({
+      fromStore: 'cart#1',
+      toStore: 'cart#2',
+      diff: [{ op: 'replace', path: 'total', before: 1, after: 2 }],
+    });
   });
 
   it('ends only the instances still live when the tab reloads', async () => {

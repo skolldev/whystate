@@ -348,9 +348,10 @@ export class Sessions {
     }));
   }
 
-  /** The store instances of a session, in creation order. */
-  listStores(sessionId: string | undefined) {
-    return [...this.#session(sessionId).stores.values()].map((store) => ({
+  /** The live store instances of a session, in creation order; with `includeDestroyed`, the destroyed ones too. */
+  listStores(sessionId: string | undefined, includeDestroyed = false) {
+    const stores = [...this.#session(sessionId).stores.values()];
+    return stores.filter((store) => includeDestroyed || store.destroyedAt === undefined).map((store) => ({
       id: store.id,
       name: store.name,
       component: store.component ?? null,
@@ -375,33 +376,31 @@ export class Sessions {
   }
 
   /**
-   * What changed in one store instance between entry `from` and entry `to`
-   * (after each), or its current state if `to` is undefined: each changed
-   * path with its value before (at `from`) and after (at `to`), as
-   * `getEntry` gives a change's diff, limited to `path` and what is inside
-   * it. The store resolves as in `getState` at each end, and must resolve
-   * to the same instance at both.
+   * What changed in a store between entry `from` and entry `to` (after
+   * each), or its current state if `to` is undefined: each changed path
+   * with its value before (at `from`) and after (at `to`), as `getEntry`
+   * gives a change's diff, limited to `path` and what is inside it. The
+   * store resolves as in `getState` at each end; a name can resolve to a
+   * different instance at each, such as across a reload, and the result
+   * then names both.
    */
   diff(sessionId: string | undefined, store: string, from: number, to: number | undefined, path: string | undefined) {
     const session = this.#session(sessionId);
     const instance = this.#storeAt(session, store, from);
     const instanceAtTo = to === undefined ? this.#currentStore(session, store) : this.#storeAt(session, store, to);
-    if (instance !== instanceAtTo) {
-      throw new QueryError(
-        `${store} is ${instance.id} at #${from} but ${instanceAtTo.id} ${to === undefined ? 'now' : `at #${to}`}, and diff compares one store instance. Pass one of these ids as store.`,
-      );
-    }
     const segments = path === undefined ? [] : parseStatePath(path);
     const before = lookup(stateAt(session, instance, from), segments);
-    const after = lookup(to === undefined ? instance.state : stateAt(session, instance, to), segments);
+    const after = lookup(to === undefined ? instanceAtTo.state : stateAt(session, instanceAtTo, to), segments);
+    const stores = instance === instanceAtTo ? { store: instance.id } : { fromStore: instance.id, toStore: instanceAtTo.id };
     if (before === undefined && after === undefined) {
-      throw new QueryError(`${instance.id} has no value at ${path} at #${from}, nor ${to === undefined ? 'now' : `at #${to}`}.`);
+      const label = instance === instanceAtTo ? instance.id : `${store} (${instance.id}, then ${instanceAtTo.id})`;
+      throw new QueryError(`${label} has no value at ${path} at #${from}, nor ${to === undefined ? 'now' : `at #${to}`}.`);
     }
     const changes: DiffItem[] =
       before === undefined ? [{ op: 'add', path: formatPath(segments), after: omittable(after!) }]
       : after === undefined ? [{ op: 'remove', path: formatPath(segments), before: omittable(before) }]
       : diff(before, after).map((operation) => diffItem(operation, before, segments));
-    return { store: instance.id, diff: changes };
+    return { ...stores, diff: changes };
   }
 
   /**
@@ -474,19 +473,19 @@ export class Sessions {
   }
 
   /**
-   * How the value at `path` in a store instance evolved: its value when the
-   * instance was created, or at the oldest entry its state is known at if
-   * its creation was dropped, then its value after each change that touched the
-   * path (as `list_entries`' path filter means it), with the change's cause.
-   * The store resolves as in `getState` without `at`; `since` and `limit`
-   * page through the items as `listEntries` pages through entries. A value
-   * over the item value cap is the first thing left out when they don't fit.
+   * How the value at `path` in a store evolved: for each instance followed
+   * (see {@link #followed}), its value when the instance was created, or at
+   * the oldest entry its state is known at if its creation was dropped,
+   * then its value after each change that touched the path (as
+   * `list_entries`' path filter means it), with the change's cause.
+   * `since` and `limit` page through the items as `listEntries` pages
+   * through entries. A value over the item value cap is the first thing
+   * left out when they don't fit.
    */
   pathHistory(sessionId: string | undefined, store: string, path: string, paging: Paging) {
     const session = this.#session(sessionId);
-    const { start, changes } = history(session, this.#currentStore(session, store), path);
     return page<HistoryItem>(
-      [start, ...changes],
+      history(session, this.#followed(session, store), path),
       paging,
       (item) => withIsoTime('value' in item ? { ...item, value: omittable(item.value) } : item),
       (total, items) => ({ total, items }),
@@ -496,35 +495,41 @@ export class Sessions {
   /**
    * The first point at which the value at `path` meets `condition`, walking
    * `pathHistory`'s items from `since` (an entry id, or the newest entry
-   * before an ISO time) or from its start item. A value that already meets
-   * it there is `already true` rather than a change; finding nothing is an
-   * answer, not an error.
+   * before an ISO time) or from its first item. A value that already meets
+   * it there is `already true`; one that a later instance was created with
+   * is `created`, with no cause; finding nothing is an answer, not an error.
    */
   findFirst(sessionId: string | undefined, store: string, path: string, condition: Condition, since: number | string | undefined) {
     const session = this.#session(sessionId);
-    const full = history(session, this.#currentStore(session, store), path);
-    // An id the cap dropped starts at the newest entry before it, which has the same value: the instance's dropped changes are older than its start.
+    const items = history(session, this.#followed(session, store), path);
+    // An id the cap dropped starts at the newest entry before it, which has the same value: the store's dropped changes are older than its start.
     const startId = since === undefined ? 0 : newestUpTo(session, this.#searchStart(session, since));
 
-    const { kind, ...first } = full.start;
+    // The first item is always a start item: an instance's creation, or the oldest entry its state is known at.
+    const { kind, ...first } = items[0] as StartItem;
     let start: SearchStart = { ...first, from: kind };
     if (startId > start.id) {
-      // The value at `since` is the value after the last change before it, since no other change touched the path.
-      const before = full.changes.findLast((change) => change.id <= startId) ?? full.start;
+      // The value at `since` is the value at the last item before it, since nothing else changed the value at the path.
+      const before = items.findLast((item) => item.id <= startId)!;
       const time = session.log.get(startId)!.time;
       start = { id: startId, from: 'since', time, ...valueOrAbsent(valueOf(before)) };
     }
-    const changes = full.changes.filter((change) => change.id > start.id);
+    const tested = items.filter((item) => item.id > start.id);
 
-    const index = firstMeeting(condition, [start, ...changes].map(valueOf));
+    const index = firstMeeting(condition, [start, ...tested].map(valueOf));
     // The condition as it was understood, echoed in every answer.
     const asked = 'matches' in condition ? { matches: condition.matches } : { equals: omittable(condition.equals) };
     if (index === 0) {
       return { found: 'already true' as const, ...asked, id: start.id, from: start.from, time: iso(start.time), value: omittable(valueOf(start)!) };
     }
-    if (index === -1) return { found: 'none' as const, ...asked, searchedFrom: start.id, changesTested: changes.length };
-    const match = changes[index - 1]!;
-    return { found: 'change' as const, ...asked, id: match.id, time: iso(match.time), value: omittable(valueOf(match)!), cause: match.cause };
+    if (index === -1) {
+      return { found: 'none' as const, ...asked, searchedFrom: start.id, changesTested: tested.filter((item) => item.kind === 'change').length };
+    }
+    const match = tested[index - 1]!;
+    const found = { id: match.id, time: iso(match.time), value: omittable(valueOf(match)!) };
+    // Nothing changed a value an instance was created with: the new page started that way.
+    if (match.kind !== 'change') return { found: 'created' as const, ...asked, ...found };
+    return { found: 'change' as const, ...asked, ...found, cause: match.cause };
   }
 
   /**
@@ -618,9 +623,32 @@ export class Sessions {
   }
 
   /**
+   * The store instances `path_history` and `find_first` follow, oldest
+   * first: for an instance id, that instance alone; for a name, all of the
+   * store's instances still in the log, one after another across reloads,
+   * when no two were alive at once. Otherwise the error lists them.
+   */
+  #followed(session: Session, ref: string): StoreInstance[] {
+    const byId = session.stores.get(ref) ?? session.instances.find((instance) => instance.id === ref);
+    if (byId) return [byId];
+    const named = session.instances.filter((instance) => instance.name === ref).sort((a, b) => a.createdEntry - b.createdEntry);
+    if (named.length === 0) throw noStore(session, ref, '');
+    let ended = 0;
+    for (const instance of named) {
+      if (instance.createdEntry < ended) {
+        throw new QueryError(
+          `${ref} had instances alive at the same time: ${named.map((store) => store.id).join(', ')}. Pass one of these ids as store.`,
+        );
+      }
+      ended = Math.max(ended, instance.destroyedEntry ?? instance.replacedAfter ?? Infinity);
+    }
+    return named;
+  }
+
+  /**
    * A store instance by id (`cart#2`) or by name (`cart`), among `candidates`.
-   * A name picks the one live instance, or the only instance if none is alive;
-   * otherwise the error lists the instances to choose from.
+   * A name picks the one live instance, or if none is alive the one created
+   * last; if several are alive, the error lists them to choose from.
    * `errorSuffix` says when, in the error for an unknown store.
    */
   #store(
@@ -632,9 +660,7 @@ export class Sessions {
     const byId = candidates.find((store) => store.id === ref);
     if (byId) return byId;
     const named = candidates.filter((store) => store.name === ref);
-    if (named.length === 0) {
-      throw new QueryError(`No store ${ref} in session ${session.id}${errorSuffix}. list_stores shows the known ones.`);
-    }
+    if (named.length === 0) throw noStore(session, ref, errorSuffix);
     const alive = named.filter(isAlive);
     if (alive.length === 1) return alive[0]!;
     if (alive.length > 1) {
@@ -642,10 +668,7 @@ export class Sessions {
         `${ref} has ${alive.length} live instances${errorSuffix}: ${alive.map((store) => store.id).join(', ')}. Pass one of these ids as store.`,
       );
     }
-    if (named.length === 1) return named[0]!;
-    throw new QueryError(
-      `${ref} has no live instance${errorSuffix}, and ${named.length} destroyed ones: ${named.map((store) => store.id).join(', ')}. Pass one of these ids as store.`,
-    );
+    return named.reduce((last, store) => (store.createdEntry > last.createdEntry ? store : last));
   }
 
   /**
@@ -940,43 +963,46 @@ export const DEFAULT_LIST_LIMIT = 50;
 type ValueOrAbsent = { value: JsonValue } | { absent: true };
 
 /**
- * The first item of `pathHistory`: the value when the instance was created,
- * or, if the cap dropped its creation, at the oldest entry the log still holds.
+ * An item of `pathHistory` that starts an instance: the value when it was
+ * created, or, if the cap dropped its creation, at the oldest entry the log still holds.
  */
 type StartItem = { id: number; time: number; kind: 'created' | 'log start' } & ValueOrAbsent;
 /** Where `findFirst` starts: `pathHistory`'s first item, or the entry `since` names. */
 type SearchStart = { id: number; time: number; from: StartItem['kind'] | 'since' } & ValueOrAbsent;
-/** An item of `pathHistory` after the start: the value after a change that touched the path, with its cause. */
+/** An item of `pathHistory` after an instance's start: the value after a change that touched the path, with its cause. */
 type ChangeItem = { id: number; time: number; kind: 'change'; cause: ReturnType<typeof causeSummary> } & ValueOrAbsent;
 type HistoryItem = StartItem | ChangeItem;
 
 /**
- * The value at `path` in `target` when it was created, or, if the cap dropped
- * its creation, at the oldest entry in the log its state is known at, then
- * after each change of it that touched the path. Throws if the path has no
- * value at any of them.
+ * For each of `targets`, instances that followed one another, the value at
+ * `path` when it was created, or, if the cap dropped its creation, at the
+ * oldest entry in the log its state is known at, then after each change of
+ * it that touched the path. Throws if the path has no value at any of them.
  */
-function history(session: Session, target: StoreInstance, path: string): { start: StartItem; changes: ChangeItem[] } {
+function history(session: Session, targets: StoreInstance[], path: string): HistoryItem[] {
   const segments = parseStatePath(path);
-  const first = firstKnown(session, target);
-  let state = stateAt(session, target, first.id);
-  const start: StartItem = {
-    id: first.id,
-    kind: first.id === target.createdEntry ? 'created' : 'log start',
-    time: first.time,
-    ...valueOrAbsent(lookup(state, segments)),
-  };
-  const changes: ChangeItem[] = [];
-  for (const entry of storeEntries(session, target.name)) {
-    if (entry.id <= first.id || entry.kind !== 'change' || entry.store !== target) continue;
-    state = entry.state ?? applyPatch(state, entry.patch);
-    if (!touches(entry, segments)) continue;
-    changes.push({ id: entry.id, kind: 'change', time: entry.time, ...valueOrAbsent(lookup(state, segments)), cause: causeSummary(entry.cause) });
+  const items: HistoryItem[] = [];
+  for (const target of targets) {
+    const first = firstKnown(session, target);
+    let state = stateAt(session, target, first.id);
+    items.push({
+      id: first.id,
+      kind: first.id === target.createdEntry ? 'created' : 'log start',
+      time: first.time,
+      ...valueOrAbsent(lookup(state, segments)),
+    });
+    for (const entry of storeEntries(session, target.name)) {
+      if (entry.id <= first.id || entry.kind !== 'change' || entry.store !== target) continue;
+      state = entry.state ?? applyPatch(state, entry.patch);
+      if (!touches(entry, segments)) continue;
+      items.push({ id: entry.id, kind: 'change', time: entry.time, ...valueOrAbsent(lookup(state, segments)), cause: causeSummary(entry.cause) });
+    }
   }
-  if ([start, ...changes].every((item) => !('value' in item))) {
-    throw new QueryError(`${target.id} has no value at ${path}, and no change in the log gave it one.`);
+  if (items.every((item) => !('value' in item))) {
+    const label = targets.length === 1 ? targets[0]!.id : targets[0]!.name;
+    throw new QueryError(`${label} has no value at ${path}, and no change in the log gave it one.`);
   }
-  return { start, changes };
+  return items;
 }
 
 /** A path below a missing key or a `null` has no value: an item says so rather than pass off `null` as one. */
@@ -1425,6 +1451,11 @@ function diffItem(operation: JsonPatchOperation, before: JsonValue, prefix: stri
     ...(operation.op === 'add' ? {} : { before: omittable(lookup(before, inner) ?? null) }),
     ...(operation.op === 'remove' ? {} : { after: omittable(operation.value) }),
   };
+}
+
+/** The error for a store reference that names no instance; `when` says at which entry, if any. */
+function noStore(session: Session, ref: string, when: string): QueryError {
+  return new QueryError(`No store ${ref} in session ${session.id}${when}. list_stores shows the known ones.`);
 }
 
 /** The error for an entry id that was never recorded. */
