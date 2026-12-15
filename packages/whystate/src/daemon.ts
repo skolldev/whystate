@@ -154,9 +154,9 @@ function answer(sessions: Sessions, tool: string, args: Record<string, unknown>)
       return sessions.listStores(session);
     case 'get_state':
       return sessions.getState(session, requiredString(args, 'store'), optionalString(args, 'path'), optionalInteger(args, 'at'));
-    case 'list_changes':
+    case 'list_entries':
       return sessions.listEntries(session, { ...entryMatch(args), limit: optionalInteger(args, 'limit') });
-    case 'summarize_changes':
+    case 'summarize_entries':
       return sessions.summarizeEntries(session, entryMatch(args));
     case 'path_history':
       return sessions.pathHistory(session, requiredString(args, 'store'), requiredString(args, 'path'), {
@@ -168,18 +168,18 @@ function answer(sessions: Sessions, tool: string, args: Record<string, unknown>)
         session,
         requiredString(args, 'store'),
         requiredString(args, 'path'),
-        requiredCondition(args),
+        condition(args),
         optionalSince(args),
       );
     case 'diff':
       return sessions.diff(
         session,
         requiredString(args, 'store'),
-        requiredInteger(args, 'at1'),
-        optionalInteger(args, 'at2'),
+        requiredInteger(args, 'from'),
+        optionalInteger(args, 'to'),
         optionalString(args, 'path'),
       );
-    case 'get_change':
+    case 'get_entry':
       return sessions.getEntry(session, requiredInteger(args, 'id'));
     // The MCP process writes the export to a file, and reads the file to import: the daemon never touches disk (ADR 6).
     case 'export_session':
@@ -217,37 +217,25 @@ function optionalInteger(args: Record<string, unknown>, key: string): number | u
   return value as number;
 }
 
-/** One of `find_first`'s fixed conditions: any other is refused, so no code an agent sends runs here (ADR 11). */
-function requiredCondition(args: Record<string, unknown>): Condition {
-  const condition = args['condition'];
-  const refuse = () =>
-    new QueryError(
-      'condition must be one of { type: "equals", value }, { type: "is null" }, { type: "is NaN" } and { type: "matches", pattern, flags? }',
-    );
-  if (typeof condition !== 'object' || condition === null || Array.isArray(condition)) throw refuse();
-  const fields = condition as Record<string, unknown>;
-  switch (fields['type']) {
-    case 'equals':
-      if (!('value' in fields) || fields['value'] === undefined) throw refuse();
-      return { type: 'equals', value: fields['value'] as JsonValue };
-    case 'is null':
-    case 'is NaN':
-      return { type: fields['type'] };
-    case 'matches': {
-      const { pattern, flags } = fields;
-      if (typeof pattern !== 'string' || (flags !== undefined && typeof flags !== 'string')) throw refuse();
-      return flags === undefined ? { type: 'matches', pattern } : { type: 'matches', pattern, flags };
-    }
-    default:
-      throw refuse();
-  }
+/**
+ * `find_first`'s condition: `matches` if given, else `equals`, whose `null`
+ * is a value to look for. Only a value or a pattern comes in, so no code an
+ * agent sends runs here (ADR 11).
+ */
+function condition(args: Record<string, unknown>): Condition {
+  const matches = optionalString(args, 'matches');
+  if (matches !== undefined) return { matches };
+  if (Object.hasOwn(args, 'equals') && args['equals'] !== undefined) return { equals: args['equals'] as JsonValue };
+  throw new QueryError(
+    'Pass equals or matches: equals for the value to look for, such as `equals: 7`, or `equals: null` to look for null; matches for a regular expression a string must match, such as `matches: "^Ro"`.',
+  );
 }
 
-/** The filters `list_changes` and `summarize_changes` share. */
+/** The filters `list_entries` and `summarize_entries` share. */
 function entryMatch(args: Record<string, unknown>): EntryMatch {
   return {
     store: optionalString(args, 'store'),
-    method: optionalString(args, 'method'),
+    cause: optionalString(args, 'cause'),
     path: optionalString(args, 'path'),
     confidence: optionalList(args, 'confidence', CONFIDENCE_LEVELS),
     kind: optionalList(args, 'kind', ENTRY_KINDS),
@@ -256,23 +244,24 @@ function entryMatch(args: Record<string, unknown>): EntryMatch {
   };
 }
 
-/** A list of strings, each one of `allowed` if given. Only `excludeStore` may be empty: an empty list of levels or kinds would match nothing. */
+/** A list of strings, each one of `allowed` if given. An empty list, like `null`, counts as omitted. */
 function optionalList<Value extends string>(args: Record<string, unknown>, key: string, allowed?: readonly Value[]): Value[] | undefined {
   const value = args[key];
-  if (value === undefined || value === null) return undefined;
+  if (value === undefined || value === null || (Array.isArray(value) && value.length === 0)) return undefined;
   if (allowed === undefined) {
     if (!Array.isArray(value) || !value.every((item) => typeof item === 'string')) throw new QueryError(`${key} must be a list of strings`);
     return value as Value[];
   }
-  if (!Array.isArray(value) || value.length === 0 || !value.every((item) => allowed.includes(item as Value))) {
-    throw new QueryError(`${key} must be a non-empty list of ${allowed.join(', ')}`);
+  if (!Array.isArray(value) || !value.every((item) => allowed.includes(item as Value))) {
+    throw new QueryError(`${key} must be a list of ${allowed.join(', ')}`);
   }
   return value as Value[];
 }
 
-/** An entry id or an ISO time. */
+/** An entry id or an ISO time. A string of digits is an entry id, not a year. */
 function optionalSince(args: Record<string, unknown>): number | string | undefined {
-  const since = args['since'];
+  const given = args['since'];
+  const since = typeof given === 'string' && /^\d+$/.test(given) ? Number(given) : given;
   if (since === undefined || since === null || typeof since === 'string') return since ?? undefined;
   // 0 is before the first entry: from the start of the log.
   if (!Number.isInteger(since) || (since as number) < 0) throw new QueryError('since must be an entry id, 0, or an ISO time');

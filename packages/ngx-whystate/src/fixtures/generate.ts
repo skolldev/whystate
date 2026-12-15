@@ -133,7 +133,7 @@ describe('seam 3 fixtures', () => {
    */
   async function save(name: string, last: Record<string, unknown>) {
     await expect
-      .poll(async () => ((await agent.call('list_changes', { limit: 1000 })) as unknown[]).at(-1))
+      .poll(async () => ((await agent.call('list_entries', { limit: 1000 })) as { entries: unknown[] }).entries.at(-1))
       .toMatchObject(last);
     const { path } = (await agent.call('export_session', { path: join(dir, `${name}.json`) })) as { path: string };
     const document = stabilize(JSON.parse(readFileSync(path, 'utf8')) as SessionExport, name);

@@ -41,7 +41,7 @@ describe('causedBy', () => {
       { kind: 'created', store: 'fleet#1' },
       { kind: 'change', store: 'fleet#1', cause: { confidence: 'exact', chain: 'sampler > fleet.applyTelemetry' } },
     ]);
-    expect(await seam.agent.call('get_change', { id: applied!.id })).toMatchObject({
+    expect(await seam.agent.call('get_entry', { id: applied!.id })).toMatchObject({
       cause: {
         confidence: 'exact',
         chain: 'sampler > fleet.applyTelemetry',
@@ -83,7 +83,7 @@ describe('causedBy', () => {
     ]);
   });
 
-  it('lets list_changes find the changes it labels by its label', async () => {
+  it('lets list_entries find the changes it labels by its label', async () => {
     const fleet = TestBed.inject(FleetStore);
     causedBy('sampler', () => fleet.applyTelemetry(4));
     fleet.applyTelemetry(5);
@@ -95,7 +95,7 @@ describe('causedBy', () => {
       { kind: 'change', store: 'fleet#1', cause: { confidence: 'exact', chain: 'fleet.applyTelemetry' } },
       { kind: 'change', store: 'fleet#1', cause: { confidence: 'exact', chain: 'fleet.steer > sampler' } },
     ]);
-    expect(ids(await seam.agent.call('list_changes', { method: 'sampler' }))).toEqual(ids([labelled, steered]));
+    expect(ids(await seam.agent.call('list_entries', { cause: 'sampler' }))).toEqual(ids([labelled, steered]));
   });
 
   it('does not label a change made after an await inside it', async () => {

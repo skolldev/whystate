@@ -54,12 +54,12 @@ describe('change history', () => {
       { kind: 'change', paths: ['total'] },
     ]);
 
-    expect(ids(await seam.agent.call('list_changes', { path: 'total' }))).toEqual(ids([appleTotal, pearTotal]));
+    expect(ids(await seam.agent.call('list_entries', { path: 'total' }))).toEqual(ids([appleTotal, pearTotal]));
     // Adding the first item replaced the empty array; appending the pear left items[0] as it was.
-    expect(ids(await seam.agent.call('list_changes', { path: 'items[0].price' }))).toEqual(ids([apple]));
-    expect(ids(await seam.agent.call('list_changes', { path: 'items' }))).toEqual(ids([apple, pear]));
-    expect(ids(await seam.agent.call('list_changes', { path: 'coupon', store: 'cart' }))).toEqual(ids([coupon]));
-    expect(await seam.agent.call('list_changes', { store: 'basket' })).toEqual([]);
+    expect(ids(await seam.agent.call('list_entries', { path: 'items[0].price' }))).toEqual(ids([apple]));
+    expect(ids(await seam.agent.call('list_entries', { path: 'items' }))).toEqual(ids([apple, pear]));
+    expect(ids(await seam.agent.call('list_entries', { path: 'coupon', store: 'cart' }))).toEqual(ids([coupon]));
+    expect(await seam.agent.call('list_entries', { store: 'basket' })).toEqual({ total: 0, entries: [] });
   });
 
   it('pages through changes with since and limit', async () => {
@@ -75,8 +75,8 @@ describe('change history', () => {
       { kind: 'change', paths: ['total'] },
     ]);
 
-    expect(ids(await seam.agent.call('list_changes', { limit: 2 }))).toEqual(ids(all.slice(3)));
-    expect(ids(await seam.agent.call('list_changes', { since: all[0]!.id, limit: 2 }))).toEqual(ids(all.slice(1, 3)));
+    expect(ids(await seam.agent.call('list_entries', { limit: 2 }))).toEqual(ids(all.slice(3)));
+    expect(ids(await seam.agent.call('list_entries', { since: all[0]!.id, limit: 2 }))).toEqual(ids(all.slice(1, 3)));
   });
 
   it('gives the value at a path after each change that touched it, from its value at creation', async () => {
@@ -94,12 +94,15 @@ describe('change history', () => {
       { kind: 'change', paths: ['total'] },
     ]);
 
-    expect(await seam.agent.call('path_history', { store: 'cart', path: 'items[1].name' })).toEqual([
-      { id: created!.id, kind: 'start', from: 'created', time: created!.time, absent: true },
-      // Adding the first item replaced the whole array, a parent of the path.
-      { id: apple!.id, kind: 'change', time: apple!.time, absent: true, cause: { confidence: 'exact', chain: 'cart.addItem' } },
-      { id: pear!.id, kind: 'change', time: pear!.time, value: 'pear', cause: { confidence: 'exact', chain: 'cart.addItem' } },
-    ]);
+    expect(await seam.agent.call('path_history', { store: 'cart', path: 'items[1].name' })).toEqual({
+      total: 3,
+      items: [
+        { id: created!.id, kind: 'created', time: created!.time, absent: true },
+        // Adding the first item replaced the whole array, a parent of the path.
+        { id: apple!.id, kind: 'change', time: apple!.time, absent: true, cause: { confidence: 'exact', chain: 'cart.addItem' } },
+        { id: pear!.id, kind: 'change', time: pear!.time, value: 'pear', cause: { confidence: 'exact', chain: 'cart.addItem' } },
+      ],
+    });
   });
 
   it('finds the first change after which the value at a path meets a condition', async () => {
@@ -117,8 +120,9 @@ describe('change history', () => {
       { kind: 'change', paths: ['total'] },
     ]);
 
-    expect(await seam.agent.call('find_first', { store: 'cart', path: 'total', condition: { type: 'equals', value: 7 } })).toEqual({
+    expect(await seam.agent.call('find_first', { store: 'cart', path: 'total', equals: 7 })).toEqual({
       found: 'change',
+      equals: 7,
       id: seven!.id,
       time: seven!.time,
       value: 7,
@@ -141,7 +145,7 @@ describe('change history', () => {
       { kind: 'change', paths: ['total'] },
     ]);
 
-    expect(await seam.agent.call('diff', { store: 'cart', at1: appleTotal!.id })).toEqual({
+    expect(await seam.agent.call('diff', { store: 'cart', from: appleTotal!.id })).toEqual({
       store: 'cart#1',
       diff: [
         { op: 'add', path: 'items[1]', after: { name: 'pear', price: 4 } },
@@ -164,7 +168,7 @@ describe('change history', () => {
       { kind: 'change', paths: ['total'] },
     ]);
 
-    expect(await seam.agent.call('get_change', { id: pearTotal!.id })).toMatchObject({
+    expect(await seam.agent.call('get_entry', { id: pearTotal!.id })).toMatchObject({
       id: pearTotal!.id,
       kind: 'change',
       store: 'cart#1',
@@ -174,7 +178,7 @@ describe('change history', () => {
     });
     // The newest entry is the pear's total, so the id after it isn't in the log yet.
     const unknown = pearTotal!.id + 1;
-    expect(await seam.agent.callError('get_change', { id: unknown })).toContain(`No entry #${unknown}`);
+    expect(await seam.agent.callError('get_entry', { id: unknown })).toContain(`No entry #${unknown}`);
   });
 
   it('returns the state as of an older change', async () => {

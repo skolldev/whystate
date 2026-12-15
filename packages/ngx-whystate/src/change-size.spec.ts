@@ -42,7 +42,7 @@ describe('change size', () => {
 
     const [, change] = await seam.agent.entries([{ kind: 'created' }, { kind: 'change', paths: ['samples'] }]);
 
-    const { stack } = (await seam.agent.call('get_change', { id: change!.id })) as { stack: string };
+    const { stack } = (await seam.agent.call('get_entry', { id: change!.id })) as { stack: string };
     const [first] = stack.split('\n');
     expect(first).toMatch(/push .*change-size\.spec\.ts/);
     expect(stack).not.toMatch(/captureStack|executeWatcher|notifyWatchers|patchState|@ngrx/);
@@ -84,7 +84,7 @@ describe('change size', () => {
     expect(await at(capped)).toEqual([9, 2, 3, 4]);
     expect(await at(edited)).toEqual([9, 7, 3, 4]);
 
-    expect(await seam.agent.call('get_change', { id: slid!.id })).toMatchObject({
+    expect(await seam.agent.call('get_entry', { id: slid!.id })).toMatchObject({
       diff: [
         { op: 'remove', path: 'samples[1]', before: 0 },
         { op: 'remove', path: 'samples[0]', before: -1 },
@@ -121,7 +121,7 @@ describe('change size', () => {
       { kind: 'change', paths: ['byId[7]'] },
       { kind: 'change', paths: ['byId[3]'] },
     ]);
-    expect(ids(await seam.agent.call('list_changes', { path: 'byId.7' }))).toEqual(ids([seven]));
+    expect(ids(await seam.agent.call('list_entries', { path: 'byId.7' }))).toEqual(ids([seven]));
     expect(three).toBeDefined();
   });
 
@@ -141,7 +141,7 @@ describe('change size', () => {
     ]);
 
     const values = async (path: string) =>
-      ((await seam.agent.call('path_history', { store: 'history', path })) as { id: number; value?: unknown }[]).map(({ id, value }) => ({
+      ((await seam.agent.call('path_history', { store: 'history', path })) as { items: { id: number; value?: unknown }[] }).items.map(({ id, value }) => ({
         id,
         value,
       }));
@@ -159,14 +159,14 @@ describe('change size', () => {
       { id: slid!.id, value: 3 },
       { id: unshifted!.id, value: 2 },
     ]);
-    expect(ids(await seam.agent.call('list_changes', { path: 'samples[1]' }))).toEqual(ids([first, slid, unshifted]));
-    expect(ids(await seam.agent.call('list_changes', { path: 'samples[3]' }))).toEqual(ids([first, pushed, slid, unshifted]));
+    expect(ids(await seam.agent.call('list_entries', { path: 'samples[1]' }))).toEqual(ids([first, slid, unshifted]));
+    expect(ids(await seam.agent.call('list_entries', { path: 'samples[3]' }))).toEqual(ids([first, pushed, slid, unshifted]));
 
     expect(
-      await seam.agent.call('find_first', { store: 'history', path: 'samples[1]', condition: { type: 'equals', value: 3 } }),
+      await seam.agent.call('find_first', { store: 'history', path: 'samples[1]', equals: 3 }),
     ).toMatchObject({ found: 'change', id: slid!.id });
     expect(
-      await seam.agent.call('find_first', { store: 'history', path: 'samples[4]', condition: { type: 'equals', value: 5 } }),
+      await seam.agent.call('find_first', { store: 'history', path: 'samples[4]', equals: 5 }),
     ).toMatchObject({ found: 'change', id: unshifted!.id });
   });
 });

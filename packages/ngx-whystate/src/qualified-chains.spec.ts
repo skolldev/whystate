@@ -51,7 +51,7 @@ describe('qualified chains', () => {
       { kind: 'change', store: 'shipInspector#1', cause: { confidence: 'exact', chain: 'shipInspector.launch' } },
       { kind: 'change', store: 'fleet#1', cause: { confidence: 'exact', chain: 'shipInspector.launch > fleet.launch' } },
     ]);
-    expect(await seam.agent.call('get_change', { id: launched!.id })).toMatchObject({
+    expect(await seam.agent.call('get_entry', { id: launched!.id })).toMatchObject({
       cause: {
         chain: 'shipInspector.launch > fleet.launch',
         calls: [
@@ -75,10 +75,10 @@ describe('qualified chains', () => {
       { kind: 'change', store: 'tug#1', cause: { chain: 'tug.launch' } },
     ]);
 
-    expect(ids(await seam.agent.call('list_changes', { method: 'fleet.launch' }))).toEqual(ids([launched]));
-    expect(ids(await seam.agent.call('list_changes', { method: 'shipInspector.launch' }))).toEqual(ids([inspected, launched]));
-    expect(ids(await seam.agent.call('list_changes', { method: 'tug.launch' }))).toEqual(ids([tugged]));
+    expect(ids(await seam.agent.call('list_entries', { cause: 'fleet.launch' }))).toEqual(ids([launched]));
+    expect(ids(await seam.agent.call('list_entries', { cause: 'shipInspector.launch' }))).toEqual(ids([inspected, launched]));
+    expect(ids(await seam.agent.call('list_entries', { cause: 'tug.launch' }))).toEqual(ids([tugged]));
     // A bare method name still matches that method on any store.
-    expect(ids(await seam.agent.call('list_changes', { method: 'launch' }))).toEqual(ids([inspected, launched, tugged]));
+    expect(ids(await seam.agent.call('list_entries', { cause: 'launch' }))).toEqual(ids([inspected, launched, tugged]));
   });
 });

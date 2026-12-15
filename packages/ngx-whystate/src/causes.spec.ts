@@ -125,7 +125,7 @@ describe('causes', () => {
       { store: 'cart#1', kind: 'created' },
       { store: 'cart#1', kind: 'change', cause: { confidence: 'exact', chain: 'cart.addItem' } },
     ]);
-    expect(await seam.agent.call('get_change', { id: added!.id })).toMatchObject({
+    expect(await seam.agent.call('get_entry', { id: added!.id })).toMatchObject({
       cause: { confidence: 'exact', chain: 'cart.addItem', calls: [{ store: 'cart#1', method: 'addItem', args: ['apple', 3] }] },
     });
   });
@@ -141,7 +141,7 @@ describe('causes', () => {
       { kind: 'change', cause: { confidence: 'exact', chain: 'cart.replaceAll > cart.clear' } },
       { kind: 'change', cause: { confidence: 'exact', chain: 'cart.replaceAll > cart.addItem' } },
     ]);
-    expect(await seam.agent.call('get_change', { id: nested!.id })).toMatchObject({
+    expect(await seam.agent.call('get_entry', { id: nested!.id })).toMatchObject({
       cause: {
         calls: [
           { store: 'cart#1', method: 'replaceAll', args: [[{ name: 'pear', price: 4 }]] },
@@ -162,7 +162,7 @@ describe('causes', () => {
       { store: 'order#1', kind: 'change', cause: { confidence: 'exact', chain: 'order.checkout' } },
       { store: 'cart#1', kind: 'change', cause: { confidence: 'exact', chain: 'order.checkout > cart.clear' } },
     ]);
-    expect(await seam.agent.call('get_change', { id: cleared!.id })).toMatchObject({
+    expect(await seam.agent.call('get_entry', { id: cleared!.id })).toMatchObject({
       cause: {
         calls: [
           { store: 'order#1', method: 'checkout', args: [] },
@@ -184,9 +184,9 @@ describe('causes', () => {
       { kind: 'change', cause: { chain: 'order.checkout > cart.clear' } },
     ]);
 
-    expect(ids(await seam.agent.call('list_changes', { method: 'checkout' }))).toEqual(ids([checkedOut, cleared]));
-    expect(ids(await seam.agent.call('list_changes', { method: 'clear' }))).toEqual(ids([cleared]));
-    expect(await seam.agent.call('list_changes', { method: 'clear', store: 'order' })).toEqual([]);
+    expect(ids(await seam.agent.call('list_entries', { cause: 'checkout' }))).toEqual(ids([checkedOut, cleared]));
+    expect(ids(await seam.agent.call('list_entries', { cause: 'clear' }))).toEqual(ids([cleared]));
+    expect(await seam.agent.call('list_entries', { cause: 'clear', store: 'order' })).toEqual({ total: 0, entries: [] });
   });
 
   it('marks a change made outside any wrapped method unknown, and warns once with the usual reasons', async () => {
@@ -200,7 +200,7 @@ describe('causes', () => {
       { store: 'counter#1', kind: 'change', cause: { confidence: 'unknown' } },
       { store: 'counter#1', kind: 'change', cause: { confidence: 'unknown' } },
     ]);
-    expect(await seam.agent.call('get_change', { id: first!.id })).toMatchObject({ cause: { confidence: 'unknown' } });
+    expect(await seam.agent.call('get_entry', { id: first!.id })).toMatchObject({ cause: { confidence: 'unknown' } });
     const uncaused = warn.mock.calls.filter(([message]) => String(message).includes('withWhyState()'));
     expect(uncaused).toEqual([
       [
@@ -222,7 +222,7 @@ describe('causes', () => {
 
     expect(cart.count()).toBe(1);
     const [, added] = await seam.agent.entries([{ kind: 'created' }, { kind: 'change' }]);
-    expect(await seam.agent.call('get_change', { id: added!.id })).toMatchObject({
+    expect(await seam.agent.call('get_entry', { id: added!.id })).toMatchObject({
       cause: { confidence: 'exact', calls: [{ store: 'cart#1', method: 'addItem' }] },
     });
     expect(warn.mock.calls.filter(([message]) => String(message).includes('cannot be overridden'))).toEqual([]);
@@ -240,7 +240,7 @@ describe('causes', () => {
       { store: 'legacy#1', kind: 'change', cause: { confidence: 'unknown' } },
       { store: 'legacy#1', kind: 'change', cause: { confidence: 'unknown' } },
     ]);
-    expect(await seam.agent.call('get_change', { id: first!.id })).toMatchObject({ cause: { confidence: 'unknown' } });
+    expect(await seam.agent.call('get_entry', { id: first!.id })).toMatchObject({ cause: { confidence: 'unknown' } });
     const messages = warn.mock.calls.map(([message]) => String(message));
     expect(messages.filter((message) => message.includes('@ngrx/signals'))).toEqual([
       expect.stringMatching(/can't wrap the methods of legacy stores on this version of @ngrx\/signals.*unknown.*\^22\.0\.0/),
@@ -257,7 +257,7 @@ describe('causes', () => {
       { store: 'unprobed#1', kind: 'created' },
       { store: 'unprobed#1', kind: 'change', cause: { chain: 'unprobed.increment' } },
     ]);
-    expect(await seam.agent.call('get_change', { id: incremented!.id })).toMatchObject({
+    expect(await seam.agent.call('get_entry', { id: incremented!.id })).toMatchObject({
       cause: { confidence: 'exact', calls: [{ store: 'unprobed#1', method: 'increment' }] },
     });
     expect(warn.mock.calls.filter(([message]) => String(message).includes('@ngrx/signals'))).toEqual([]);

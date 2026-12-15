@@ -55,17 +55,17 @@ describe('keys named like Object.prototype members', () => {
       { kind: 'change', paths: ['labels.toString'] },
     ]);
 
-    expect(await seam.agent.call('get_change', { id: added!.id })).toMatchObject({
+    expect(await seam.agent.call('get_entry', { id: added!.id })).toMatchObject({
       diff: [{ op: 'add', path: 'labels.toString', after: 'shown' }],
     });
-    expect(await seam.agent.call('get_change', { id: removed!.id })).toMatchObject({
+    expect(await seam.agent.call('get_entry', { id: removed!.id })).toMatchObject({
       diff: [{ op: 'remove', path: 'labels.toString', before: 'shown' }],
     });
-    expect(await seam.agent.call('diff', { store: 'api', at1: created!.id, at2: added!.id })).toEqual({
+    expect(await seam.agent.call('diff', { store: 'api', from: created!.id, to: added!.id })).toEqual({
       store: 'api#1',
       diff: [{ op: 'add', path: 'labels.toString', after: 'shown' }],
     });
-    expect(await seam.agent.call('diff', { store: 'api', at1: added!.id, at2: removed!.id })).toEqual({
+    expect(await seam.agent.call('diff', { store: 'api', from: added!.id, to: removed!.id })).toEqual({
       store: 'api#1',
       diff: [{ op: 'remove', path: 'labels.toString', before: 'shown' }],
     });

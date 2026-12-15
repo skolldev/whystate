@@ -6,18 +6,23 @@ describe('importing an export', () => {
     const seam = useSeamThree('shop');
 
     it('lists every store instance, the destroyed one too, in the session tools default to', async () => {
-      expect(await seam.agent.call('list_sessions')).toMatchObject([{ id: seam.session, imported: true }]);
-      expect(await seam.agent.call('list_stores')).toMatchObject([
-        { store: 'cart#1', alive: true },
-        { store: 'note#1', alive: false },
-        { store: 'note#2', alive: true },
+      expect(await seam.agent.call('list_sessions')).toMatchObject([{ id: seam.session, imported: true, default: true }]);
+      const stores = await seam.agent.call('list_stores');
+      expect(stores).toEqual([
+        expect.objectContaining({ id: 'cart#1', name: 'cart', destroyedAt: null }),
+        expect.objectContaining({ id: 'note#1', name: 'note', destroyedAt: expect.any(String) }),
+        expect.objectContaining({ id: 'note#2', name: 'note', destroyedAt: null }),
       ]);
+      for (const store of stores as object[]) {
+        expect(store).not.toHaveProperty('instance');
+        expect(store).not.toHaveProperty('alive');
+      }
     });
 
     it('carries a causedBy label in a chain, and finds the change by it', async () => {
-      const [pinned] = await seam.entries({ method: 'pin shortcut' });
+      const [pinned] = await seam.entries({ cause: 'pin shortcut' });
       expect(pinned).toMatchObject({ kind: 'change', store: 'note#2', cause: { confidence: 'exact', chain: 'pin shortcut > note.pin' } });
-      expect(await seam.agent.call('get_change', { id: pinned!.id })).toMatchObject({
+      expect(await seam.agent.call('get_entry', { id: pinned!.id })).toMatchObject({
         cause: { calls: [{ label: 'pin shortcut' }, { store: 'note#2', method: 'pin', args: [] }] },
       });
     });

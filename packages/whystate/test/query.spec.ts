@@ -6,11 +6,12 @@ import { runCli, useSeamThree } from './harness.ts';
 describe('whystate query', () => {
   const seam = useSeamThree('shop');
 
-  test('prints the same result as the MCP tool, as JSON on stdout', async () => {
+  test('prints the same result as the MCP tool, as compact JSON on stdout', async () => {
     const run = await seam.query(['list_stores']);
 
     expect(run.code).toBe(0);
     expect(JSON.parse(run.stdout)).toEqual(await seam.agent.call('list_stores'));
+    expect(run.stdout).toBe(`${JSON.stringify(JSON.parse(run.stdout))}\n`);
   });
 
   test('takes text inputs as flags', async () => {
@@ -23,30 +24,47 @@ describe('whystate query', () => {
   test('takes an entry id as a number', async () => {
     const [change] = await seam.changes('cart');
 
-    const run = await seam.query(['get_change', '--id', String(change!.id)]);
+    const run = await seam.query(['get_entry', '--id', String(change!.id)]);
 
     expect(run.code).toBe(0);
-    expect(JSON.parse(run.stdout)).toEqual(await seam.agent.call('get_change', { id: change!.id }));
+    expect(JSON.parse(run.stdout)).toEqual(await seam.agent.call('get_entry', { id: change!.id }));
   });
 
   test('takes a list input as a repeated flag, named as the input is named', async () => {
-    const run = await seam.query(['list_changes', '--kind', 'created', '--kind', 'destroyed', '--excludeStore', 'note', '--since', '0']);
+    const run = await seam.query(['list_entries', '--kind', 'created', '--kind', 'destroyed', '--excludeStore', 'note', '--since', '0']);
 
     expect(run.code).toBe(0);
     // since: 0 is the start of the log, not an entry id.
     // eslint-disable-next-line no-restricted-syntax
-    const expected = await seam.agent.call('list_changes', { kind: ['created', 'destroyed'], excludeStore: ['note'], since: 0 });
+    const expected = await seam.agent.call('list_entries', { kind: ['created', 'destroyed'], excludeStore: ['note'], since: 0 });
     expect(JSON.parse(run.stdout)).toEqual(expected);
-    expect(expected).not.toEqual([]);
+    expect(expected).toMatchObject({ entries: [{ kind: 'created' }] });
   });
 
-  test('takes an object input as JSON', async () => {
-    const condition = { type: 'is NaN' };
+  test('takes --equals as JSON, null and a string included, and --matches as text', async () => {
+    for (const [flag, value, input] of [
+      ['--equals', 'null', { path: 'customer', equals: null }],
+      ['--equals', '"Rome"', { path: 'customer.address.city', equals: 'Rome' }],
+      ['--equals', '{"$type":"Number","value":"NaN"}', { path: 'total', equals: { $type: 'Number', value: 'NaN' } }],
+      ['--matches', '(?i:ro)', { path: 'customer.address.city', matches: '(?i:ro)' }],
+    ] as const) {
+      const run = await seam.query(['find_first', '--store', 'cart', '--path', input.path, flag, value]);
 
-    const run = await seam.query(['find_first', '--store', 'cart', '--path', 'total', '--condition', JSON.stringify(condition)]);
+      expect(run.code, `${flag} ${value}`).toBe(0);
+      expect(JSON.parse(run.stdout)).toEqual(await seam.agent.call('find_first', { store: 'cart', ...input }));
+    }
+  });
 
-    expect(run.code).toBe(0);
-    expect(JSON.parse(run.stdout)).toEqual(await seam.agent.call('find_first', { store: 'cart', path: 'total', condition }));
+  test('takes --from, --to and --cause', async () => {
+    const [first, second] = await seam.changes('cart');
+
+    const diff = await seam.query(['diff', '--store', 'cart', '--from', String(first!.id), '--to', String(second!.id)]);
+    const caused = await seam.query(['list_entries', '--cause', 'cart.addItem']);
+
+    expect(diff.code).toBe(0);
+    expect(JSON.parse(diff.stdout)).toEqual(await seam.agent.call('diff', { store: 'cart', from: first!.id, to: second!.id }));
+    expect(caused.code).toBe(0);
+    expect(JSON.parse(caused.stdout)).toEqual(await seam.agent.call('list_entries', { cause: 'cart.addItem' }));
   });
 
   test('refuses a missing required input, naming its flag, with exit code 1', async () => {
@@ -66,11 +84,11 @@ describe('whystate query', () => {
     expect(run.stderr).toContain('whystate query list_stores --help');
   });
 
-  test('refuses an object input that is not JSON', async () => {
-    const run = await seam.query(['find_first', '--store', 'cart', '--path', 'total', '--condition', 'is NaN']);
+  test('refuses an --equals that is not JSON', async () => {
+    const run = await seam.query(['find_first', '--store', 'cart', '--path', 'customer.address.city', '--equals', 'Rome']);
 
     expect(run.code).toBe(1);
-    expect(run.stderr).toContain('--condition is not JSON');
+    expect(run.stderr).toContain('--equals is not JSON');
   });
 
   test('prints the daemon\'s refusal on stderr, with exit code 1', async () => {
@@ -94,7 +112,7 @@ describe('whystate query', () => {
     const run = await seam.query(['--help']);
 
     expect(run.code).toBe(0);
-    for (const tool of ['list_sessions', 'list_stores', 'get_state', 'list_changes', 'summarize_changes', 'path_history', 'find_first', 'diff', 'get_change', 'export_session', 'import_session']) {
+    for (const tool of ['list_sessions', 'list_stores', 'get_state', 'list_entries', 'summarize_entries', 'path_history', 'find_first', 'diff', 'get_entry', 'export_session', 'import_session']) {
       expect(run.stdout).toContain(`  ${tool} `);
     }
   });

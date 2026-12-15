@@ -20,7 +20,7 @@ describe('one store, visible to an agent', () => {
   it('lists the connected session', async () => {
     TestBed.inject(CartStore);
 
-    await expect.poll(() => seam.agent.call('list_sessions')).toMatchObject([{ connected: true, mostRecentlyActive: true }]);
+    await expect.poll(() => seam.agent.call('list_sessions')).toMatchObject([{ connected: true, default: true }]);
   });
 
   it('lists the store instance, with no component for a store provided in root', async () => {
@@ -28,7 +28,7 @@ describe('one store, visible to an agent', () => {
 
     await expect
       .poll(() => seam.agent.call('list_stores'))
-      .toMatchObject([{ store: 'cart#1', name: 'cart', instance: 1, component: null, alive: true }]);
+      .toMatchObject([{ id: 'cart#1', name: 'cart', component: null, destroyedAt: null }]);
   });
 
   it('returns the current state of a store after its methods run', async () => {
@@ -94,7 +94,7 @@ describe('whystate mcp without a running daemon', () => {
     await expect.poll(() => agent.call('get_state', { store: 'cart', path: 'total' })).toBe(21);
     // Each item is appended to the array, so its change adds that one element.
     const kept = await agent.entries(Array.from({ length: 5 }, (_, index) => ({ kind: 'change', paths: [`items[${index + 1}]`, 'total'] })));
-    expect(await agent.call('get_change', { id: kept[0]!.id })).toMatchObject({
+    expect(await agent.call('get_entry', { id: kept[0]!.id })).toMatchObject({
       cause: { calls: [{ method: 'addItem', args: ['item 2', 2] }] },
     });
     expect(agent.stderr()).not.toContain('--max-entries');

@@ -43,9 +43,13 @@ export interface Agent {
   callWithNotes(tool: string, args?: Record<string, unknown>): Promise<{ result: unknown; notes: string[] }>;
   /** Calls an MCP tool that is expected to fail and returns its error text. */
   callError(tool: string, args?: Record<string, unknown>): Promise<string>;
+  /** Calls an MCP tool and returns its first text block as sent, unparsed. */
+  text(tool: string, args?: Record<string, unknown>): Promise<string>;
+  /** The tools as `tools/list` gives them to an agent. */
+  tools(): Promise<{ name: string; description?: string; inputSchema: Record<string, unknown> }[]>;
 }
 
-/** A `list_changes` entry, as far as tests read it. */
+/** A `list_entries` entry, as far as tests read it. */
 export interface Entry {
   id: number;
   kind: string;
@@ -55,9 +59,19 @@ export interface Entry {
   [field: string]: unknown;
 }
 
-/** The ids of a `list_changes` or `path_history` result, to compare with the ids of entries a test took. */
-export function ids(entries: unknown): number[] {
-  return (entries as { id: number }[]).map((entry) => entry.id);
+/**
+ * The ids of a list of entries or items, or of a `list_entries` or
+ * `path_history` result, to compare with the ids of entries a test took.
+ */
+export function ids(list: unknown): number[] {
+  return itemsOf(list).map((item) => item.id);
+}
+
+/** The entries of a `list_entries` result, or the items of a `path_history` one; a list as it is. */
+export function itemsOf(list: unknown): { id: number }[] {
+  if (Array.isArray(list)) return list as { id: number }[];
+  const { entries, items } = list as { entries?: { id: number }[]; items?: { id: number }[] };
+  return entries ?? items ?? [];
 }
 
 /** What a one-shot CLI command printed, and its exit code. */
@@ -96,9 +110,9 @@ export interface SeamThree {
   /** Writes `contents` to a file in a folder of this test's own, and returns its path. */
   file(name: string, contents: string): string;
   /**
-   * The entries `list_changes` gives for `filter` (its inputs: `store`, `path`,
-   * `method`, `since`), oldest first: the newest 1000 without `since`, which is
-   * all of them for a fixture. Take the ids for `at`, `since` and `get_change`
+   * The entries `list_entries` gives for `filter` (its inputs: `store`, `path`,
+   * `cause`, `since`), oldest first: the newest 1000 without `since`, which is
+   * all of them for a fixture. Take the ids for `at`, `since` and `get_entry`
    * from what this returns, never a hard-coded number.
    */
   entries(filter?: Record<string, unknown>): Promise<Entry[]>;
@@ -148,7 +162,7 @@ export function useSeamThree(fixture?: Fixture): SeamThree {
   });
 
   const entries = async (filter: Record<string, unknown> = {}) =>
-    (await started().agent.call('list_changes', { limit: 1000, ...filter })) as Entry[];
+    ((await started().agent.call('list_entries', { limit: 1000, ...filter })) as { entries: Entry[] }).entries;
 
   return {
     get agent() {
@@ -200,6 +214,14 @@ function agentFor(client: Client): Agent {
       const text = texts.join('\n');
       if (!isError) throw new Error(`${tool} succeeded unexpectedly: ${text}`);
       return text;
+    },
+    async text(tool, args = {}) {
+      const { isError, texts } = await callTool(tool, args);
+      if (isError) throw new Error(`${tool} failed: ${texts.join('\n')}`);
+      return texts[0] ?? '';
+    },
+    async tools() {
+      return (await client.listTools()).tools;
     },
   };
 }

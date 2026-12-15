@@ -34,17 +34,17 @@ test('an agent sees every change the demo app makes, with its cause and confiden
     { kind: 'change', store: 'cart#1', cause: { confidence: 'exact', chain: 'cart.checkout > [Cart] cleared' } },
     { kind: 'change', store: 'catalog#1', paths: ['query', 'searching'], cause: { confidence: 'exact', chain: 'catalog.search' } },
     // The search answers while the featured products are still loading.
-    { kind: 'change', store: 'catalog#1', paths: ['searching', 'results'], cause: { confidence: 'ambiguous', candidates: ['catalog.search', 'catalog.loadFeatured'] } },
+    { kind: 'change', store: 'catalog#1', paths: ['searching', 'results'], cause: { confidence: 'ambiguous', chains: ['catalog.search', 'catalog.loadFeatured'] } },
     { kind: 'change', store: 'catalog#1', paths: ['featured'], cause: { confidence: 'likely', chain: 'catalog.loadFeatured' } },
   ]);
 
   const added = entries.find((entry) => entry.kind === 'change' && entry['store'] === 'cart#1')!;
-  expect(await agent.call('get_change', { id: added.id })).toMatchObject({
+  expect(await agent.call('get_entry', { id: added.id })).toMatchObject({
     route: shopRoute,
     cause: { calls: [{ event: '[Cart] itemAdded', payload: { name: 'apple', price: 3 } }] },
   });
   const ambiguous = entries.find((entry) => (entry['cause'] as { confidence?: string } | undefined)?.confidence === 'ambiguous')!;
-  expect(await agent.call('get_change', { id: ambiguous.id })).toMatchObject({
+  expect(await agent.call('get_entry', { id: ambiguous.id })).toMatchObject({
     cause: {
       candidates: [
         { chain: 'catalog.search', calls: [{ store: 'catalog#1', method: 'search', args: ['pe'] }] },
@@ -60,7 +60,7 @@ test('an agent sees every change the demo app makes, with its cause and confiden
   // whystate, which the demo excludes from prebundling, from the app's bundle.
   // Only a real dev server names files this way, so seam 1 can't check it.
   const search = entries.find((entry) => entry.kind === 'change' && (entry['cause'] as { chain?: string } | undefined)?.chain === 'catalog.search')!;
-  const { stack } = (await agent.call('get_change', { id: search.id })) as { stack: string };
+  const { stack } = (await agent.call('get_entry', { id: search.id })) as { stack: string };
   const [first] = stack.split('\n');
   expect(stack).not.toMatch(/captureStack/);
   expect(first).not.toMatch(/@ngrx|@angular|ngx-whystate|vite[\\/]deps/);

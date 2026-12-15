@@ -147,9 +147,9 @@ export interface Agent {
   /** What the `whystate mcp` process has written to stderr so far. It is also echoed to the test's stderr. */
   stderr(): string;
   /**
-   * Polls `list_changes` (with `args`) until its entries match `expected`, then
+   * Polls `list_entries` (with `args`) until its entries match `expected`, then
    * returns them. Match each entry on `kind` and what it changed, not on its id,
-   * and take the ids for `at`, `since` and `get_change` from what this returns.
+   * and take the ids for `at`, `since` and `get_entry` from what this returns.
    * `poll` overrides `expect.poll`'s options, such as a longer `timeout` for a
    * wait on the app's reconnect.
    */
@@ -161,16 +161,26 @@ export interface Agent {
   close(): Promise<void>;
 }
 
-/** A `list_changes` entry, as far as tests read it. */
+/** A `list_entries` entry, as far as tests read it. */
 export interface Entry {
   id: number;
   kind: string;
   [field: string]: unknown;
 }
 
-/** The ids of a `list_changes` result, to compare with the ids of entries a test matched. */
-export function ids(entries: unknown): number[] {
-  return (entries as Entry[]).map((entry) => entry.id);
+/**
+ * The ids of a list of entries, or of a `list_entries` or `path_history`
+ * result, to compare with the ids of entries a test matched.
+ */
+export function ids(list: unknown): number[] {
+  return itemsOf(list).map((item) => item.id);
+}
+
+/** The entries of a `list_entries` result, or the items of a `path_history` one; a list as it is. */
+export function itemsOf(list: unknown): Entry[] {
+  if (Array.isArray(list)) return list as Entry[];
+  const { entries, items } = list as { entries?: Entry[]; items?: Entry[] };
+  return entries ?? items ?? [];
 }
 
 /**
@@ -230,7 +240,7 @@ export async function connectAgent(port: number, options: { cwd?: string; args?:
     async entries(expected, args = {}, poll = {}) {
       let entries: Entry[] = [];
       await expect
-        .poll(async () => (entries = (await call('list_changes', args)) as Entry[]), poll)
+        .poll(async () => (entries = ((await call('list_entries', args)) as { entries: Entry[] }).entries), poll)
         .toMatchObject(expected);
       return entries;
     },

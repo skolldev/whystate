@@ -18,7 +18,7 @@ const demoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
  */
 const cli = [process.execPath, '--conditions=source', join(dirname(require.resolve('whystate/package.json')), 'src', 'cli.ts')] as const;
 
-/** A `list_changes` entry, as far as the test reads it. */
+/** A `list_entries` entry, as far as the test reads it. */
 export interface Entry {
   id: number;
   kind: string;
@@ -28,7 +28,7 @@ export interface Entry {
 export interface Agent {
   /** Calls an MCP tool and returns its JSON result. Throws if the tool reports an error. */
   call(tool: string, args?: Record<string, unknown>): Promise<unknown>;
-  /** Polls `list_changes` (with `args`) until its entries match `expected`, then returns them. */
+  /** Polls `list_entries` (with `args`) until its entries match `expected`, then returns them. */
   entries(expected: Record<string, unknown>[], args?: Record<string, unknown>): Promise<Entry[]>;
 }
 
@@ -86,9 +86,15 @@ export const test = base.extend<Fixtures>({
         call,
         async entries(expected, args = {}) {
           let entries: unknown;
-          // Until the app connects, list_changes fails: the poll shows why.
+          // Until the app connects, list_entries fails: the poll shows why.
           await expect
-            .poll(async () => (entries = await call('list_changes', args).catch((error: Error) => error.message)))
+            .poll(
+              async () =>
+                (entries = await call('list_entries', args).then(
+                  (result) => (result as { entries: Entry[] }).entries,
+                  (error: Error) => error.message,
+                )),
+            )
             .toMatchObject(expected);
           return entries as Entry[];
         },
