@@ -1,1 +1,3 @@
-*.sh text eol=lf
+# Every text file is LF in the repo and in each checkout, whatever core.autocrlf says,
+# so tools that write LF on Windows leave no line-ending-only diffs.
+* text=auto eol=lf
