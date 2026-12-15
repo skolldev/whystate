@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { AddressInfo } from 'node:net';
 import { WebSocketServer, type RawData, type WebSocket } from 'ws';
 import { APP_SOCKET_PATH, CONFIDENCE_LEVELS, DAEMON_HOST, holdsOmitted, PROTOCOL_VERSION, type AppMessage, type JsonValue } from '@whystate/protocol';
-import { fitAnswer } from './fit.ts';
+import { fitAnswer, fitError } from './fit.ts';
 import { ENTRY_KINDS, QueryError, Sessions, type Condition, type EntryMatch } from './sessions.ts';
 import { errorMessage, type Health, type QueryRequest, type QueryResponse, type StopResponse } from './daemon-api.ts';
 
@@ -121,7 +121,7 @@ async function handleHttp(
       send(response, 200, (notice === undefined ? { result } : { result, notice }) satisfies QueryResponse);
     } catch (error) {
       if (!(error instanceof QueryError)) throw error;
-      send(response, 200, { error: error.message } satisfies QueryResponse);
+      send(response, 200, { error: fitError(error.message) } satisfies QueryResponse);
     }
     return;
   }

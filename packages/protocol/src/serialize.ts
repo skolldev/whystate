@@ -44,7 +44,7 @@ export const TAGGED_VALUES_GUIDE =
   '`{ $type: "Symbol", description }`. Class instances carry `$class`, the class name, next to their fields; an Error also has `name` and `message`. ' +
   'These are markers for what was not recorded: `{ $type: "Function", name }`, `{ $type: "Circular", path }` (the path of the enclosing value it refers back to, "" for the root), ' +
   '`{ $type: "Excluded" }` (left out by the store\'s `exclude` option) and `{ $type: "Unserializable", reason }` (reading it threw). ' +
-  '`{ $type: "Omitted", bytes }` marks a value left out of this answer for size: get_state with its path returns it, or more of it; ' +
+  '`{ $type: "Omitted", bytes }` marks a value left out of this answer for size: get_state with its path, and with the entry id as `at` for one in a list or diff item, returns it, or more of it; a payload or arguments left out cannot be fetched. ' +
   'with `start`, it is a value too long to show whole, and `start` its beginning.';
 
 /**

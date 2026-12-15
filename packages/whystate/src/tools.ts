@@ -274,7 +274,7 @@ export function tools(frontEnd: FrontEnd): Tool[] {
         ' ' +
         CAUSE_GUIDE_POINTER +
         ' ' +
-        'Without `since` it returns the newest `limit` matches; with `since`, the first `limit` matches after it. Use get_entry for the details of one, including the arguments of each call.',
+        'Without `since` it returns the newest `limit` matches that fit in one answer; with `since`, the first `limit` matches after it that fit, so passing the last id returned as `since` continues where it stopped. Use get_entry for the details of one, including the arguments of each call.',
       {
         ...entryFilters,
         limit: limit('entries'),
@@ -315,7 +315,7 @@ export function tools(frontEnd: FrontEnd): Tool[] {
         ' A change that touched the path is listed even if it left the value as it was, such as one that replaced a parent with an equal value. ' +
         'The store is one of the instances list_stores lists. A destroyed instance\'s history ends with its last change; list_stores says when it was destroyed. ' +
         'It is an error if the path has no value at any item, such as a misspelt path. ' +
-        'Without `since` it returns the newest `limit` items; with `since`, the first `limit` items after it, so the first item is left out when it is older than `since` or than the newest `limit` changes, and a `since` after the last item gives an empty list. ' +
+        'Without `since` it returns the newest `limit` items that fit in one answer; with `since`, the first `limit` items after it that fit, so the first item is left out when it is older than `since` or than the newest `limit` changes, and a `since` after the last item gives an empty list. ' +
         'Pass an item\'s id to get_entry for the change in full, or as `at` to get_state for the whole state then. ' +
         TAGGED_VALUES_POINTER,
       {
@@ -354,7 +354,7 @@ export function tools(frontEnd: FrontEnd): Tool[] {
           .unknown()
           .optional()
           .describe(
-            'Met when the value equals this one, any JSON value such as `7`, `"Rome"` or `null`, tagged as get_state returns values (see get_state\'s description), so a value get_state gave can be passed back, and NaN is passed tagged. Pass the value itself, not JSON inside a string. Compared by deep equality on the tagged form: the order of an object\'s keys does not count, the order of an array\'s items, a Map\'s entries or a Set\'s values does.',
+            'Met when the value equals this one, any JSON value such as `7`, `"Rome"` or `null`, tagged as get_state returns values (see get_state\'s description), so a value get_state gave can be passed back, and NaN is passed tagged; an `Omitted` marker is refused, so pass the value it stands for. Pass the value itself, not JSON inside a string. Compared by deep equality on the tagged form: the order of an object\'s keys does not count, the order of an array\'s items, a Map\'s entries or a Set\'s values does.',
           ),
         matches: z
           .string()

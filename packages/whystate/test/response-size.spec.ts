@@ -152,6 +152,12 @@ describe('the response cap', () => {
       expect(result.total).toBe(all.filter((entry) => entry.kind === 'created' || (entry['paths'] as string[] | undefined)?.includes('ticks')).length);
     });
 
+    it('keeps an error within the cap, even one that names a long input', async () => {
+      const error = await seam.agent.callError('get_state', { store: 'catalog', path: `missing${'x'.repeat(30_000)}` });
+      expect(error).toMatch(/^.*missing/);
+      expect(Buffer.byteLength(error)).toBeLessThanOrEqual(CAP);
+    });
+
     it('refuses an Omitted marker as find_first equals, and says to pass the value itself', async () => {
       const state = (await seam.agent.call('get_state', { store: 'catalog' })) as Record<string, unknown>;
       const error = await seam.agent.callError('find_first', { store: 'catalog', path: 'notes', equals: state['notes'] });

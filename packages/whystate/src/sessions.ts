@@ -20,7 +20,7 @@ import {
   type MethodCall,
   type GuessedCause,
 } from '@whystate/protocol';
-import { fitList, fitValue, large, type Large } from './fit.ts';
+import { fitList, fitValue, omittable, type Omittable } from './fit.ts';
 import { WHYSTATE_VERSION } from './version.ts';
 
 /** A query an agent made that can't be answered, e.g. an unknown session. Shown to the agent as is. */
@@ -398,8 +398,8 @@ export class Sessions {
       throw new QueryError(`${instance.id} has no value at ${path} at #${from}, nor ${to === undefined ? 'now' : `at #${to}`}.`);
     }
     const changes: DiffItem[] =
-      before === undefined ? [{ op: 'add', path: formatPath(segments), after: large(after!) }]
-      : after === undefined ? [{ op: 'remove', path: formatPath(segments), before: large(before) }]
+      before === undefined ? [{ op: 'add', path: formatPath(segments), after: omittable(after!) }]
+      : after === undefined ? [{ op: 'remove', path: formatPath(segments), before: omittable(before) }]
       : diff(before, after).map((operation) => diffItem(operation, before, segments));
     return { store: instance.id, diff: changes };
   }
@@ -488,7 +488,7 @@ export class Sessions {
     return page<HistoryItem>(
       [start, ...changes],
       paging,
-      (item) => withIsoTime('value' in item ? { ...item, value: large(item.value) } : item),
+      (item) => withIsoTime('value' in item ? { ...item, value: omittable(item.value) } : item),
       (total, items) => ({ total, items }),
     );
   }
@@ -518,13 +518,13 @@ export class Sessions {
 
     const index = firstMeeting(condition, [start, ...changes].map(valueOf));
     // The condition as it was understood, echoed in every answer.
-    const asked = 'matches' in condition ? { matches: condition.matches } : { equals: large(condition.equals) };
+    const asked = 'matches' in condition ? { matches: condition.matches } : { equals: omittable(condition.equals) };
     if (index === 0) {
-      return { found: 'already true' as const, ...asked, id: start.id, from: start.from, time: iso(start.time), value: large(valueOf(start)!) };
+      return { found: 'already true' as const, ...asked, id: start.id, from: start.from, time: iso(start.time), value: omittable(valueOf(start)!) };
     }
     if (index === -1) return { found: 'none' as const, ...asked, searchedFrom: start.id, changesTested: changes.length };
     const match = changes[index - 1]!;
-    return { found: 'change' as const, ...asked, id: match.id, time: iso(match.time), value: large(valueOf(match)!), cause: match.cause };
+    return { found: 'change' as const, ...asked, id: match.id, time: iso(match.time), value: omittable(valueOf(match)!), cause: match.cause };
   }
 
   /**
@@ -539,7 +539,7 @@ export class Sessions {
     if (entry.kind === 'event') {
       return {
         ...summarize(entry),
-        ...(entry.payload === undefined ? {} : { payload: large(entry.payload) }),
+        ...(entry.payload === undefined ? {} : { payload: omittable(entry.payload) }),
         ...(entry.cause === undefined ? {} : { origin: causeInFull(entry.cause) }),
       };
     }
@@ -1389,10 +1389,10 @@ function matchesLink(call: Call, filter: string): boolean {
 /** Each call as `get_entry` shows it: a method call's store, method and arguments, a `causedBy` label, or an event's type and payload. */
 function callsInFull(calls: Call[]) {
   return calls.map((call) =>
-    'method' in call ? { store: call.storeId, method: call.method, args: large(call.args) }
+    'method' in call ? { store: call.storeId, method: call.method, args: omittable(call.args) }
     : 'event' in call ?
       call.payload === undefined ? { event: call.event }
-      : { event: call.event, payload: large(call.payload) }
+      : { event: call.event, payload: omittable(call.payload) }
     : { label: call.label },
   );
 }
@@ -1411,7 +1411,7 @@ function callsOf(cause: Cause): Call[] {
 }
 
 /** One item of a diff, as `get_entry` and `diff` give it: a changed path with its value before and after. */
-type DiffItem = { op: JsonPatchOperation['op']; path: string; before?: Large; after?: Large };
+type DiffItem = { op: JsonPatchOperation['op']; path: string; before?: Omittable; after?: Omittable };
 
 /**
  * The diff item for a patch operation applied to `before`, the value at
@@ -1422,8 +1422,8 @@ function diffItem(operation: JsonPatchOperation, before: JsonValue, prefix: stri
   return {
     op: operation.op,
     path: formatPath([...prefix, ...inner]),
-    ...(operation.op === 'add' ? {} : { before: large(lookup(before, inner) ?? null) }),
-    ...(operation.op === 'remove' ? {} : { after: large(operation.value) }),
+    ...(operation.op === 'add' ? {} : { before: omittable(lookup(before, inner) ?? null) }),
+    ...(operation.op === 'remove' ? {} : { after: omittable(operation.value) }),
   };
 }
 
