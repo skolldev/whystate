@@ -25,7 +25,6 @@ const CartStore = signalStore(
     clear(): void {
       patchState(store, { items: [], total: 0 });
     },
-    // Calls through `this`, the store instance, so the nested call is a wrapped one.
     replaceAll(items: { name: string; price: number }[]): void {
       this.clear();
       for (const item of items) this.addItem(item.name, item.price);
@@ -46,7 +45,6 @@ const OrderStore = signalStore(
   withWhyState('order'),
 );
 
-// A mistake whystate warns about: methods defined after withWhyState() aren't wrapped.
 const CounterStore = signalStore(
   { providedIn: 'root' },
   withState({ count: 0 }),
@@ -58,8 +56,6 @@ const CounterStore = signalStore(
   })),
 );
 
-// What a release of @ngrx/signals that builds the store differently could do:
-// the store instance ends up with the methods it had before withWhyState().
 function dropWrappers<Input extends SignalStoreFeatureResult>(
   feature: SignalStoreFeature<Input, EmptyFeatureResult>,
 ): SignalStoreFeature<Input, EmptyFeatureResult> {
@@ -77,15 +73,11 @@ const LegacyStore = signalStore(
   dropWrappers(withWhyState('legacy')),
 );
 
-// What a release of @ngrx/signals that puts members on the store instance
-// without assigning them (Object.defineProperty, a spread) would do: the
-// wrappers reach the instance, but withWhyState()'s probe never sees it.
 function hideFromProbe<Input extends SignalStoreFeatureResult>(
   feature: SignalStoreFeature<Input, EmptyFeatureResult>,
 ): SignalStoreFeature<Input, EmptyFeatureResult> {
   return (store) => {
     const result = feature(store);
-    // Drops the symbol-keyed props, here only withWhyState()'s probe: to the probe, the same as never being assigned to the instance.
     const props = Object.fromEntries(Object.entries(result.props)) as typeof result.props;
     return { ...result, props };
   };
@@ -102,7 +94,6 @@ const UnprobedStore = signalStore(
   hideFromProbe(withWhyState('unprobed')),
 );
 
-// Two withWhyState() features on one store: the second wraps the first's wrappers.
 const TwiceRecordedStore = signalStore(
   { providedIn: 'root' },
   withState({ count: 0 }),
@@ -211,10 +202,6 @@ describe('causes', () => {
     ]);
   });
 
-  // withWhyState() replaces each earlier method with a wrapper of the same name
-  // in NgRx's internal list of members, which the store instance is built from.
-  // If NgRx changes how it builds the instance or replaces a member that reuses
-  // a name, this fails.
   it('replaces each method with a wrapper under its own name, without NgRx warning about overridden members', async () => {
     const warn = vi.spyOn(console, 'warn');
     const cart = TestBed.inject(CartStore);

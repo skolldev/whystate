@@ -6,21 +6,6 @@ import { DaemonClient, errorMessage } from './daemon-api.ts';
 import { jsonSchemaOf, MCP_FRONT_END, parseInput, tools, type Tool } from './tools.ts';
 import { WHYSTATE_VERSION } from './version.ts';
 
-/**
- * Serves the tools (`tools.ts`) over MCP on stdio. Holds no data: every tool
- * call is forwarded to the daemon, which is started in the background if it
- * isn't running (ADR 21). Tools that change the app aren't served (ADR 4);
- * none exist yet, and the flag that turns them on comes with the first one.
- *
- * It answers `tools/list` and checks inputs itself, rather than through the
- * SDK's `McpServer`, so that the schemas agents read are the registry's
- * (`jsonSchemaOf`) and inputs are read as `whystate query` reads them
- * (`parseInput`).
- *
- * `maxEntries` is the log cap of a daemon this process starts. A daemon that
- * was already running keeps its own; if `maxEntries` was given, one line on
- * stderr says so (stdout carries MCP).
- */
 export async function serveMcp(port: number, { maxEntries }: { maxEntries?: number } = {}): Promise<void> {
   const daemon = new DaemonClient(port, { maxEntries });
   const server = new Server({ name: 'whystate', version: WHYSTATE_VERSION }, { capabilities: { tools: {} } });
@@ -32,10 +17,6 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
     annotations: tool.annotations,
   }));
 
-  /**
-   * Shows a tool's result, or its error, to the agent: the result as one block
-   * of compact JSON, always first, then the daemon's notice, if any, as a second block.
-   */
   const call = async (tool: Tool, args: Record<string, unknown>): Promise<CallToolResult> => {
     try {
       const { result, notice } = await tool.run(args, (name, input) => daemon.answer(name, input));
@@ -58,7 +39,6 @@ export async function serveMcp(port: number, { maxEntries }: { maxEntries?: numb
 
   await server.connect(new StdioServerTransport());
 
-  // Start the daemon now rather than on the first tool call, so apps can connect to it.
   daemon.ensureRunning().then(
     (alreadyRunning) => {
       if (alreadyRunning && maxEntries !== undefined) {

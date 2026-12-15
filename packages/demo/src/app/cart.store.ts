@@ -13,12 +13,6 @@ export const cartEvents = eventGroup({
   },
 });
 
-/**
- * The store using the events plugin: its items change only in `withReducer`
- * handlers, so each of those changes has its event as its `exact` cause.
- * `checkout` is a method that calls into the catalog and dispatches an event,
- * so its changes show nested chains.
- */
 export const CartStore = signalStore(
   { providedIn: 'root' },
   withState({ items: [] as Product[], total: 0, orders: 0 }),

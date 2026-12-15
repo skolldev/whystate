@@ -1,11 +1,3 @@
-// Fails if the packed whystate package doesn't work where a user installs it.
-// Packs it, installs the tarball with npm into a temporary project outside the
-// workspace, starts the daemon from there, connects `whystate mcp` to it and
-// checks the tools it lists. The expected tool list comes from the CLI's
-// sources, so a new tool needs no change here. The tarball must also hold
-// LICENSE and README.md at its root, and its package.json the repository npm's
-// provenance needs and the same version as ngx-whystate.
-// Builds the package first. Run by CI after `pnpm check` (docs/agents/testing.md).
 import type { ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -24,7 +16,6 @@ function fail(step: string, detail = ''): never {
   throw new CheckFailed(`${name}: ${step}${detail ? `\n${detail.trim()}` : ''}`);
 }
 
-/** Runs a command to completion, failing the check with its output if it fails. */
 function run(step: string, command: string, args: string[], cwd: string): string {
   const result = spawnSync(command, args, { cwd, encoding: 'utf8' });
   if (result.error) fail(`${step} failed: ${command} did not run: ${result.error.message}`);
@@ -42,7 +33,6 @@ function start(command: string, args: string[], cwd: string): { child: ReturnTyp
   return { child, stderr: () => stderr };
 }
 
-/** Starts the daemon on a free port and returns the port it prints. */
 async function startDaemon(bin: string, cwd: string): Promise<number> {
   const { child, stderr } = start(bin, ['--port', '0'], cwd);
   let stdout = '';
@@ -64,11 +54,6 @@ async function startDaemon(bin: string, cwd: string): Promise<number> {
   });
 }
 
-/**
- * Speaks MCP over stdio to a `whystate mcp` process, by hand, so the check
- * needs nothing installed beyond the package under test. Returns the names of
- * the tools it lists, after a `list_sessions` call proves it reaches the daemon.
- */
 async function listTools(label: string, command: string, args: string[], cwd: string): Promise<string[]> {
   const { child, stderr } = start(command, args, cwd);
   const pending = new Map<number, { answer: (message: JsonRpcAnswer) => void; abort: (why: string) => void }>();
@@ -122,7 +107,6 @@ async function listTools(label: string, command: string, args: string[], cwd: st
   };
 
   await request('initialize', {
-    // An MCP protocol revision the SDK speaks; the server answers with the one it picks.
     protocolVersion: '2025-06-18',
     capabilities: {},
     clientInfo: { name, version: '0.0.0' },
@@ -147,18 +131,14 @@ interface JsonRpcAnswer {
 }
 
 async function check(): Promise<void> {
-  // Build first, so the tarball holds what the sources say, even after a local edit.
   run('pnpm build', 'pnpm', ['run', 'build'], packageDir);
 
-  // pnpm pack, not npm pack: it turns workspace: versions into real ones, as publishing does.
   run('pnpm pack', 'pnpm', ['pack', '--pack-destination', scratch], packageDir);
   const tarball = packedTarball(scratch);
 
-  // The build copies them from the repo root; MIT needs the notice, and npm shows the README.
   const missing = missingFiles(tarball, ['LICENSE', 'README.md']);
   if (missing.length > 0) fail(`the whystate tarball has no ${missing.join(' or ')} at its root`);
 
-  // ngx-whystate is packed by its own half; packing keeps the version, so its source's is the one it publishes.
   const releaseProblems = packedManifestProblems(tarball, 'packages/whystate', {
     folder: 'packages/ngx-whystate',
     manifest: JSON.parse(readFileSync(join(packageDir, '../ngx-whystate/package.json'), 'utf8')),

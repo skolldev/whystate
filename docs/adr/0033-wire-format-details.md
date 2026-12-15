@@ -1,0 +1,25 @@
+# 33. Wire format details: messages, values and patches
+
+Status: accepted (2026-12-15)
+
+Decisions about `@whystate/protocol` that stood in code comments until ADR 31. ADR 7 covers serialization and ADR 14 covers patches.
+
+## Messages (`messages.ts`)
+- `PROTOCOL_VERSION` is bumped on every breaking change to a message. The daemon refuses an app that speaks another version.
+- The daemon listens on loopback only.
+- `resumed` marks a `store-created` sent again after a dropped connection. A daemon that still has the instance in that state ignores it. Otherwise the announcement replaces the instance, as when the daemon restarted or the app's buffer dropped changes.
+- The line `true satisfies Exclude<…> extends never ? true : false` after a list such as `CONFIDENCE_LEVELS` or `ENTRY_KINDS` fails to compile when the list misses a member of its union.
+
+## Values (`serialize.ts`)
+- Serializing never throws. A value that can't be read becomes an `Unserializable` marker on its own, and the rest of the state is kept.
+- Only a reference back to an enclosing value is `Circular`. A value reached twice by different routes is written twice.
+- `-0` is written as `0`, as JSON does. Keeping it would log a change from `0` that shows as no change.
+- Fields that are `undefined` are left out, as JSON leaves them.
+- Paths follow the serialized shape, so a `Map`'s values are at `entries[*][1]`.
+- Objects are built with `Object.create(null)`, so an own `__proto__` key is kept like any other.
+
+## Patches (`json-patch.ts`)
+- Every key in a patch is an own property, `__proto__` included. `applyPatch` uses `Object.defineProperty`, because assigning `__proto__` would call the prototype's setter. `clone` goes through `JSON.parse`, which also makes own keys, and means a later patch never mutates an earlier message.
+- A patch that names an array element that isn't there is refused, not applied at another index.
+- **Arrays:** removes come first, highest index first, then adds, lowest first. Each remove then names the index its element had before the change, and each add the index it has after.
+- An array is replaced whole when the run of elements it keeps is shorter than what is removed or what is added. One replace is then about as small, and lists one path instead of one per element.

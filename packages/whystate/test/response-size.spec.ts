@@ -3,22 +3,18 @@ import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { readFixture, useSeamThree, type Entry } from './harness.ts';
 
-/** The most bytes of compact JSON any one response holds (ADR 30). */
 const CAP = 20_000;
 
-/** The size of a value as compact JSON, as the cap and an `Omitted` marker count it. */
 const bytesOf = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
 
 const omitted = (bytes: number) => ({ $type: 'Omitted', bytes });
 
-/** The value of `notes` in the `large` fixture, and of each product's description after `load`. */
 const NOTES = 'notes '.repeat(4000);
 
 describe('the response cap', () => {
   describe('on the large fixture', () => {
     const seam = useSeamThree('large');
 
-    /** The fixture's entries, by what they did. */
     async function entries() {
       const all = await seam.entries();
       const change = (chain: string) => all.find((entry) => entry.kind === 'change' && (entry['cause'] as { chain?: string }).chain === chain)!;
@@ -66,7 +62,6 @@ describe('the response cap', () => {
       const state = (await seam.agent.call('get_state', { store: 'catalog' })) as Record<string, unknown>;
       expect(state).toEqual({ products: { $type: 'Omitted', bytes: expect.any(Number) }, notes: omitted(bytesOf(NOTES)), ticks: 130 });
 
-      // The value at a marker's path is shown, with its own largest values as markers until it fits.
       const products = (await seam.agent.call('get_state', { store: 'catalog', path: 'products' })) as unknown[];
       expect(products).toHaveLength(40);
       expect(bytesOf(products)).toBeLessThanOrEqual(CAP);
@@ -75,7 +70,6 @@ describe('the response cap', () => {
       expect(shown.length).toBeGreaterThan(0);
       expect(left).not.toBe(-1);
       expect(shown[0]).toEqual({ name: 'first', description: expect.stringMatching(/^v2 lorem ipsum/) });
-      // Each marker's size is its value's, which its path gives in full.
       const full = await Promise.all(products.map((_, index) => seam.agent.call('get_state', { store: 'catalog', path: `products[${index}]` })));
       expect(full[left]).toEqual({ name: `product ${left}`, description: expect.stringMatching(/^v2 lorem ipsum/) });
       expect(products[left]).toEqual(omitted(bytesOf(full[left])));
@@ -100,7 +94,6 @@ describe('the response cap', () => {
       expect(history.items.map((item) => item.id)).toEqual([created.id, imported.id, load.id, rename.id]);
       expect(history.items[0]!.value).toEqual([]);
       for (const item of history.items.slice(1)) expect(item.value).toEqual({ $type: 'Omitted', bytes: expect.any(Number) });
-      // Its path, at its id, gives the value.
       const atLoad = await seam.agent.call('get_state', { store: 'catalog', path: 'products[3]', at: load.id });
       expect(atLoad).toEqual({ name: 'product 3', description: expect.stringMatching(/^v2 /) });
     });
@@ -116,7 +109,6 @@ describe('the response cap', () => {
       expect(newest.entries.length).toBeGreaterThan(50);
       expect(newest.entries).toEqual(all.slice(-newest.entries.length));
 
-      // Paging forward from the last id returned skips nothing.
       const paged: Entry[] = [];
       let since = 0;
       for (;;) {
@@ -184,7 +176,6 @@ describe('the response cap', () => {
     const seam = useSeamThree();
 
     it('cuts it when no value inside it is worth replacing, and says so in the marker', async () => {
-      // The large fixture, with `notes` written as an array of 5,000 numbers rather than a string.
       const document = readFixture('large') as { entries: { kind: string; patch?: { path: string; value?: unknown }[] }[] };
       const readings = Array.from({ length: 5000 }, (_, index) => 10_000 + index);
       const write = document.entries.find((entry) => entry.kind === 'change' && entry.patch?.[0]?.path === '/notes')!;

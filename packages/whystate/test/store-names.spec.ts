@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { useSeamThree, type Entry } from './harness.ts';
 
-// A store name follows the store's instances across reloads, as one history (#232).
 describe('a store name', () => {
   const seam = useSeamThree('reloads');
 
-  /** The log's entries, matched by kind and store, in order. */
   async function matched() {
     const entries = await seam.entries();
     const one = (kind: string, store?: string): Entry =>
@@ -30,12 +28,10 @@ describe('a store name', () => {
         { id: dusk.id, kind: 'change', time: dusk.time, value: 'dusk', cause: { confidence: 'exact', chain: 'settings.setTheme' } },
       ],
     });
-    // since and limit page across the instances.
     expect(await seam.agent.call('path_history', { store: 'settings', path: 'theme', since: day.id, limit: 1 })).toEqual({
       total: 2,
       items: [{ id: secondCreated.id, kind: 'created', time: secondCreated.time, value: 'day' }],
     });
-    // An instance id still means that instance alone.
     expect(await seam.agent.call('path_history', { store: 'settings#2', path: 'theme' })).toMatchObject({
       total: 2,
       items: [{ id: secondCreated.id, kind: 'created' }, { id: dusk.id, kind: 'change' }],
@@ -65,7 +61,6 @@ describe('a store name', () => {
       time: secondCreated.time,
       value: 'closed',
     });
-    // At the start of the search it is still already true.
     expect(await seam.agent.call('find_first', { store: 'settings', path: 'panel', equals: 'closed' })).toMatchObject({
       found: 'already true',
       from: 'created',

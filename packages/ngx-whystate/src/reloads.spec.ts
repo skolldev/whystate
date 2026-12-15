@@ -15,7 +15,6 @@ const CartStore = signalStore(
   withWhyState('cart'),
 );
 
-/** What the settings store keeps across page loads, as an app keeps it in `localStorage`. */
 let savedTheme = 'night';
 
 const SettingsStore = signalStore(
@@ -37,25 +36,21 @@ class NoteComponent {
   readonly note = inject(NoteStore);
 }
 
-/** See `reconnect` in `offline.spec.ts`: a wait on the app's reconnect allows its longest backoff. */
 const reconnect = { timeout: 20_000 };
 
 describe('reloads', () => {
   const seam = useSeamOne({ provide: false });
 
-  /** Starts the app in this tab and returns its cart. */
   function openApp(url = seam.daemon.url) {
     TestBed.configureTestingModule({ providers: [provideWhyState({ url })] });
     return TestBed.inject(CartStore);
   }
 
-  /** Reloads the tab: tears the app down and boots it again, keeping session storage. */
   function reload(url = seam.daemon.url) {
     TestBed.resetTestingModule();
     return openApp(url);
   }
 
-  /** Opens the app, adds 1, reloads and adds 2: returns the entries up to the reloaded cart's change. */
   async function changeAndReload() {
     openApp().add(1);
     await seam.agent.entries([{ kind: 'created' }, { kind: 'change' }]);
@@ -83,7 +78,6 @@ describe('reloads', () => {
 
   it('follows a store name across reloads, to a change made before them', async () => {
     savedTheme = 'night';
-    /** Opens the app in this tab and returns its settings, restored from the saved theme. */
     const openSettings = () => {
       TestBed.configureTestingModule({ providers: [provideWhyState({ url: seam.daemon.url })] });
       return TestBed.inject(SettingsStore);

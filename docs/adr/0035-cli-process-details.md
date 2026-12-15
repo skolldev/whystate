@@ -1,0 +1,26 @@
+# 35. How the CLI's processes start, stop and answer
+
+Status: accepted (2026-12-15)
+
+Decisions about `packages/whystate/src` that stood in code comments until ADR 31. ADR 21 covers how agents connect.
+
+## Exiting and stopping
+- A command that has called the daemon fails by setting `process.exitCode = 1`, never with `process.exit(1)`. `fetch`'s connection may still be closing, and exiting under it aborts Node on Windows (0xC0000409). Node exits by itself once the close is done.
+- `POST /stop` calls `server.close()` before it answers, so the port is free once the answer arrives. The request that asked is among the ones `close()` waits for.
+- `server.close()` closes only the connections idle at that moment. While closing, idle connections are closed again after each response, so a keep-alive connection such as an MCP process's can't keep the daemon alive.
+- `whystate stop` stops a daemon of any protocol version, so one that no longer matches the MCP server can be replaced. A daemon that goes away between the health check and the stop counts as not running.
+
+## Starting
+- `whystate mcp` starts the daemon at once, not on the first tool call, so that apps can connect to it.
+- The daemon is spawned with this process's `argv[1]` and `execArgv`, which carries flags such as `--conditions=source`.
+
+## The daemon's HTTP API
+- `GET /health` tells a whystate daemon apart from anything else on the port.
+- `POST` requests must have the content type `application/json`. A browser then sends a CORS preflight, which the daemon never answers, so a web page can't query or stop it.
+
+## Tools and their inputs
+- The MCP server answers `tools/list` and checks inputs itself instead of through the SDK's `McpServer`. Agents then read the registry's own schemas, and `whystate mcp` and `whystate query` read inputs the same way.
+- The schemas leave out `$schema` and the safe-integer bounds zod puts on every integer. Neither tells an agent anything.
+- `null` or an empty list for an optional input counts as omitted, since some clients send one for every input they don't use. `find_first`'s `equals` keeps its `null`, which is a value to look for. An input the tool doesn't have is refused, so that a renamed one isn't silently ignored.
+- A result is one block of compact JSON, always first. A notice from the daemon is a second block.
+- In `whystate query`, a value that should be an integer and isn't stays a string, so that the schema names the mistake. Zod's messages name inputs by key, and the command rewrites them to the flags the person typed.

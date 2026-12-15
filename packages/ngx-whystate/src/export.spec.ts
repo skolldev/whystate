@@ -45,11 +45,6 @@ interface Session {
   exportedAt?: string;
 }
 
-/**
- * Everything the log tools say about a session: its stores, its whole log,
- * each entry in full, and each store instance's state now and at every entry
- * (or that there is none). Without `session`, the tools' default session.
- */
 async function answers(agent: Agent, session?: string) {
   const inSession = session === undefined ? {} : { session };
   const stores = (await agent.call('list_stores', { includeDestroyed: true, ...inSession })) as { id: string; destroyedAt: string | null }[];
@@ -104,7 +99,6 @@ describe('export and import', () => {
   }
 
   it('imports a session that answers every log tool as the live one did, with the same entry ids', async () => {
-    // A short log, so the oldest entries are dropped before the export and its oldest entry has a state before it.
     await seam.restart({ maxEntries: 8 });
     const cart = openApp({ snapshotEvery: 2 });
     cart.addItem('apple', 3);
@@ -135,11 +129,9 @@ describe('export and import', () => {
     expect(imported.session).not.toBe(exported.session);
     expect(await answers(seam.agent, imported.session)).toEqual(live);
 
-    // A daemon with no live session answers from the most recently imported one by default.
     await seam.restart({});
     await importFrom(exported.path);
     expect(await answers(seam.agent)).toEqual(live);
-    // With no live session, the newest import is the default.
     expect(await sessions()).toMatchObject([{ imported: true, default: true, connected: false }]);
   });
 
@@ -182,7 +174,6 @@ describe('export and import', () => {
       expect.objectContaining({ id: second.session, imported: true, exportedAt, connected: false, default: false }),
       expect.objectContaining({ id: first.session, imported: true, exportedAt, connected: false, default: false }),
     ]);
-    // With a live session, tools still default to it.
     cart.addItem('pear', 4);
     await expect.poll(() => seam.agent.call('get_state', { store: 'cart', path: 'total' })).toBe(7);
   });
@@ -266,7 +257,6 @@ describe('export and import', () => {
     const live = await answers(seam.agent);
     await exportTo('bug.whystate.json');
 
-    // The file is relative to the command's working directory.
     const run = await runCli(['import', 'bug.whystate.json', '--port', String(seam.daemon.port)], { cwd: dir });
 
     expect(run).toEqual({ code: 0, stdout: expect.stringMatching(/^\S+\n$/), stderr: '' });
@@ -302,7 +292,6 @@ describe('export and import', () => {
     expect(notExport).toMatchObject({ code: 1, stdout: '' });
     expect(notExport.stderr).toContain('not a whystate export');
 
-    // With no daemon on the port, it says so, and starts none: a new daemon would have no app to serve.
     const idle = String(await freePort());
     const noDaemon = await importing('current.json', idle);
     expect(noDaemon).toMatchObject({ code: 1, stdout: '' });
@@ -328,7 +317,6 @@ describe('export and import', () => {
     const before = await seam.agent.call('list_entries', { session });
     TestBed.resetTestingModule();
 
-    // A tab that somehow carries the imported session's id.
     sessionStorage.setItem('whystate.sessionId', session);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     try {

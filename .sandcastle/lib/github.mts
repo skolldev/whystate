@@ -1,7 +1,5 @@
 import { sh } from "./shell.mts";
 
-// Every GitHub write in the flow goes through this file, on the host (ADR 0026).
-
 async function gh(args: string[], input?: string): Promise<string> {
   return (await sh("gh", args, { input })).stdout;
 }
@@ -10,7 +8,6 @@ async function ghJson<T>(args: string[]): Promise<T> {
   return JSON.parse(await gh(args)) as T;
 }
 
-/** gh api, returning undefined on 404. */
 async function ghApiMaybe<T>(path: string): Promise<T | undefined> {
   const r = await sh("gh", ["api", path], { allowFailure: true });
   if (r.code !== 0) {
@@ -40,10 +37,6 @@ export async function me(): Promise<string> {
   return (await gh(["api", "user", "--jq", ".login"])).trim();
 }
 
-/**
- * Workable tickets: open, ready-for-agent, unassigned, no open native blockers,
- * no sub-issues (spec parents). Oldest first.
- */
 export async function workableTickets(): Promise<IssueRef[]> {
   const listed = await ghJson<(IssueRef & { assignees: unknown[] })[]>([
     "issue", "list", "--state", "open", "--label", LABEL.ready,
@@ -62,7 +55,6 @@ export async function workableTickets(): Promise<IssueRef[]> {
   return workable.sort((a, b) => a.number - b.number);
 }
 
-/** Tickets the flow claimed (ready-for-agent and assigned to us). */
 export async function claimedTickets(login: string): Promise<number[]> {
   const listed = await ghJson<{ number: number }[]>([
     "issue", "list", "--state", "open", "--label", LABEL.ready,
@@ -89,7 +81,6 @@ export interface IssueComment {
   createdAt: string;
 }
 
-/** A ticket's comments, oldest first. */
 export async function comments(n: number): Promise<IssueComment[]> {
   return (await ghJson<{ comments: IssueComment[] }>(["issue", "view", String(n), "--json", "comments"])).comments;
 }
@@ -110,7 +101,6 @@ export async function comment(n: number, body: string): Promise<void> {
   await gh(["issue", "comment", String(n), "--body-file", "-"], body);
 }
 
-/** Create an issue and return its number. */
 export async function createIssue(title: string, body: string, labels: string[]): Promise<number> {
   const args = ["issue", "create", "--title", title, "--body-file", "-"];
   for (const l of labels) args.push("--label", l);
@@ -136,15 +126,14 @@ export async function findOpenPr(branch: string): Promise<number | undefined> {
 export interface Check {
   name?: string;
   context?: string;
-  status?: string; // CheckRun: QUEUED | IN_PROGRESS | COMPLETED
-  conclusion?: string; // CheckRun: SUCCESS | FAILURE | ...
-  state?: string; // StatusContext: SUCCESS | FAILURE | PENDING | ERROR
+  status?: string;
+  conclusion?: string;
+  state?: string;
 }
 
 export interface PrStatus {
   state: "OPEN" | "CLOSED" | "MERGED";
   mergeable: "MERGEABLE" | "CONFLICTING" | "UNKNOWN";
-  /** BEHIND: main has moved, and branch protection only merges up-to-date branches. */
   mergeStateStatus: "BEHIND" | "BLOCKED" | "CLEAN" | "DIRTY" | "DRAFT" | "HAS_HOOKS" | "UNKNOWN" | "UNSTABLE";
   headRefOid: string;
   statusCheckRollup: Check[];
@@ -169,7 +158,6 @@ export function checksVerdict(checks: Check[]): ChecksVerdict {
   return "green";
 }
 
-/** The tail of the failed jobs' logs for the latest run on a commit. */
 export async function failedLog(headSha: string, tailLines = 300): Promise<string> {
   const runs = await ghJson<{ databaseId: number; conclusion: string }[]>([
     "run", "list", "--commit", headSha, "--json", "databaseId,conclusion", "--limit", "20",

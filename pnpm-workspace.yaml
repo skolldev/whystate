@@ -2,20 +2,12 @@ packages:
   - packages/*
   - tools/*
 
-# Dependency build scripts are decided here, so installs behave the same in
-# the sandbox and in CI. See docs/agents/testing.md.
 onlyBuiltDependencies:
   - esbuild
-# Optional native speed-ups for the Angular CLI; everything works without them.
 ignoredBuiltDependencies:
   - '@parcel/watcher'
   - lmdb
   - msgpackr-extract
-# One version each of the packages @angular/build pins exactly, so its peers
-# (vite's sass, @angular/cli's chokidar) have one candidate. With two, pnpm
-# picks per importer in an order that differs between runs, and CI's lockfile
-# check fails on a lockfile nobody changed. `pnpm lint` fails unless each equals
-# @angular/build's pin (tools/lint/angular-build-pins.ts), and says what to set.
 overrides:
   sass: 1.108.2
   sass-embedded: 1.108.2

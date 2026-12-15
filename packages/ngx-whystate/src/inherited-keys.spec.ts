@@ -3,12 +3,10 @@ import { patchState, signalStore, withMethods, withState } from '@ngrx/signals';
 import { withWhyState } from './public-api';
 import { useSeamOne } from './testing/harness';
 
-/** Keys an object inherits from `Object.prototype` are plain keys in a store's state. */
 const ApiStore = signalStore(
   { providedIn: 'root' },
   withState({ response: {} as Record<string, unknown>, labels: {} as Record<string, string> }),
   withMethods((store) => ({
-    /** Like a server response: `JSON.parse` makes `__proto__` an own key. */
     receive(body: string): void {
       patchState(store, { response: JSON.parse(body) as Record<string, unknown> });
     },
@@ -36,7 +34,6 @@ describe('keys named like Object.prototype members', () => {
       { kind: 'change', paths: ['response.__proto__.x'] },
     ]);
 
-    // Compared as JSON text: an object literal's `__proto__` would set its prototype.
     const response = async (at: number) => JSON.stringify(await seam.agent.call('get_state', { store: 'api', at, path: 'response' }));
     expect(await response(received!.id)).toBe('{"__proto__":{"x":1}}');
     expect(await response(changed!.id)).toBe('{"__proto__":{"x":2}}');

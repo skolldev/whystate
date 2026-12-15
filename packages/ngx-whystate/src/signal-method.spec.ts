@@ -4,7 +4,6 @@ import { patchState, signalMethod, signalStore, withMethods, withState } from '@
 import { withWhyState } from './public-api';
 import { useSeamOne } from './testing/harness';
 
-/** A store whose only method is a `signalMethod`. */
 const CounterStore = signalStore(
   { providedIn: 'root' },
   withState({ count: 0 }),
@@ -14,9 +13,6 @@ const CounterStore = signalStore(
   withWhyState('counter'),
 );
 
-// The README's "When the cause is unknown" relies on these: NgRx runs a
-// signalMethod's function within the call for a plain value, but from an
-// effect, later, for a signal.
 describe('signalMethod', () => {
   const seam = useSeamOne();
 

@@ -7,7 +7,6 @@ import { ids, useSeamOne } from './testing/harness';
 
 const reset = event('[Fleet] reset', type<{ speed: number }>());
 
-// Unprotected, so a test can write to it from outside, as a sampler would.
 const FleetStore = signalStore(
   { providedIn: 'root', protectedState: false },
   withState({ speed: 0, heading: 0 }),

@@ -23,7 +23,6 @@ import {
 import { fitList, fitValue, omittable, type Omittable } from './fit.ts';
 import { WHYSTATE_VERSION } from './version.ts';
 
-/** A query an agent made that can't be answered, e.g. an unknown session. Shown to the agent as is. */
 export class QueryError extends Error {}
 
 interface Session {
@@ -31,26 +30,14 @@ interface Session {
   url: string | undefined;
   firstSeenAt: number;
   lastActiveAt: number;
-  /** When the daemon last heard that the app's tab got focus; undefined if it never did. Not exported. */
   lastFocusedAt: number | undefined;
-  /** Open sockets bound to this session. A reloading tab briefly has two. */
   sockets: number;
-  /** The page load the last `hello` came from, if the app sent one: another one means the tab reloaded. */
   pageId: string | undefined;
-  /** The current instance for each store id. An instance with the same id replaces it. */
   stores: Map<string, StoreInstance>;
-  /** Every instance the log may still need, including ones another instance with the same id replaced. */
   instances: StoreInstance[];
-  /**
-   * The event log, by id, oldest first. Over the cap, each source loses its
-   * oldest entries first, so ids can have gaps.
-   */
   log: Map<number, LogEntry>;
-  /** The entries of each source (see {@link sourceOf}), oldest first; a source with none has no key. */
   sources: Map<string, LogEntry[]>;
-  /** The id of the newest entry ever recorded; 0 before the first. */
   lastEntryId: number;
-  /** Set for an imported session, which is read-only: no app connects to it. */
   imported: { exportedAt: number; order: number } | undefined;
 }
 
@@ -58,56 +45,38 @@ interface StoreInstance {
   id: string;
   name: string;
   instance: number;
-  /** The component that provides the store, for stores scoped to a component. */
   component: string | undefined;
   createdAt: number;
   destroyedAt: number | undefined;
-  /** The id of the log entry that records its destruction. */
   destroyedEntry: number | undefined;
   state: JsonValue;
-  /** The id of the log entry that records its creation: it exists from there on. */
   createdEntry: number;
-  /** The newest entry id when an instance with the same id replaced it; undefined while it is current. */
   replacedAfter: number | undefined;
-  /** Its state as of entry `baseEntry`, just before its oldest change still in the log. Advances as the cap drops changes. */
   base: JsonValue;
-  /** The entry `base` is the state after: its creation, or its newest change the cap dropped. Its state is known from there on. */
   baseEntry: number;
-  /** How many of its entries the log still holds. */
   kept: number;
 }
 
-/**
- * One entry of the event log. Changes, the creation and destruction of store
- * instances, navigations, NgRx events and reloads share one sequence of ids, so `at`
- * and `since` take any of them.
- */
 type LogEntry = Change | Lifecycle | Navigation | EventEntry | Reload;
 
-/** One recorded change: a `patchState` on a store instance. */
 interface Change {
   kind: 'change';
   id: number;
   store: StoreInstance;
   time: number;
   patch: JsonPatch;
-  /** The full state after the change, on the app's periodic snapshots. */
   state: JsonValue | undefined;
   stack: string;
-  /** The app's route when the change happened. */
   route: string | undefined;
   cause: Cause;
-  /** The array elements its patch moved to another index (see {@link movedElements}). Not exported: an import works it out again. */
   moved: MovedElements[];
 }
 
-/** An array's elements from `from` on, which a change moved to other indices by adding or removing an element before them. */
 interface MovedElements {
   array: string[];
   from: number;
 }
 
-/** A store instance was created or destroyed. */
 interface Lifecycle {
   kind: 'created' | 'destroyed';
   id: number;
@@ -115,7 +84,6 @@ interface Lifecycle {
   time: number;
 }
 
-/** The app's router moved to `route`, a URL after redirects. */
 interface Navigation {
   kind: 'navigation';
   id: number;
@@ -123,59 +91,37 @@ interface Navigation {
   route: string;
 }
 
-/**
- * The tab reloaded: a new page load of the session said hello. Its `destroyed`
- * entries for the instances that died with the old page follow it.
- */
 interface Reload {
   kind: 'reload';
   id: number;
   time: number;
-  /** The page the reloaded app runs on, if known. */
   url: string | undefined;
 }
 
-/** An NgRx event was dispatched. */
 interface EventEntry {
   kind: 'event';
   id: number;
   time: number;
-  /** The event's type, such as `[Cart] itemAdded`. */
   event: string;
   payload: JsonValue | undefined;
-  /** Its guessed origin, for an event dispatched outside any method while async methods were in flight (ADR 16). */
   cause: GuessedCause | undefined;
 }
 
-/** How many entries a session's log keeps by default (ADR 6). */
 export const DEFAULT_MAX_ENTRIES = 10_000;
 
-/**
- * Everything the daemon knows, per session (browser tab): its store instances,
- * their current state and their event log, kept in memory across
- * app reloads, plus the queries the MCP tools answer from it.
- */
 export class Sessions {
   readonly #sessions = new Map<string, Session>();
   readonly #maxEntries: number;
-  /** How many sessions have been imported, to order them. */
   #imports = 0;
 
   constructor(maxEntries = DEFAULT_MAX_ENTRIES) {
     this.#maxEntries = maxEntries;
   }
 
-  /** Whether `sessionId` names an imported session, which no app may connect to. */
   isImported(sessionId: string): boolean {
     return this.#sessions.get(sessionId)?.imported !== undefined;
   }
 
-  /**
-   * An app socket said hello. Reconnecting with a known id continues that
-   * session. A hello from another page load of it means the tab reloaded:
-   * that is recorded, and its live instances, which died with the old page,
-   * are destroyed. A hello without a page id, from an older app, never is.
-   */
   connect(sessionId: string, hello: Pick<HelloMessage, 'url' | 'pageId' | 'time'>, now: number): void {
     const session = this.#sessions.get(sessionId) ?? this.#create(sessionId, now);
     const url = typeof hello.url === 'string' ? hello.url : undefined;
@@ -206,8 +152,6 @@ export class Sessions {
     switch (message.type) {
       case 'store-created': {
         const replaced = session.stores.get(message.storeId);
-        // The app announces its live instances again after a reconnect. A daemon
-        // that already has the instance in that state ignores it.
         if (
           message.resumed === true &&
           replaced !== undefined &&
@@ -216,11 +160,6 @@ export class Sessions {
         ) {
           break;
         }
-        // Otherwise the new instance replaces the old one, which the log keeps
-        // for `at` queries until its changes are dropped. That happens when the
-        // daemon restarted, when the app's buffer dropped changes while the
-        // daemon was unreachable, and when an app too old to send a page id
-        // reloaded and reused instance ids.
         if (replaced) replaced.replacedAfter = session.lastEntryId;
         const time = timeOf(message.time, now);
         const store: StoreInstance = {
@@ -262,7 +201,6 @@ export class Sessions {
         this.#append(session, { kind: 'navigation', id: session.lastEntryId + 1, time: timeOf(message.time, now), route: message.url });
         break;
       case 'focus':
-        // The daemon's clock, like lastActiveAt's: an app's clock can't pin its session as the default.
         session.lastFocusedAt = now;
         break;
       case 'event':
@@ -292,7 +230,6 @@ export class Sessions {
     if (!isPatch(message.patch)) throw new Error('A change must carry a JSON patch');
     if (!isCause(message.cause)) throw new Error('A change must carry a cause');
     const moved = movedElements(message.patch, store.state);
-    // A snapshot also repairs the state if a patch was lost on the way.
     store.state = message.state ?? applyPatch(store.state, message.patch);
     this.#append(session, {
       kind: 'change',
@@ -308,11 +245,6 @@ export class Sessions {
     });
   }
 
-  /**
-   * Adds an entry to the log. Beyond the cap, drops the oldest entry of the
-   * source with the most entries, so a noisy store or event type only evicts
-   * its own history (ADR 6). Costs one pass over the sources, not the log.
-   */
   #append(session: Session, entry: LogEntry): void {
     session.lastEntryId = entry.id;
     keep(session, entry);
@@ -327,7 +259,6 @@ export class Sessions {
     }
   }
 
-  /** Live sessions, newest activity first, then imported ones, newest import first. Exactly one is the default, if any exists. */
   listSessions() {
     const chosen = this.#defaultLive() ?? this.#mostRecentlyImported();
     const all = [...this.#sessions.values()];
@@ -348,7 +279,6 @@ export class Sessions {
     }));
   }
 
-  /** The live store instances of a session, in creation order; with `includeDestroyed`, the destroyed ones too. */
   listStores(sessionId: string | undefined, includeDestroyed = false) {
     const stores = [...this.#session(sessionId).stores.values()];
     return stores.filter((store) => includeDestroyed || store.destroyedAt === undefined).map((store) => ({
@@ -360,11 +290,6 @@ export class Sessions {
     }));
   }
 
-  /**
-   * The state of a store instance, or the value at `path` in it: the current
-   * state, or the state as of log entry `at` (after it). Within the response
-   * cap: its largest values inside it are `Omitted` markers until it fits.
-   */
   getState(sessionId: string | undefined, store: string, path: string | undefined, at: number | undefined): JsonValue {
     const session = this.#session(sessionId);
     if (at === undefined) {
@@ -375,15 +300,6 @@ export class Sessions {
     return fitValue(valueAt(stateAt(session, target, at), path, target.id));
   }
 
-  /**
-   * What changed in a store between entry `from` and entry `to` (after
-   * each), or its current state if `to` is undefined: each changed path
-   * with its value before (at `from`) and after (at `to`), as `getEntry`
-   * gives a change's diff, limited to `path` and what is inside it. The
-   * store resolves as in `getState` at each end; a name can resolve to a
-   * different instance at each, such as across a reload, and the result
-   * then names both.
-   */
   diff(sessionId: string | undefined, store: string, from: number, to: number | undefined, path: string | undefined) {
     const session = this.#session(sessionId);
     const instance = this.#storeAt(session, store, from);
@@ -403,14 +319,6 @@ export class Sessions {
     return { ...stores, diff: changes };
   }
 
-  /**
-   * The entries in a session's log, oldest first, filtered: changes, the
-   * creation and destruction of store instances, navigations, NgRx events and
-   * reloads. With `since`, the first `limit` entries after it; without, the
-   * newest `limit`; as many as fit in the response cap; and the `total` that
-   * matched. A store filter leaves out navigations, events and reloads; a
-   * path, cause or confidence filter keeps only changes.
-   */
   listEntries(sessionId: string | undefined, filter: EntryFilter) {
     return page(
       matching(this.#session(sessionId), filter),
@@ -423,18 +331,10 @@ export class Sessions {
     );
   }
 
-  /**
-   * Counts over the entries `match` keeps, all of them, unpaged: their
-   * number, the first and the last; how many of each kind; the changes by
-   * confidence, overall and for each store name; and the `TOP_CHAINS` most
-   * frequent causes of changes. Counts of zero are left out. One pass over
-   * the log, whose cap bounds what it holds.
-   */
   summarizeEntries(sessionId: string | undefined, match: EntryMatch) {
     const entries = after(matching(this.#session(sessionId), match), match.since);
     const kinds = new Map<EntryKind, number>();
     const confidence = new Map<Confidence, number>();
-    // Keyed by store name and chain, which the app supplies, so Maps (see CODING_STANDARDS.md).
     const stores = new Map<string, { changes: number; confidence: Map<Confidence, number> }>();
     const chains = new Map<string, { cause: ReturnType<typeof causeSummary>; count: number }>();
     for (const entry of entries) {
@@ -464,7 +364,6 @@ export class Sessions {
       stores: [...stores]
         .sort(([a, x], [b, y]) => y.changes - x.changes || (a < b ? -1 : a > b ? 1 : 0))
         .map(([name, { changes, confidence }]) => ({ name, changes, confidence: counts(CONFIDENCE_LEVELS, confidence) })),
-      // A stable sort: chains with the same count stay oldest first.
       chains: [...chains.values()]
         .sort((a, b) => b.count - a.count)
         .slice(0, TOP_CHAINS)
@@ -472,16 +371,6 @@ export class Sessions {
     };
   }
 
-  /**
-   * How the value at `path` in a store evolved: for each instance followed
-   * (see {@link #followed}), its value when the instance was created, or at
-   * the oldest entry its state is known at if its creation was dropped,
-   * then its value after each change that touched the path (as
-   * `list_entries`' path filter means it), with the change's cause.
-   * `since` and `limit` page through the items as `listEntries` pages
-   * through entries. A value over the item value cap is the first thing
-   * left out when they don't fit.
-   */
   pathHistory(sessionId: string | undefined, store: string, path: string, paging: Paging) {
     const session = this.#session(sessionId);
     return page<HistoryItem>(
@@ -492,24 +381,14 @@ export class Sessions {
     );
   }
 
-  /**
-   * The first point at which the value at `path` meets `condition`, walking
-   * `pathHistory`'s items from `since` (an entry id, or the newest entry
-   * before an ISO time) or from its first item. A value that already meets
-   * it there is `already true`; one that a later instance was created with
-   * is `created`, with no cause; finding nothing is an answer, not an error.
-   */
   findFirst(sessionId: string | undefined, store: string, path: string, condition: Condition, since: number | string | undefined) {
     const session = this.#session(sessionId);
     const items = history(session, this.#followed(session, store), path);
-    // An id the cap dropped starts at the newest entry before it, which has the same value: the store's dropped changes are older than its start.
     const startId = since === undefined ? 0 : newestUpTo(session, this.#searchStart(session, since));
 
-    // The first item is always a start item: an instance's creation, or the oldest entry its state is known at.
     const { kind, ...first } = items[0] as StartItem;
     let start: SearchStart = { ...first, from: kind };
     if (startId > start.id) {
-      // The value at `since` is the value at the last item before it, since nothing else changed the value at the path.
       const before = items.findLast((item) => item.id <= startId)!;
       const time = session.log.get(startId)!.time;
       start = { id: startId, from: 'since', time, ...valueOrAbsent(valueOf(before)) };
@@ -517,7 +396,6 @@ export class Sessions {
     const tested = items.filter((item) => item.id > start.id);
 
     const index = firstMeeting(condition, [start, ...tested].map(valueOf));
-    // The condition as it was understood, echoed in every answer.
     const asked = 'matches' in condition ? { matches: condition.matches } : { equals: omittable(condition.equals) };
     if (index === 0) {
       return { found: 'already true' as const, ...asked, id: start.id, from: start.from, time: iso(start.time), value: omittable(valueOf(start)!) };
@@ -527,17 +405,10 @@ export class Sessions {
     }
     const match = tested[index - 1]!;
     const found = { id: match.id, time: iso(match.time), value: omittable(valueOf(match)!) };
-    // Nothing changed a value an instance was created with: the new page started that way.
     if (match.kind !== 'change') return { found: 'created' as const, ...asked, ...found };
     return { found: 'change' as const, ...asked, ...found, cause: match.cause };
   }
 
-  /**
-   * One log entry in full. For a change: what it changed (with the values
-   * before and after), its cause, its route and its stack trace, left out
-   * when the app captured no frame of its own. For an NgRx event: its type
-   * and payload, and its guessed origin if it has one.
-   */
   getEntry(sessionId: string | undefined, id: number) {
     const session = this.#session(sessionId);
     const entry = this.#retained(session, id);
@@ -558,11 +429,6 @@ export class Sessions {
     };
   }
 
-  /**
-   * Log entry `id`. Throws unless it was recorded and is still in the log;
-   * the error names the oldest entry still kept of `source`, a store's
-   * source, if given and in the log, or else of the whole log.
-   */
   #retained(session: Session, id: number, source?: { name: string; entries: LogEntry[] }): LogEntry {
     if (!Number.isInteger(id) || id < 1 || id > session.lastEntryId) throw noEntry(session, id);
     const entry = session.log.get(id);
@@ -577,10 +443,6 @@ export class Sessions {
     );
   }
 
-  /**
-   * The entry a search from `since` starts at: the entry `since` names, or
-   * for an ISO time the newest entry before it, 0 if there is none.
-   */
   #searchStart(session: Session, since: number | string): number {
     if (typeof since === 'string') {
       const time = parseTime(since);
@@ -590,11 +452,6 @@ export class Sessions {
     return since;
   }
 
-  /**
-   * A store instance by id or by name as `get_state` with `at` resolves it,
-   * among the instances that existed at entry `at`. Throws unless `at` is
-   * still in the log and the instance's state is known there.
-   */
   #storeAt(session: Session, ref: string, at: number): StoreInstance {
     const name = session.instances.find((instance) => instance.id === ref)?.name ?? ref;
     const entries = storeEntries(session, name);
@@ -614,7 +471,6 @@ export class Sessions {
     return store;
   }
 
-  /** A current store instance by id or by name, as `get_state` without `at` resolves it. */
   #currentStore(session: Session, ref: string): StoreInstance {
     return this.#store(session, ref, [...session.stores.values()], {
       isAlive: (instance) => instance.destroyedAt === undefined,
@@ -622,12 +478,6 @@ export class Sessions {
     });
   }
 
-  /**
-   * The store instances `path_history` and `find_first` follow, oldest
-   * first: for an instance id, that instance alone; for a name, all of the
-   * store's instances still in the log, one after another across reloads,
-   * when no two were alive at once. Otherwise the error lists them.
-   */
   #followed(session: Session, ref: string): StoreInstance[] {
     const byId = session.stores.get(ref) ?? session.instances.find((instance) => instance.id === ref);
     if (byId) return [byId];
@@ -645,12 +495,6 @@ export class Sessions {
     return named;
   }
 
-  /**
-   * A store instance by id (`cart#2`) or by name (`cart`), among `candidates`.
-   * A name picks the one live instance, or if none is alive the one created
-   * last; if several are alive, the error lists them to choose from.
-   * `errorSuffix` says when, in the error for an unknown store.
-   */
   #store(
     session: Session,
     ref: string,
@@ -671,16 +515,11 @@ export class Sessions {
     return named.reduce((last, store) => (store.createdEntry > last.createdEntry ? store : last));
   }
 
-  /**
-   * When a query named no session and several live sessions could have
-   * answered it, says which one did, so that an agent can tell a wrong guess.
-   */
   defaultNotice(sessionId: string | undefined): string | undefined {
     if (sessionId !== undefined) return undefined;
     const live = [...this.#sessions.values()].filter((session) => session.imported === undefined);
     if (live.length < 2) return undefined;
     const chosen = this.#defaultLive()!;
-    // A live session whose tab has closed still counts, since it could reconnect; say so, or "2 live sessions" reads as two open tabs.
     const connected = live.filter((session) => session.sockets > 0).length;
     const of = connected === live.length ? `${live.length} live sessions` : `${live.length} live sessions, ${connected} of them connected`;
     const how =
@@ -691,7 +530,6 @@ export class Sessions {
     return `Answered from session ${chosen.id} (${chosen.url ?? 'URL unknown'}${state}), ${how}. Pass session to choose another; list_sessions lists them.`;
   }
 
-  /** The session with the given id, or the default one (see {@link #defaultLive}). */
   #session(sessionId: string | undefined): Session {
     if (sessionId !== undefined) {
       const session = this.#sessions.get(sessionId);
@@ -727,11 +565,6 @@ export class Sessions {
     return session;
   }
 
-  /**
-   * The live session queries default to: the one focused most recently, the
-   * tab the person is using; if none ever was, the one with the newest
-   * activity. Imported sessions never are.
-   */
   #defaultLive(): Session | undefined {
     let latest: Session | undefined;
     for (const session of this.#sessions.values()) {
@@ -749,12 +582,6 @@ export class Sessions {
     return latest;
   }
 
-  /**
-   * A copy of a session's log as it stands now, as an export: the entries
-   * still in the log, with their snapshots, and each store instance's state
-   * before its oldest change in the log, which is enough to rebuild the state
-   * at every entry. The app keeps recording into the live session.
-   */
   exportSession(sessionId: string | undefined, now: number): SessionExport {
     const session = this.#session(sessionId);
     const index = new Map(session.instances.map((store, position) => [store, position]));
@@ -792,11 +619,6 @@ export class Sessions {
     };
   }
 
-  /**
-   * Loads an export as a new imported session with a new id, keeping its entry
-   * ids. Refuses anything that isn't an export in this format version, before
-   * storing any of it, so that every later query on it can be answered.
-   */
   importSession(document: unknown): ImportedSession {
     const parsed = parseExport(document);
     const id = crypto.randomUUID();
@@ -821,25 +643,13 @@ export class Sessions {
   }
 }
 
-/** What `list_entries` and `summarize_entries` keep of a log, before paging. */
 export interface EntryMatch {
-  /** A store instance id (`cart#2`) or a store name (`cart`, all its instances). */
   store?: string;
-  /**
-   * Changes with this link anywhere in their cause's chain: a call of this
-   * method (`checkout`, any store's, or `cart.checkout`, only that store's),
-   * an event of this type, or a `causedBy` label with this text.
-   */
   cause?: string;
-  /** Changes that touched this path, a parent of it or a child of it. */
   path?: string;
-  /** Changes whose cause has one of these confidence levels. */
   confidence?: readonly Confidence[];
-  /** Entries of one of these kinds. */
   kind?: readonly EntryKind[];
-  /** Store instance ids or store names whose entries are left out; entries without a store are kept. */
   excludeStore?: readonly string[];
-  /** Only entries after this entry id (0 for all), or at or after this ISO time. */
   since?: number | string;
 }
 
@@ -848,16 +658,9 @@ export interface EntryFilter extends EntryMatch, Paging {}
 type Confidence = Cause['confidence'];
 type EntryKind = LogEntry['kind'];
 
-/** Every kind of log entry. */
 export const ENTRY_KINDS = ['change', 'created', 'destroyed', 'navigation', 'event', 'reload'] as const satisfies readonly EntryKind[];
-// Fails to compile if a kind of `LogEntry` is missing from the list.
 true satisfies Exclude<EntryKind, (typeof ENTRY_KINDS)[number]> extends never ? true : false;
 
-/**
- * The entries of a session's log that `match` keeps, oldest first, before
- * `since` and `limit` page them. Linear in the log: each test is a lookup
- * in a set, apart from the cause and path filters, which walk one change.
- */
 function matching(session: Session, match: EntryMatch): LogEntry[] {
   const path = match.path === undefined ? undefined : parseStatePath(match.path);
   const confidence = match.confidence === undefined ? undefined : new Set(match.confidence);
@@ -868,26 +671,17 @@ function matching(session: Session, match: EntryMatch): LogEntry[] {
       (match.store === undefined || ('store' in entry && (entry.store.id === match.store || entry.store.name === match.store))) &&
       !('store' in entry && (excluded.has(entry.store.id) || excluded.has(entry.store.name))) &&
       (kind === undefined || kind.has(entry.kind)) &&
-      // Only changes have paths and causes; a path, cause or confidence filter leaves out every other kind.
       (confidence === undefined || (entry.kind === 'change' && confidence.has(entry.cause.confidence))) &&
       (match.cause === undefined || (entry.kind === 'change' && callsOf(entry.cause).some((call) => matchesLink(call, match.cause!)))) &&
       (path === undefined || (entry.kind === 'change' && touches(entry, path))),
   );
 }
 
-/** A page of a list ordered by entry id: as `list_entries` pages its entries. */
 export interface Paging {
-  /** Only items after this entry id, or at or after this ISO time. */
   since?: number | string;
   limit?: number;
 }
 
-/**
- * A page of `items` as `frame` lays it out: with `since`, the first `limit`
- * items after it; without, the newest `limit`; in both, only as many as fit
- * in the response cap, each item as `render` shows it. `total` counts every
- * item after `since`, not only the page.
- */
 function page<Item extends { id: number; time: number }>(
   items: Item[],
   { since, limit = DEFAULT_LIST_LIMIT }: Paging,
@@ -898,7 +692,6 @@ function page<Item extends { id: number; time: number }>(
   return fitList(matched, { newest: since === undefined, limit }, render, (fitted) => frame(matched.length, fitted));
 }
 
-/** The items after entry id `since` (all of them for 0), or at or after ISO time `since`; all of them without `since`. */
 function after<Item extends { id: number; time: number }>(items: Item[], since: number | string | undefined): Item[] {
   if (since === undefined) return items;
   if (typeof since === 'number') return items.filter((item) => item.id > since);
@@ -906,22 +699,16 @@ function after<Item extends { id: number; time: number }>(items: Item[], since: 
   return items.filter((item) => item.time >= time);
 }
 
-/** How many chains `summarize_entries` gives, the most frequent first. */
 const TOP_CHAINS = 20;
 
 function increment<Key>(counts: Map<Key, number>, key: Key): void {
   counts.set(key, (counts.get(key) ?? 0) + 1);
 }
 
-/** The counts of `keys`, a fixed list, as an object in its order, leaving out counts of zero. */
 function counts<Key extends string>(keys: readonly Key[], of: Map<Key, number>): Partial<Record<Key, number>> {
   return Object.fromEntries(keys.filter((key) => of.has(key)).map((key) => [key, of.get(key)!])) as Partial<Record<Key, number>>;
 }
 
-/**
- * Whether a change set, replaced or removed the value at `path`, a parent of
- * it or something inside it, or moved an array element to or from it.
- */
 function touches(change: Change, path: string[]): boolean {
   return (
     change.patch.some((operation) => overlaps(parsePointer(operation.path), path)) ||
@@ -937,17 +724,9 @@ function touches(change: Change, path: string[]): boolean {
   );
 }
 
-/**
- * For each operation of `patch` that adds or removes an element of an array,
- * rather than a key of an object, the elements it moves: those after it, whose
- * index goes up or down by one. `before` is the state the patch applies to.
- * Removes and adds name the array, which `diff` never adds in the same patch,
- * so it is looked up in `before`.
- */
 function movedElements(patch: JsonPatch, before: JsonValue): MovedElements[] {
   const moved: MovedElements[] = [];
   for (const operation of patch) {
-    // `diff` adds and removes array elements, but replaces only whole values, never an element on its own.
     const array = parsePointer(operation.path);
     const index = array.pop();
     if (index === undefined || !isArrayIndex(index) || !Array.isArray(lookup(before, array))) continue;
@@ -956,29 +735,15 @@ function movedElements(patch: JsonPatch, before: JsonValue): MovedElements[] {
   return moved;
 }
 
-/** How many entries or items a list gives when no `limit` is passed. */
 export const DEFAULT_LIST_LIMIT = 50;
 
-/** The value at a path at one point, or that the path has no value there (below a missing key or a `null`). */
 type ValueOrAbsent = { value: JsonValue } | { absent: true };
 
-/**
- * An item of `pathHistory` that starts an instance: the value when it was
- * created, or, if the cap dropped its creation, at the oldest entry the log still holds.
- */
 type StartItem = { id: number; time: number; kind: 'created' | 'log start' } & ValueOrAbsent;
-/** Where `findFirst` starts: `pathHistory`'s first item, or the entry `since` names. */
 type SearchStart = { id: number; time: number; from: StartItem['kind'] | 'since' } & ValueOrAbsent;
-/** An item of `pathHistory` after an instance's start: the value after a change that touched the path, with its cause. */
 type ChangeItem = { id: number; time: number; kind: 'change'; cause: ReturnType<typeof causeSummary> } & ValueOrAbsent;
 type HistoryItem = StartItem | ChangeItem;
 
-/**
- * For each of `targets`, instances that followed one another, the value at
- * `path` when it was created, or, if the cap dropped its creation, at the
- * oldest entry in the log its state is known at, then after each change of
- * it that touched the path. Throws if the path has no value at any of them.
- */
 function history(session: Session, targets: StoreInstance[], path: string): HistoryItem[] {
   const segments = parseStatePath(path);
   const items: HistoryItem[] = [];
@@ -1005,7 +770,6 @@ function history(session: Session, targets: StoreInstance[], path: string): Hist
   return items;
 }
 
-/** A path below a missing key or a `null` has no value: an item says so rather than pass off `null` as one. */
 function valueOrAbsent(value: JsonValue | undefined): ValueOrAbsent {
   return value === undefined ? { absent: true } : { value };
 }
@@ -1014,31 +778,18 @@ function valueOf(item: ValueOrAbsent): JsonValue | undefined {
   return 'value' in item ? item.value : undefined;
 }
 
-/** A time as tools give it: an ISO string. */
 function iso(time: number): string {
   return new Date(time).toISOString();
 }
 
-/** An item with its time as an ISO string. */
 function withIsoTime<Item extends { time: number }>(item: Item): Omit<Item, 'time'> & { time: string } {
   return { ...item, time: iso(item.time) };
 }
 
-/**
- * What `find_first` tests a value with: a value it must equal (`null` and the
- * tagged NaN included), or a regular expression a string must match. Only data
- * comes in, so no code an agent sends runs in the daemon (ADR 11).
- */
 export type Condition = { equals: JsonValue } | { matches: string };
 
-/** How long `matches` may run its pattern over one search before it is refused, so a slow pattern can't hang the daemon. */
 const MATCHES_TIME_LIMIT_MS = 1000;
 
-/**
- * The index of the first of `values` that meets `condition`, or -1. An
- * `undefined` value, a path with no value, meets none. Throws if a
- * `matches` pattern is invalid, or runs longer than its time limit.
- */
 function firstMeeting(condition: Condition, values: (JsonValue | undefined)[]): number {
   if (!('matches' in condition)) return values.findIndex((value) => value !== undefined && jsonEqual(value, condition.equals));
   const pattern = condition.matches;
@@ -1047,8 +798,6 @@ function firstMeeting(condition: Condition, values: (JsonValue | undefined)[]): 
   } catch (error) {
     throw new QueryError(`The pattern is not a valid regular expression: ${(error as Error).message}`);
   }
-  // The script is fixed: the pattern and values go in as data, so no code an agent sends runs (ADR 11).
-  // Only a timeout set on a script stops a regular expression that backtracks without end, so the search runs as one.
   const strings = values.map((value) => (typeof value === 'string' ? value : null));
   try {
     return runInNewContext(
@@ -1064,7 +813,6 @@ function firstMeeting(condition: Condition, values: (JsonValue | undefined)[]): 
   }
 }
 
-/** Deep equality of JSON values; the order of an object's keys doesn't count, an array's order does. */
 function jsonEqual(a: JsonValue, b: JsonValue): boolean {
   if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return a === b;
   if (Array.isArray(a) || Array.isArray(b)) {
@@ -1074,36 +822,23 @@ function jsonEqual(a: JsonValue, b: JsonValue): boolean {
   return keys.length === Object.keys(b).length && keys.every((key) => Object.hasOwn(b, key) && jsonEqual(a[key]!, b[key]!));
 }
 
-/** What marks a JSON document as a whystate export. */
 const EXPORT_FORMAT = 'whystate-export';
 
-/**
- * The version of the export format. Bump it on any change to {@link SessionExport}:
- * an export in any other version is refused, with no migration during 0.x (ADR 29).
- */
 export const EXPORT_FORMAT_VERSION = 5;
 
-/** What `import_session` answers: the new imported session's id, its entry count and its ISO export time. */
 export interface ImportedSession {
   session: string;
   entryCount: number;
   exportedAt: string;
 }
 
-/**
- * An export: one session's event log as `JSON.stringify` writes it to a file.
- * Store instances are referred to by their index in `instances`. The format is
- * internal and may change in any 0.x release.
- */
 export interface SessionExport {
   format: typeof EXPORT_FORMAT;
   formatVersion: number;
   whystateVersion: string;
-  /** ISO time. */
   exportedAt: string;
   session: { id: string; url: string | undefined; firstSeenAt: number; lastActiveAt: number; lastEntryId: number };
   instances: ExportedInstance[];
-  /** The current instance of each store id, in `list_stores` order. */
   stores: number[];
   entries: ExportedEntry[];
 }
@@ -1117,7 +852,6 @@ type ExportedEntry =
   | EventEntry
   | Reload;
 
-/** The parts of an export an imported session is built from, checked. */
 interface ParsedExport {
   exportedAt: number;
   session: SessionExport['session'];
@@ -1126,12 +860,6 @@ interface ParsedExport {
   log: LogEntry[];
 }
 
-/**
- * Checks that `document` is an export in this format version that every query
- * can answer from, and rebuilds the instances and log from it, copying only
- * the fields queries read. Each instance's current state is replayed from its
- * base, which also checks every patch applies.
- */
 function parseExport(document: unknown): ParsedExport {
   if (!isRecord(document) || document['format'] !== EXPORT_FORMAT) {
     throw new QueryError('This file is not a whystate export.');
@@ -1181,16 +909,13 @@ function parseExport(document: unknown): ParsedExport {
       !isOptional(value['component'], isString) ||
       !isTime(value['createdAt']) ||
       !isRecorded(value['createdEntry']) ||
-      // Destroyed after it was created, with the time and the entry of its destruction both or neither.
       !isOptional(value['destroyedAt'], isTime) ||
       !isOptional(value['destroyedEntry'], (id) => isRecorded(id, (value['createdEntry'] as number) + 1)) ||
       (value['destroyedAt'] === undefined) !== (value['destroyedEntry'] === undefined) ||
-      // Replaced after its creation and any destruction.
       !isOptional(value['replacedAfter'], (id) =>
         isRecorded(id, (value['destroyedEntry'] as number | undefined) ?? (value['createdEntry'] as number)),
       ) ||
       value['base'] === undefined ||
-      // Its base is the state as of its creation or a later entry of its lifetime.
       !isRecorded(value['baseEntry'], value['createdEntry'] as number) ||
       (value['baseEntry'] as number) > ((value['destroyedEntry'] ?? value['replacedAfter'] ?? lastEntryId) as number)
     ) {
@@ -1212,7 +937,6 @@ function parseExport(document: unknown): ParsedExport {
       kept: 0,
     };
   });
-  // Instances with the same id follow one another: each one before the last was replaced before the next was created.
   const byId = new Map<string, StoreInstance[]>();
   for (const store of instances) byId.set(store.id, [...(byId.get(store.id) ?? []), store]);
   for (const [id, sameId] of byId) {
@@ -1229,7 +953,6 @@ function parseExport(document: unknown): ParsedExport {
     return instances[index as number]!;
   };
 
-  // The current instances: exactly those no other instance replaced.
   if (!Array.isArray(document['stores'])) throw invalid('stores must be a list');
   const stores = document['stores'].map((index: unknown) => instanceAt(index, 'stores'));
   const current = instances.filter((store) => store.replacedAfter === undefined);
@@ -1239,10 +962,8 @@ function parseExport(document: unknown): ParsedExport {
 
   if (!Array.isArray(document['entries'])) throw invalid('entries must be a list');
   const entries: unknown[] = document['entries'];
-  // A live log that has an instance always holds the newest entry, which the cap never drops; queries rely on that.
   if (entries.length === 0 && instances.length > 0) throw invalid('it lists store instances but holds no entries');
   if (entries.length === 0 && lastEntryId > 0) throw invalid(`its newest entry must be #${lastEntryId}`);
-  // Ids can have gaps where the cap dropped entries, but go up.
   let previous = 0;
   const log = entries.map((value, index): LogEntry => {
     if (!isRecord(value) || !isRecorded(value['id'], previous + 1) || !isTime(value['time'])) {
@@ -1258,14 +979,11 @@ function parseExport(document: unknown): ParsedExport {
         const { patch, cause, stack, route, state } = value;
         if (
           !isPatch(patch) ||
-          // Refused since before applyPatch kept to own keys, when a patch into `__proto__` reached Object.prototype.
           patch.some((operation) => parsePointer(operation.path).includes('__proto__')) ||
           !isCause(cause) ||
           typeof stack !== 'string' ||
           !isOptional(route, isString) ||
-          // A snapshot is a state; null would read as a snapshot to queries but as none to the replay below.
           state === null ||
-          // Its changes up to its base entry are in its base.
           id <= store.baseEntry ||
           id > (store.replacedAfter ?? Infinity)
         ) {
@@ -1273,7 +991,6 @@ function parseExport(document: unknown): ParsedExport {
         }
         const moved = movedElements(patch, store.state);
         try {
-          // Applied even when the change carries a snapshot, since queries still read the patch.
           const patched = applyPatch(store.state, patch);
           store.state = (state as JsonValue | undefined) ?? patched;
         } catch (error) {
@@ -1288,7 +1005,6 @@ function parseExport(document: unknown): ParsedExport {
         if ((kind === 'created' ? store.createdEntry : store.destroyedEntry) !== id) {
           throw invalid(`entry #${id} is not the ${kind} entry of its instance`);
         }
-        // The cap drops an instance's entries oldest first, so its creation is gone once its base has moved on.
         if (kind === 'created' && store.baseEntry !== id) throw invalid(`entry #${id} is older than its instance's base`);
         return { kind, id, store, time };
       }
@@ -1314,7 +1030,6 @@ function parseExport(document: unknown): ParsedExport {
     }
   });
 
-  // A base that moved on is the state after a change the cap dropped, so that change is not in the log.
   const ids = new Set(log.map((entry) => entry.id));
   for (const store of instances) {
     if (store.baseEntry !== store.createdEntry && ids.has(store.baseEntry)) throw invalid(`the base of ${store.id} is after an entry still in the log`);
@@ -1330,7 +1045,6 @@ function isString(value: unknown): value is string {
   return typeof value === 'string';
 }
 
-/** A time a Date can hold, in milliseconds. */
 function isTime(value: unknown): value is number {
   return typeof value === 'number' && Math.abs(value) <= 8.64e15;
 }
@@ -1343,27 +1057,19 @@ function isOptional(value: unknown, check: (value: unknown) => boolean): boolean
   return value === undefined || check(value);
 }
 
-/** What `list_entries` and `get_entry` both say about a log entry. */
 function summarize(entry: LogEntry) {
   const time = new Date(entry.time).toISOString();
   if (entry.kind === 'navigation') return { id: entry.id, kind: entry.kind, time, route: entry.route };
   if (entry.kind === 'event') {
     const summary = { id: entry.id, kind: entry.kind, time, event: entry.event };
-    // An event's guessed origin, not a cause: nothing is known to have dispatched it.
     return entry.cause === undefined ? summary : { ...summary, origin: causeSummary(entry.cause) };
   }
   if (entry.kind === 'reload') return { id: entry.id, kind: entry.kind, time, url: entry.url ?? null };
   const summary = { id: entry.id, kind: entry.kind, store: entry.store.id, time };
-  // A change's route is null without the router or before its first navigation.
   if (entry.kind === 'change') return { ...summary, route: entry.route ?? null, cause: causeSummary(entry.cause) };
   return entry.store.component === undefined ? summary : { ...summary, component: entry.store.component };
 }
 
-/**
- * A cause as `list_entries` shows it: its confidence and the chain of method
- * calls and event types (`cart.checkout > [Order] placed`), or for an ambiguous
- * cause each candidate's, as `chains`.
- */
 function causeSummary(cause: Cause) {
   switch (cause.confidence) {
     case 'unknown':
@@ -1376,7 +1082,6 @@ function causeSummary(cause: Cause) {
   }
 }
 
-/** A cause as `get_entry` shows it: with each call's store and arguments, for its chain or each candidate's. */
 function causeInFull(cause: Cause) {
   switch (cause.confidence) {
     case 'unknown':
@@ -1392,27 +1097,19 @@ function causeInFull(cause: Cause) {
   }
 }
 
-/** A chain as an agent reads it: `cart.checkout > [Order] placed`, each method call qualified by its store's name. */
 function chainOf(calls: Call[]): string {
   return calls.map((call) => ('method' in call ? qualifiedMethod(call) : 'event' in call ? call.event : call.label)).join(' > ');
 }
 
-/** A method call's link in a chain: its store's name, not its instance id, then the method (`cart.checkout`). */
 function qualifiedMethod(call: { storeId: string; method: string }): string {
   return `${storeNameOf(call.storeId)}.${call.method}`;
 }
 
-/**
- * Whether a link matches `list_entries`' cause filter: a method call by its
- * bare name (`checkout`, any store's) or qualified (`cart.checkout`, only that
- * store's), an event by its exact type, or a `causedBy` label by its exact text.
- */
 function matchesLink(call: Call, filter: string): boolean {
   if ('method' in call) return call.method === filter || qualifiedMethod(call) === filter;
   return 'event' in call ? call.event === filter : call.label === filter;
 }
 
-/** Each call as `get_entry` shows it: a method call's store, method and arguments, a `causedBy` label, or an event's type and payload. */
 function callsInFull(calls: Call[]) {
   return calls.map((call) =>
     'method' in call ? { store: call.storeId, method: call.method, args: omittable(call.args) }
@@ -1423,7 +1120,6 @@ function callsInFull(calls: Call[]) {
   );
 }
 
-/** The calls in a cause's chain, or in any of its candidates' chains; none for an unknown cause. */
 function callsOf(cause: Cause): Call[] {
   switch (cause.confidence) {
     case 'unknown':
@@ -1436,13 +1132,8 @@ function callsOf(cause: Cause): Call[] {
   }
 }
 
-/** One item of a diff, as `get_entry` and `diff` give it: a changed path with its value before and after. */
 type DiffItem = { op: JsonPatchOperation['op']; path: string; before?: Omittable; after?: Omittable };
 
-/**
- * The diff item for a patch operation applied to `before`, the value at
- * `prefix`: its path is `prefix` followed by the operation's.
- */
 function diffItem(operation: JsonPatchOperation, before: JsonValue, prefix: string[]): DiffItem {
   const inner = parsePointer(operation.path);
   return {
@@ -1453,23 +1144,16 @@ function diffItem(operation: JsonPatchOperation, before: JsonValue, prefix: stri
   };
 }
 
-/** The error for a store reference that names no instance; `when` says at which entry, if any. */
 function noStore(session: Session, ref: string, when: string): QueryError {
   return new QueryError(`No store ${ref} in session ${session.id}${when}. list_stores shows the known ones.`);
 }
 
-/** The error for an entry id that was never recorded. */
 function noEntry(session: Session, id: number): QueryError {
   return new QueryError(
     `No entry #${id} in session ${session.id}. ${session.lastEntryId === 0 ? 'Its log is empty.' : `The newest is #${session.lastEntryId}.`}`,
   );
 }
 
-/**
- * The source an entry belongs to, whose oldest entries the cap drops first:
- * a store's name for its changes, creations and destructions (all its
- * instances share it), an event's type, or the app for navigations and reloads.
- */
 function sourceOf(entry: LogEntry): string {
   switch (entry.kind) {
     case 'change':
@@ -1488,7 +1172,6 @@ function storeSource(name: string): string {
   return `store ${name}`;
 }
 
-/** Adds an entry to the log and to its source. */
 function keep(session: Session, entry: LogEntry): void {
   session.log.set(entry.id, entry);
   const source = sourceOf(entry);
@@ -1498,12 +1181,6 @@ function keep(session: Session, entry: LogEntry): void {
   if ('store' in entry) entry.store.kept += 1;
 }
 
-/**
- * Drops the oldest of a source's `entries` from the log. A dropped change is
- * folded into its instance's base; an instance replaced or destroyed with
- * nothing left in the log is forgotten, so components that come and go don't
- * grow the session without bound (ADR 6).
- */
 function drop(session: Session, entries: LogEntry[]): void {
   const entry = entries.shift()!;
   if (entries.length === 0) session.sources.delete(sourceOf(entry));
@@ -1521,12 +1198,10 @@ function drop(session: Session, entries: LogEntry[]): void {
   }
 }
 
-/** The entries of the store `name`'s source, all its instances', oldest first. */
 function storeEntries(session: Session, name: string): LogEntry[] {
   return session.sources.get(storeSource(name)) ?? [];
 }
 
-/** The id of the newest entry in the log up to `id`, 0 if there is none. */
 function newestUpTo(session: Session, id: number): number {
   let newest = 0;
   for (const entry of session.log.keys()) {
@@ -1536,24 +1211,13 @@ function newestUpTo(session: Session, id: number): number {
   return newest;
 }
 
-/**
- * The oldest entry in the log at which `store`'s state is known: its
- * creation, or the first entry after its newest dropped change. There is
- * one, since the cap never drops the newest entry.
- */
 function firstKnown(session: Session, store: StoreInstance): LogEntry {
   for (const entry of session.log.values()) if (entry.id >= store.baseEntry) return entry;
   throw new Error(`No entry in the log after #${store.baseEntry}`);
 }
 
-/**
- * The state of `store` as of entry `at` (after it): from its newest snapshot
- * at or before `at` still in the log, or from its base, with its patches since
- * applied. `at` must be no older than its `baseEntry`.
- */
 function stateAt(session: Session, store: StoreInstance, at: number): JsonValue {
   const entries = storeEntries(session, store.name);
-  // The number of the source's entries up to `at`.
   let low = 0;
   let high = entries.length;
   while (low < high) {
@@ -1590,7 +1254,6 @@ function lookup(state: JsonValue, segments: string[]): JsonValue | undefined {
   let value: JsonValue | undefined = state;
   for (const segment of segments) {
     value =
-      // Only a plain index reads an array, as patches name it (`1`, not `01` or `-0`), so a path reads the same value the changes to it set.
       Array.isArray(value) ? (isArrayIndex(segment) ? value[Number(segment)] : undefined)
       : value !== null && typeof value === 'object' && Object.hasOwn(value, segment) ? value[segment]
       : undefined;
@@ -1599,11 +1262,6 @@ function lookup(state: JsonValue, segments: string[]): JsonValue | undefined {
   return value;
 }
 
-/**
- * Whether `value` looks like a JSON patch. Checked on arrival so that a
- * malformed change is dropped then, rather than breaking later queries.
- * (Changes without a snapshot are also checked by applying them.)
- */
 function isPatch(value: unknown): value is JsonPatch {
   return (
     Array.isArray(value) &&
@@ -1617,7 +1275,6 @@ function isPatch(value: unknown): value is JsonPatch {
   );
 }
 
-/** Whether `value` looks like a cause. Checked on arrival, like patches. */
 function isCause(value: unknown): value is Cause {
   if (typeof value !== 'object' || value === null) return false;
   const cause = value as { confidence?: unknown; calls?: unknown; candidates?: unknown };
@@ -1634,12 +1291,10 @@ function isCause(value: unknown): value is Cause {
   }
 }
 
-/** Whether `value` is a cause guessed from the async methods in flight, as an event's origin is. */
 function isGuessedCause(value: unknown): value is GuessedCause {
   return isCause(value) && (value.confidence === 'likely' || value.confidence === 'ambiguous');
 }
 
-/** Whether `value` is a non-empty chain of method calls, event dispatches and `causedBy` labels. */
 function isChain(value: unknown): value is Call[] {
   return (
     Array.isArray(value) &&
@@ -1648,7 +1303,6 @@ function isChain(value: unknown): value is Call[] {
   );
 }
 
-/** A label alone: a link that also has a `method` or an `event` must be a valid method call or event, which the links' readers check first. */
 function isCauseLabel(value: unknown): value is CauseLabel {
   return (
     typeof value === 'object' &&
@@ -1670,7 +1324,6 @@ function isMethodCall(value: unknown): value is MethodCall {
   );
 }
 
-/** An event alone: a link that also has a `method` must be a valid method call, which the links' readers check first. */
 function isEventDispatch(value: unknown): value is EventDispatch {
   return (
     typeof value === 'object' &&
@@ -1680,25 +1333,20 @@ function isEventDispatch(value: unknown): value is EventDispatch {
   );
 }
 
-/** Whether a path segment is an array index as patches name it: a whole number without leading zeros (`1`, not `01` or `-0`). */
 function isArrayIndex(segment: string): boolean {
   return /^(0|[1-9]\d*)$/.test(segment);
 }
 
-/** Whether one path is the other or contains it. */
 function overlaps(a: string[], b: string[]): boolean {
   const length = Math.min(a.length, b.length);
   for (let index = 0; index < length; index += 1) if (a[index] !== b[index]) return false;
   return true;
 }
 
-/** Positive when `a` was focused more recently than `b`, or, with equal focus or none, active more recently. */
 function compareRecency(a: Session, b: Session): number {
-  // Times are positive, so 0 stands for never focused.
   return (a.lastFocusedAt ?? 0) - (b.lastFocusedAt ?? 0) || a.lastActiveAt - b.lastActiveAt;
 }
 
-/** The app's time for a message, or the daemon's if the app sent none. */
 function timeOf(time: unknown, now: number): number {
   return typeof time === 'number' && Number.isFinite(time) ? time : now;
 }
@@ -1709,7 +1357,6 @@ function parseTime(time: string): number {
   return parsed;
 }
 
-/** Writes `['items', '0', 'name']` as `items[0].name`, the form `get_state` takes. */
 function formatPath(segments: string[]): string {
   return formatStatePath(segments.map((segment) => (/^\d+$/.test(segment) ? Number(segment) : segment)));
 }

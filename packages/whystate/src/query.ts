@@ -4,23 +4,15 @@ import { DEFAULT_PORT } from '@whystate/protocol';
 import { DaemonClient, errorMessage } from './daemon-api.ts';
 import { CLI_FRONT_END, parseInput, tools, type Tool } from './tools.ts';
 
-/** How `whystate query` reads a flag's value for an input, from the input's schema. */
 type InputKind = 'text' | 'integer' | 'id or time' | 'list' | 'flag' | 'json';
 
 interface Input {
-  /** The input's name, which is also its flag (`--excludeStore`), as descriptions name it. */
   name: string;
   kind: InputKind;
   required: boolean;
   description: string;
 }
 
-/**
- * `whystate query`: the tools for agents that can't use MCP, one call per run.
- * The tool's result goes to stdout as compact JSON; the daemon's notice, if any, and
- * every error go to stderr, and an error exits with 1. It never starts a
- * daemon: one it started would have no app connected (ADR 21).
- */
 export async function runQuery(argv: string[]): Promise<void> {
   const served = tools(CLI_FRONT_END).filter((tool) => !tool.writesApp);
   const [name, ...rest] = argv;
@@ -45,7 +37,6 @@ export async function runQuery(argv: string[]): Promise<void> {
     help: { type: 'boolean', short: 'h' },
   };
   for (const input of inputs) {
-    // A boolean input is a flag without a value: present is true.
     options[input.name] = input.kind === 'flag' ? { type: 'boolean' } : { type: 'string', multiple: input.kind === 'list' };
   }
 
@@ -84,18 +75,15 @@ export async function runQuery(argv: string[]): Promise<void> {
     console.log(JSON.stringify(result));
     if (notice !== undefined) console.error(notice);
   } catch (error) {
-    // Not process.exit(1): see runImport in cli.ts.
     fail(`whystate query ${tool.name}: ${errorMessage(error)}`, { exit: false });
   }
 }
 
-/** A flag's value as the tool takes it: lists as given, numbers parsed, JSON parsed. */
 function readValue(input: Input, value: string | string[]): unknown {
   if (Array.isArray(value)) return value;
   switch (input.kind) {
     case 'integer':
     case 'id or time':
-      // Anything that isn't an integer stays a string: a time, or a mistake the schema then names.
       return /^-?\d+$/.test(value) ? Number(value) : value;
     case 'json':
       return JSON.parse(value) as unknown;
@@ -104,7 +92,6 @@ function readValue(input: Input, value: string | string[]): unknown {
   }
 }
 
-/** The tool's inputs, in the order its schema lists them, with their flags. */
 function inputsOf(tool: Tool): Input[] {
   return Object.entries(tool.inputSchema ?? {}).map(([name, schema]) => {
     let inner = schema as z.ZodType;
@@ -131,14 +118,12 @@ function kindOf(schema: z.ZodType): InputKind {
   return 'json';
 }
 
-/** Zod's messages name inputs by their keys; the person typed flags. */
 function flagNames(message: string, inputs: Input[]): string {
   let named = message;
   for (const input of inputs) named = named.replaceAll(`at ${input.name}`, `at --${input.name}`);
   return named;
 }
 
-/** The placeholder for a flag's value in usage; a flag without a value has none. */
 const PLACEHOLDERS: Record<Exclude<InputKind, 'flag'>, string> = {
   text: '<text>',
   integer: '<n>',
@@ -147,7 +132,6 @@ const PLACEHOLDERS: Record<Exclude<InputKind, 'flag'>, string> = {
   json: '<json>',
 };
 
-/** An input's flag as usage shows it: with a placeholder for its value, unless it is a flag without one. */
 function flagOf(input: Input): string {
   return input.kind === 'flag' ? `--${input.name}` : `--${input.name} ${PLACEHOLDERS[input.kind]}`;
 }
@@ -192,7 +176,6 @@ function firstSentence(text: string): string {
   return end === -1 ? text : text.slice(0, end + 1);
 }
 
-/** Prints `message` to stderr and exits with 1, or, with `exit: false`, sets the exit code and lets Node exit. */
 function fail(message: string, { exit = true } = {}): void {
   console.error(message);
   if (exit) process.exit(1);

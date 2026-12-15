@@ -1,8 +1,3 @@
-// Prints the size of the MCP server's `tools/list` answer: the tool names,
-// descriptions and input schemas an agent loads in every session. Each tool's
-// share is printed too, largest first, to show where the bytes go.
-// Runs the CLI from source against a daemon it starts on a free port and stops
-// after, so it needs no build: `pnpm --filter whystate tools-list-size`.
 import { createInterface } from 'node:readline';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';

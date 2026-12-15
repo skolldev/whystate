@@ -13,11 +13,9 @@ const HistoryStore = signalStore(
     unshift(...values: number[]): void {
       patchState(store, (state) => ({ samples: [...values, ...state.samples] }));
     },
-    /** A sliding window: drops the oldest samples and appends new ones. */
     slide(drop: number, ...values: number[]): void {
       patchState(store, (state) => ({ samples: [...state.samples.slice(drop), ...values] }));
     },
-    /** Prepends and keeps the newest `keep`, as a newest-first list with a cap does. */
     unshiftCapped(keep: number, ...values: number[]): void {
       patchState(store, (state) => ({ samples: [...values, ...state.samples].slice(0, keep) }));
     },
@@ -46,7 +44,6 @@ describe('change size', () => {
     const [first] = stack.split('\n');
     expect(first).toMatch(/push .*change-size\.spec\.ts/);
     expect(stack).not.toMatch(/captureStack|executeWatcher|notifyWatchers|patchState|@ngrx/);
-    // Below the method, the app's frames that called it, the test's own line, without whystate's wrapper between them.
     expect(stack.split('\n').slice(1).join('\n')).toContain('change-size.spec.ts');
     expect(stack).not.toMatch(/ngx-whystate[\\/]src[\\/]lib[\\/]/);
   });
@@ -63,16 +60,12 @@ describe('change size', () => {
 
     const [, first, pushed, unshifted, slid, shifted, capped, edited] = await seam.agent.entries([
       { kind: 'created' },
-      // From empty nothing is kept, so the array is replaced whole.
       { kind: 'change', paths: ['samples'] },
       { kind: 'change', paths: ['samples[3]'] },
       { kind: 'change', paths: ['samples[0]', 'samples[1]'] },
-      // [-1, 0, 1, 2, 3, 4] → [1, 2, 3, 4, 5, 6]: removes from the end of the start first, so each index is the one before the change.
       { kind: 'change', paths: ['samples[1]', 'samples[0]', 'samples[4]', 'samples[5]'] },
       { kind: 'change', paths: ['samples[0]'] },
-      // [2, 3, 4, 5, 6] → [9, 2, 3, 4]
       { kind: 'change', paths: ['samples[4]', 'samples[3]', 'samples[0]'] },
-      // A change in the middle replaces the array whole.
       { kind: 'change', paths: ['samples'] },
     ]);
 
@@ -153,7 +146,6 @@ describe('change size', () => {
       { id: slid!.id, value: [2, 3, 4, 5] },
       { id: unshifted!.id, value: [0, 2, 3, 4, 5] },
     ]);
-    // The append doesn't touch samples[1]; the shift and the prepend move another element there.
     expect(await values('samples[1]')).toEqual([
       { id: created!.id, value: undefined },
       { id: first!.id, value: 2 },

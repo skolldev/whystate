@@ -1,7 +1,6 @@
 import { createServer } from 'node:net';
 import { freePort, runCli, useSeamOne } from './testing/harness';
 
-/** Whether something could listen on `port` now, as a new daemon would. */
 function canListen(port: number): Promise<boolean> {
   const server = createServer();
   return new Promise((resolve) => {

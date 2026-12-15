@@ -34,7 +34,6 @@ describe('importing an export', () => {
     it('answers get_state with `at` at the oldest entry still in the log', async () => {
       const entries = await seam.entries();
       const [oldest] = entries;
-      // Its creation, and the changes right after it, were dropped to the cap.
       expect(entries).not.toContainEqual(expect.objectContaining({ kind: 'created' }));
       expect(oldest).toMatchObject({ kind: 'change', store: 'cart#1', paths: ['items[1]'] });
 
@@ -117,7 +116,6 @@ describe('importing an export', () => {
     });
 
     describe('a change whose patch names an array element that is not there', () => {
-      // The pear's change adds it to a cart that holds only the apple.
       const withPearOperation = (operation: object) => {
         const shop = readFixture('shop');
         const entries = shop['entries'] as { id: number; kind: string; patch?: { op: string; path: string }[] }[];
@@ -155,7 +153,6 @@ describe('importing an export', () => {
     });
 
     describe('a change that carries a state snapshot', () => {
-      // In the capped fixture the pear's change adds it to a cart that holds only the apple, and carries the state after it.
       const withPearPatch = (patch: object[]) => {
         const capped = readFixture('capped');
         const entries = capped['entries'] as { id: number; kind: string; patch?: { op: string; path: string }[]; state?: unknown }[];

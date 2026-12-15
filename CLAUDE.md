@@ -24,6 +24,10 @@ An orchestrator builds `ready-for-agent` tickets in sandboxed sessions and merge
 
 Each tool's text, its description and its inputs' descriptions, is in the tool registry (`packages/whystate/src/tools.ts`), and ADR 30 says what that text holds and what it leaves to results and errors. Read both before adding or changing a tool.
 
+### Comments
+
+Code carries no comments: `pnpm lint` fails on one. The reasons behind surprising code are in the ADRs, which name the function or file, so search `docs/adr/` for it before changing it. See ADR 31 for where to put what you would have written.
+
 ### Testing
 
 Testing: see `docs/agents/testing.md` before writing or changing a test.

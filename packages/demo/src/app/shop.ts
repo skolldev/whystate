@@ -57,15 +57,10 @@ export class Shop {
   protected readonly cart = injectDispatch(cartEvents);
   protected readonly query = signal('');
 
-  /**
-   * Empties the cart from a DOM listener rather than a store method, so the
-   * change is named with `causedBy`: its chain is `Escape key > [Cart] cleared`.
-   */
   protected emptyCart(): void {
     causedBy('Escape key', () => this.cart.cleared());
   }
 
-  /** Starts a search and loads the featured products at once, so both are in flight together. */
   protected refresh(): void {
     this.catalog.search(this.query());
     void this.catalog.loadFeatured();

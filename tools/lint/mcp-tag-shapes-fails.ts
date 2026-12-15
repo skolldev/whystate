@@ -1,9 +1,3 @@
-// Proves that the tag-shape lint (mcp-tag-shapes.ts) can fail: runs it on a
-// fixture MCP server whose description restates a tag, and fails unless the lint
-// exits with 1 and names the fixture's line. Without this, a refactor that made
-// the lint read no literals would pass unnoticed. The fixture also mentions
-// `$type` in a comment, which the lint must not name.
-// Run by `pnpm lint`, after the lint itself.
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 

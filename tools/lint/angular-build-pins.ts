@@ -1,20 +1,7 @@
-// Checks that the `overrides` in pnpm-workspace.yaml equal the versions
-// @angular/build pins: exits 1, naming each override to change and to what,
-// unless every override names a package in @angular/build's `dependencies` and
-// equals that entry. The overrides leave pnpm one candidate for those packages;
-// with two, it hands peers to importers in an order that differs between runs,
-// and CI's lockfile check fails on a lockfile nobody changed (#199). A bump of
-// @angular/build that moves a pin must move the override with it.
-// Run by `pnpm lint`. Takes the workspace file and @angular/build's
-// package.json as its arguments, by default `pnpm-workspace.yaml` and the
-// @angular/build installed for `packages/demo`; `angular-build-pins-fails.ts`
-// runs it on a fixture to prove it can fail, and matches the start of each
-// problem message, so keep the two in step.
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 
-/** One entry of the `overrides` map: the selector as written, such as `chokidar@^6`, and the version it forces. */
 interface Override {
   selector: string;
   version: string;
@@ -52,11 +39,6 @@ if (problems.length > 0) {
   process.exit(1);
 }
 
-/**
- * The entries of the top-level `overrides` map in a pnpm workspace file. Reads
- * only the flat `key: value` lines pnpm-workspace.yaml uses, quoted or not, so
- * the lint needs no YAML parser, and adds a problem for any other line in the map.
- */
 function readOverrides(file: string, problems: string[]): Override[] {
   const lines = readFileSync(file, 'utf8').split(/\r?\n/);
   const start = lines.findIndex((line) => /^overrides:(\s+#.*)?\s*$/.test(line));
@@ -75,7 +57,6 @@ function readOverrides(file: string, problems: string[]): Override[] {
   return entries;
 }
 
-/** The package an override selector applies to: `chokidar@^6` and `foo>chokidar` both give `chokidar`. */
 function packageName(selector: string): string {
   const target = selector.slice(selector.lastIndexOf('>') + 1);
   const at = target.indexOf('@', 1);

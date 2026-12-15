@@ -6,7 +6,6 @@ interface Item {
   kind: string;
 }
 
-/** A path_history result. */
 interface History {
   total: number;
   items: Item[];
@@ -16,7 +15,6 @@ describe('path_history', () => {
   describe('on the shop fixture', () => {
     const seam = useSeamThree('shop');
 
-    /** The items path_history gives for `args`. */
     const history = async (args: Record<string, unknown>) => ((await seam.agent.call('path_history', args)) as History).items;
 
     it('starts from the value when the instance was created, then gives the value after each change to a parent or a child', async () => {
@@ -34,7 +32,6 @@ describe('path_history', () => {
         { id: setRome!.id, kind: 'change', time: setRome!.time, value: 'Rome', cause: { confidence: 'exact', chain: 'cart.setCustomer' } },
       ]);
 
-      // A change inside the path counts too.
       expect(await history({ store: 'cart#1', path: 'customer' })).toMatchObject([
         { id: created.id, kind: 'created', value: null },
         { id: setBerlin!.id, value: { name: 'Ada', address: { city: 'Berlin', zip: '10115' } } },
@@ -57,7 +54,6 @@ describe('path_history', () => {
       ]);
       expect(await history({ store: 'cart', path: 'items[1].tags' })).toMatchObject([
         { kind: 'created', absent: true },
-        // Adding the first item replaced the whole array, a parent of the path, which still has no second item.
         { kind: 'change', absent: true, cause: { chain: 'cart.addItem' } },
         { kind: 'change', value: { $type: 'Set', values: [] }, cause: { chain: 'cart.addItem' } },
         { kind: 'change', value: { $type: 'Set', values: ['ripe'] } },
@@ -76,7 +72,6 @@ describe('path_history', () => {
 
     it('follows an array, and an element of it, across a change that appended to it', async () => {
       const [apple, pear, ripe] = await seam.changes('cart#1', 'items');
-      // Adding the first item replaced the empty array; the pear was appended; tagging it replaced the array.
       expect([apple, pear, ripe].map((entry) => entry!.paths)).toEqual([['items'], ['items[1]'], ['items']]);
 
       expect(await history({ store: 'cart', path: 'items' })).toMatchObject([
@@ -85,7 +80,6 @@ describe('path_history', () => {
         { id: pear!.id, value: [{ name: 'apple' }, { name: 'pear' }] },
         { id: ripe!.id, value: [{ name: 'apple' }, { name: 'pear', tags: { values: ['ripe'] } }] },
       ]);
-      // Appending the pear left the first item where it was.
       expect(await history({ store: 'cart', path: 'items[0].name' })).toMatchObject([
         { kind: 'created', absent: true },
         { id: apple!.id, value: 'apple' },
@@ -108,7 +102,6 @@ describe('path_history', () => {
         { id: created.id, kind: 'created', time: created.time, value: '' },
         { id: write.id, kind: 'change', time: write.time, value: 'ring twice', cause: { confidence: 'exact', chain: 'note.write' } },
       ]);
-      // A name follows the store's instances one after another.
       expect(await history({ store: 'note', path: 'text' })).toMatchObject([
         { id: created.id, kind: 'created', value: '' },
         { id: write.id, kind: 'change', value: 'ring twice' },
@@ -139,7 +132,6 @@ describe('path_history', () => {
         await seam.agent.callError('get_state', { store: 'basket', path: 'total' }),
       );
       expect(await seam.agent.callError('path_history', { store: 'cart', path: 'totl' })).toContain('cart#1 has no value at totl');
-      // An index reads an array only as the changes name it, so the value read and the changes listed agree.
       expect(await seam.agent.callError('path_history', { store: 'cart', path: 'items[01].name' })).toContain('no value at items[01].name');
     });
   });

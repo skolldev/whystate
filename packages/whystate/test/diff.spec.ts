@@ -5,7 +5,6 @@ describe('diff', () => {
   describe('on the shop fixture', () => {
     const seam = useSeamThree('shop');
 
-    /** The changes of cart#1 that touched `path`, oldest first, to take ids from. */
     const changesTo = (path: string) => seam.changes('cart#1', path);
 
     it('gives an empty diff when nothing in the instance changed', async () => {
@@ -13,7 +12,6 @@ describe('diff', () => {
       const notes = await seam.changes('note');
 
       expect(await seam.agent.call('diff', { store: 'cart', from: seven!.id, to: seven!.id })).toEqual({ store: 'cart#1', diff: [] });
-      // Other instances changed in between, cart#1 did not.
       expect(await seam.agent.call('diff', { store: 'cart', from: notes[0]!.id, to: notes.at(-1)!.id })).toEqual({ store: 'cart#1', diff: [] });
     });
 
@@ -41,7 +39,6 @@ describe('diff', () => {
         store: 'cart#1',
         diff: [{ op: 'replace', path: 'customer.address.city', before: 'Berlin', after: 'Paris' }],
       });
-      // Backwards: before is the value at from, after the value at to.
       expect(await seam.agent.call('diff', { store: 'cart', from: ripe!.id, to: pear!.id, path: 'items[1]' })).toEqual({
         store: 'cart#1',
         diff: [{ op: 'replace', path: 'items[1].tags.values', before: ['ripe'], after: [] }],
@@ -64,7 +61,6 @@ describe('diff', () => {
         store: 'cart#1',
         diff: [{ op: 'replace', path: 'total', before: 0, after: { $type: 'Number', value: 'NaN' } }],
       });
-      // Where the path has no value at one end (below a null), it was added or removed.
       expect(await seam.agent.call('diff', { store: 'cart', from: clear!.id, to: rome!.id, path: 'customer.address' })).toEqual({
         store: 'cart#1',
         diff: [{ op: 'add', path: 'customer.address', after: { city: 'Rome', zip: '00118' } }],
@@ -85,7 +81,6 @@ describe('diff', () => {
         store: 'cart#1',
         diff: [{ op: 'replace', path: 'shipping', before: 7, after: 0 }],
       });
-      // A destroyed instance's current state is its state when it was destroyed.
       const [write] = await seam.changes('note#1');
       expect(await seam.agent.call('diff', { store: 'note#1', from: write!.id })).toEqual({ store: 'note#1', diff: [] });
     });
@@ -100,7 +95,6 @@ describe('diff', () => {
       expect(await seam.agent.callError('diff', { store: 'basket', from: first!.id })).toBe(
         await seam.agent.callError('get_state', { store: 'basket', at: first!.id }),
       );
-      // A name that picks a different instance at each end compares the two, naming each.
       expect(await seam.agent.call('diff', { store: 'note', from: first!.id })).toMatchObject({ fromStore: 'note#1', toStore: 'note#2' });
       const entries = await seam.entries();
       const created = entries.find((entry) => entry.kind === 'created' && entry.store === 'cart#1')!;
@@ -126,7 +120,6 @@ describe('diff', () => {
       expect(await seam.agent.callError('diff', { store: 'cart', from: newest.id, to: dropped })).toBe(
         await seam.agent.callError('get_state', { store: 'cart', at: dropped }),
       );
-      // The oldest entry still in the log can be diffed.
       expect(await seam.agent.call('diff', { store: 'cart', from: oldest.id, to: newest.id, path: 'items[0].name' })).toEqual({
         store: 'cart#1',
         diff: [],

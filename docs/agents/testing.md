@@ -20,7 +20,7 @@ Vitest with Angular TestBed, in `packages/ngx-whystate`. Examples: `src/whystate
 - **Use `expect.poll` for anything an agent sees.** Changes reach the daemon asynchronously.
 - **Assert on what an agent sees**: MCP tool results, never internals. The daemon and the MCP server are separate processes, so the test process's globals tell you nothing about them.
 - **The daemon's checks on malformed app messages are not tested at seam 1**; they are reviewed by reading, under the branch rule in `CODING_STANDARDS.md`. Don't build a way to send raw app messages.
-- **Match `list_entries` entries on `kind` as well as `id`, and take any `at`, `from`, `to`, `since` or `get_entry` id from an entry you matched**, never a literal: a new kind of entry shifts every id after it. `seam.agent.entries(expected, args?, poll?)` polls until it matches and returns the entries (`poll` overrides `expect.poll`'s options, such as its `timeout`); `ids()` compares a filtered result with them. Example: `src/changes.spec.ts`. `pnpm lint` fails on a literal id in a `.call(...)` or `.callError(...)` argument, other than `since: 0`, the start of the log; a test that truly needs an id no entry has computes it (`oldest.id - 1`) or disables the rule on that line with a reason.
+- **Match `list_entries` entries on `kind` as well as `id`, and take any `at`, `from`, `to`, `since` or `get_entry` id from an entry you matched**, never a literal: a new kind of entry shifts every id after it. `seam.agent.entries(expected, args?, poll?)` polls until it matches and returns the entries (`poll` overrides `expect.poll`'s options, such as its `timeout`); `ids()` compares a filtered result with them. Example: `src/changes.spec.ts`. `pnpm lint` fails on a literal id in a `.call(...)` or `.callError(...)` argument, other than `since: 0`, the start of the log; a test that truly needs an id no entry has computes it (`oldest.id - 1`) or disables the rule on that line, with the reason after `--`.
 - **To simulate a reload, reset TestBed and open the app again.** Session storage survives, as in a real tab, and the new app is a new page load. Expect, as with a real reload, a `reload` entry, then a `destroyed` entry for each instance that was still live, and the new instances numbered after the old ones (`cart#1` before, `cart#2` after). Examples: `src/reloads.spec.ts`, `src/sessions.spec.ts`.
 
 ## Seam 2: the Playwright smoke test
@@ -34,7 +34,7 @@ One Playwright test, `packages/demo/e2e/smoke.spec.ts`, drives the demo app in a
 ## Build checks that aren't tests
 
 - **The production build check**: `pnpm --filter @whystate/demo build` runs `scripts/check-production-build.ts`, which fails if the bundle holds whystate code or a `WebSocket`.
-- **The packed-install check**: `pnpm check:packed`, or one package's half with `pnpm --filter <package> check:packed`. Each half packs a published package, installs the tarball outside the workspace and checks it works there; the header comment of `packages/<package>/scripts/check-packed-install.ts` says what it checks. It needs network, so it isn't part of `pnpm check`: CI runs it after.
+- **The packed-install check**: `pnpm check:packed`, or one package's half with `pnpm --filter <package> check:packed`. Each half packs a published package, installs the tarball outside the workspace and checks it works there; [ADR 36](../adr/0036-build-and-check-details.md) says what it checks. It needs network, so it isn't part of `pnpm check`: CI runs it after.
   - Each half rebuilds its package first, so a "prove it fails" step changes the script or the build. Deleting a build output doesn't work: the rebuild puts it back.
   - Both builds (`packages/<package>/scripts/build.ts`) bundle `@whystate/protocol` from its sources, so a workspace package a published package imports goes in `devDependencies`. Types aren't bundled: a protocol type in `ngx-whystate`'s public API is declared in the library.
   - It runs on Windows too. Both halves start commands with `tools/lint/commands.ts`, never `node:child_process` directly: on Windows `pnpm`, `npm` and `node_modules/.bin` commands are `.cmd` shims, which it runs through `cmd.exe` with escaped arguments, never `shell: true`.
@@ -62,7 +62,7 @@ The orchestrator (`.sandcastle/`) is not product code. Tickets for it test only 
 
 ## Repo tooling
 
-The scripts under `tools/lint/` get no tests. Instead each `<name>.ts` has a `<name>-fails.ts` that runs it on a fixture under `tools/lint/fixtures/` and fails unless the script fails, and `pnpm lint` runs both. A new lint script takes its input as an argument and gets its own fixture and `-fails` script. Fixtures are kept out of `eslint .` and the pnpm workspace. `pnpm typecheck` typechecks the scripts, since Node runs them without checking types.
+The scripts under `tools/lint/` get no tests. Instead each `<name>.ts` has a `<name>-fails.ts` that runs it on a fixture under `tools/lint/fixtures/` and fails unless the script fails, and `pnpm lint` runs both. A new lint script takes its input as an argument and gets its own fixture and `-fails` script. An ESLint rule of our own, such as `no-comments.ts`, gets a `-fails` script too. Fixtures are kept out of `eslint .` and the pnpm workspace. `pnpm typecheck` typechecks the scripts, since Node runs them without checking types.
 
 ## Environment traps
 

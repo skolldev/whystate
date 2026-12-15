@@ -14,11 +14,6 @@ const PRODUCTS: Product[] = [
   { name: 'pear', price: 4 },
 ];
 
-/**
- * A fake backend with fixed delays. A search answers sooner than the featured
- * products, so refreshing both at once has the search's answer arrive while
- * both are in flight.
- */
 @Injectable({ providedIn: 'root' })
 export class ProductApi {
   static readonly searchDelay = 300;

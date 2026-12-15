@@ -13,7 +13,6 @@ const cartEvents = eventGroup({
   },
 });
 
-/** A store driven only by events: its state changes in `withReducer` handlers. */
 const CartStore = signalStore(
   { providedIn: 'root' },
   withState({ items: [] as { name: string; price: number }[], total: 0 }),
@@ -29,7 +28,6 @@ const CartStore = signalStore(
 
 const orderPlaced = event('[Order] placed', type<{ orderId: string; placedAt: Date }>());
 
-/** A store with both methods and events: `checkout` changes its own state, then dispatches an event other stores reduce. */
 const OrderStore = signalStore(
   { providedIn: 'root' },
   withState({ status: 'open' as 'open' | 'placed' }),
@@ -80,7 +78,6 @@ describe('events', () => {
         calls: [{ event: '[Cart] itemAdded', payload: { name: 'apple', price: 3 } }],
       },
     });
-    // An event without a payload has none to show.
     expect(await seam.agent.call('get_entry', { id: clearedEvent!.id })).not.toHaveProperty('payload');
     expect(await seam.agent.call('get_entry', { id: cleared!.id })).toMatchObject({
       cause: { confidence: 'exact', chain: '[Cart] cleared', calls: [{ event: '[Cart] cleared' }] },
@@ -96,7 +93,6 @@ describe('events', () => {
       { kind: 'created', store: 'order#1' },
       { kind: 'change', store: 'order#1', cause: { confidence: 'exact', chain: 'order.checkout' } },
       { kind: 'event', event: '[Order] placed' },
-      // The order store's own reducer finds its state already placed, so it changes nothing.
       { kind: 'change', store: 'receipt#1', cause: { confidence: 'exact', chain: 'order.checkout > [Order] placed' } },
     ]);
     expect(await seam.agent.call('get_entry', { id: placed!.id })).toMatchObject({
@@ -110,9 +106,7 @@ describe('events', () => {
         ],
       },
     });
-    // The cause filter matches the method anywhere in the chain; an event entry is not a change.
     expect(ids(await seam.agent.call('list_entries', { cause: 'checkout' }))).toEqual(ids([checkedOut, receipt]));
-    // An event belongs to no store, so a store filter leaves it out.
     expect(await seam.agent.call('list_entries', { store: 'receipt' })).toMatchObject({
       total: 2,
       entries: [

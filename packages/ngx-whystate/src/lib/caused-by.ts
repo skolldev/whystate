@@ -23,7 +23,6 @@ import { labelTracked } from './cause-stack';
  * `telemetry sampler > load`. Outside dev mode it only calls `fn`.
  */
 export function causedBy<T>(label: string, fn: () => T): T {
-  // The work sits inside the check, so production bundles drop it (see provideWhyState).
   if (typeof ngDevMode === 'undefined' || ngDevMode) return labelTracked(label, fn);
   return fn();
 }

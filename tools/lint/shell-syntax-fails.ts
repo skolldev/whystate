@@ -1,9 +1,3 @@
-// Proves that the shell syntax lint (shell-syntax.ts) can fail: runs it on a
-// fixture script that doesn't parse and fails unless the lint exits with 1 and
-// names the script. Without this, a refactor that made the lint find no scripts,
-// or ignore bash's exit code, would pass unnoticed.
-// Run by `pnpm lint`, after the lint itself. Without `bash` on PATH the lint
-// skips, so this skips too.
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 

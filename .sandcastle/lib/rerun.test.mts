@@ -6,17 +6,12 @@ import { after, before, describe, test } from "node:test";
 import { type BranchWorktree, containsMain, updateFromMain } from "./rerun.mts";
 import { sh } from "./shell.mts";
 
-// The orchestrator's host-side git helpers, against real temporary repos: a bare
-// `origin`, a clone that pushes to its main, and a clone on the ticket's branch.
-// See "Orchestrator" in docs/agents/testing.md.
-
 const BRANCH = "agent/issue-1";
 let root: string;
 const savedEnv = { GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL, GIT_CONFIG_NOSYSTEM: process.env.GIT_CONFIG_NOSYSTEM };
 
 before(() => {
   root = mkdtempSync(join(tmpdir(), "whystate-rerun-"));
-  // Keep the host's git config (signing, hooks, default branch) out of the test.
   const config = join(root, "gitconfig");
   writeFileSync(config, "[user]\n\tname = Test\n\temail = test@example.com\n[init]\n\tdefaultBranch = main\n");
   process.env.GIT_CONFIG_GLOBAL = config;
@@ -40,11 +35,8 @@ async function commit(cwd: string, file: string, content: string): Promise<void>
 }
 
 interface Repos {
-  /** Pushes new commits to origin's main. */
   upstream: string;
-  /** The ticket's worktree, on BRANCH, one commit ahead of main. */
   worktree: BranchWorktree;
-  /** Commands the helpers ran in the sandbox. */
   execs: string[];
 }
 
@@ -82,7 +74,6 @@ async function pushToMain(upstream: string, file: string, content: string): Prom
 
 const head = (w: BranchWorktree) => git(w.worktreePath, "rev-parse", "HEAD");
 
-/** Whether a merge is still in progress (works in linked worktrees too, unlike checking .git/MERGE_HEAD). */
 const merging = async (w: BranchWorktree) =>
   (await sh("git", ["rev-parse", "--quiet", "--verify", "MERGE_HEAD"], { cwd: w.worktreePath, allowFailure: true })).code === 0;
 
@@ -130,7 +121,6 @@ describe("updateFromMain and containsMain", () => {
 
   test("uncommitted work is not merged over or thrown away", async () => {
     const { upstream, worktree, execs } = await repos();
-    // Main conflicts with the branch elsewhere, so a merge would need `merge --abort`.
     await commit(worktree.worktreePath, "shared.txt", "from the branch\n");
     await pushToMain(upstream, "shared.txt", "from main\n");
     writeFileSync(join(worktree.worktreePath, "branch.txt"), "uncommitted\n");

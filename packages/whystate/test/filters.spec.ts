@@ -1,13 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { ids, readFixture, useSeamThree, type Entry } from './harness.ts';
 
-/** A list_entries result. */
 interface Listed {
   total: number;
   entries: Entry[];
 }
 
-/** A change's cause confidence, as list_entries gives it. */
 const confidenceOf = (entry: Entry) => (entry['cause'] as { confidence: string } | undefined)?.confidence;
 
 describe('list_entries filters', () => {
@@ -69,7 +67,6 @@ describe('list_entries filters', () => {
       { confidence: null, kind: null, excludeStore: null },
     ]) {
       expect(ids(await seam.entries(omitted)), JSON.stringify(omitted)).toEqual(ids(all));
-      // summarize_entries takes the same inputs but `limit`.
       const filters: Record<string, unknown> = { ...omitted };
       delete filters['limit'];
       expect(await seam.agent.call('summarize_entries', filters), JSON.stringify(filters)).toEqual(await seam.agent.call('summarize_entries'));
@@ -127,7 +124,6 @@ describe('the cause filter', () => {
   });
 
   it('matches an NgRx event type in a chain, exactly', async () => {
-    // A variant of the shop fixture where placing the order dispatched `[Order] placed`, whose reducer made the change.
     const shop = readFixture('shop');
     const entries = shop['entries'] as { kind: string; cause?: { confidence: string; calls?: { method?: string }[] } }[];
     const placed = entries.find((entry) => entry.kind === 'change' && entry.cause?.calls?.[0]?.method === 'place');
@@ -145,11 +141,6 @@ describe('the cause filter', () => {
   });
 });
 
-/**
- * The summary summarize_entries should give of `entries`, as list_entries
- * gave them, counted here: stores by most changes, then by name; chains by
- * count, then oldest first; counts of zero left out.
- */
 function expectedSummary(entries: Entry[]) {
   const count = (counts: Record<string, number>, key: string) => ({ ...counts, [key]: (counts[key] ?? 0) + 1 });
   const changes = entries.filter((entry) => entry.kind === 'change');

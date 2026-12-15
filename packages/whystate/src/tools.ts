@@ -17,50 +17,25 @@ import { errorMessage, type Answer } from './daemon-api.ts';
 import { importFile } from './import-file.ts';
 import { DEFAULT_LIST_LIMIT, ENTRY_KINDS, type SessionExport } from './sessions.ts';
 
-/**
- * Runs a query on the daemon and returns its result and notice, throwing the
- * daemon's error if it refuses. Each front end decides whether it may start
- * the daemon first.
- */
 export type AnswerFn = (tool: string, args: Record<string, unknown>) => Promise<Answer>;
 
-/**
- * One tool: its name, description and inputs are its contract, what agents
- * read, whichever front end they reach it through (`whystate mcp` or
- * `whystate query`).
- */
 export interface Tool {
   name: string;
   description: string;
-  /** Absent for a tool that takes no input. */
   inputSchema?: z.ZodRawShape;
-  /**
-   * Whether the tool changes the running app (ADR 4). Front ends serve such a
-   * tool only when the person turned write tools on; none exists yet.
-   */
   writesApp: boolean;
-  /** MCP's hints about the tool; `whystate query` ignores them. */
   annotations: ToolAnnotations;
-  /** Runs the tool on input already checked against `inputSchema`. */
   run(args: Record<string, unknown>, answer: AnswerFn): Promise<Answer>;
 }
 
-/** The few words of a description that differ between the front ends. */
 export interface FrontEnd {
-  /** Where a result says which session answered, after the JSON. */
   notice: string;
-  /** The process that reads and writes export files, as a description names it mid-sentence. */
   self: string;
 }
 
 export const MCP_FRONT_END: FrontEnd = { notice: 'a second text block after the JSON', self: 'this MCP server' };
 export const CLI_FRONT_END: FrontEnd = { notice: 'a line on stderr after the JSON', self: '`whystate query`' };
 
-/**
- * A tool's input schema as JSON Schema, as both front ends describe it to
- * agents: without `$schema`, and without the safe-integer bounds zod puts on
- * every integer, which say nothing an agent needs.
- */
 export function jsonSchemaOf(tool: Tool): Record<string, unknown> {
   if (tool.inputSchema === undefined) return { type: 'object', properties: {} };
   const schema: Record<string, unknown> = z.toJSONSchema(z.object(tool.inputSchema), { target: 'draft-07', io: 'input' });
@@ -78,12 +53,6 @@ function withoutSafeIntegerBounds(value: unknown): unknown {
   );
 }
 
-/**
- * Checks a tool's input as an agent sent it. `null` or an empty list for an
- * optional input counts as omitted, since some clients send one for every
- * input they don't use; `equals` keeps its `null`, a value to look for. An
- * input the tool doesn't take is refused, so a renamed one isn't ignored.
- */
 export function parseInput(tool: Tool, input: Record<string, unknown>): z.ZodSafeParseResult<Record<string, unknown>> {
   const shape = tool.inputSchema ?? {};
   const given = Object.fromEntries(
@@ -95,7 +64,6 @@ export function parseInput(tool: Tool, input: Record<string, unknown>): z.ZodSaf
   return z.strictObject(shape).safeParse(given);
 }
 
-/** Declares a tool whose `run` sees its input typed by its schema. */
 function defineTool<S extends z.ZodRawShape>(tool: {
   name: string;
   description: string;
@@ -112,7 +80,6 @@ function defineTool<S extends z.ZodRawShape>(tool: {
   };
 }
 
-/** A tool that forwards its input to the daemon's tool of the same name. */
 function forwarded(name: string, description: string, inputSchema?: z.ZodRawShape): Tool {
   return {
     name,
@@ -124,20 +91,13 @@ function forwarded(name: string, description: string, inputSchema?: z.ZodRawShap
   };
 }
 
-/** How a cause's compact chain reads, as `list_entries`, `summarize_entries`, `path_history` and `find_first` give it. */
 const CHAIN_FORMAT =
   "method calls as `store.method` (`cart.checkout`, the store's name, not its instance id), event types and `causedBy` labels, outermost first, joined by ` > `";
 
-/** The description of a `path` input of a tool other than get_state; `rest` says what the path does in this tool. */
 const pathInput = (rest: string) => `${STATE_PATH_POINTER} ${rest}`;
 
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
-/**
- * Every tool, worded for `frontEnd`. No tool changes the app (ADR 4). Export
- * files are read and written by the front end's process, in its working
- * directory, never by the daemon (ADR 6).
- */
 export function tools(frontEnd: FrontEnd): Tool[] {
   const session = z
     .string()
@@ -146,7 +106,6 @@ export function tools(frontEnd: FrontEnd): Tool[] {
       `A session id from list_sessions. Omit it for the default session, as list_sessions' description defines it; when that default is a live session and several live sessions exist, ${frontEnd.notice} names the one that answered.`,
     );
 
-  /** A store instance named by id or by name, resolved as get_state resolves it; `when` says at which point a name is resolved. */
   const storeRef = (when: string) =>
     z
       .string()
@@ -154,14 +113,12 @@ export function tools(frontEnd: FrontEnd): Tool[] {
         `A store instance id such as \`cart#2\`, or a store name such as \`cart\`. A name picks its live instance${when}, or, if none is alive, the one created last; if several are alive, the error lists the ids to choose from.`,
       );
 
-  /** A store whose history path_history and find_first follow: one instance, or all of a name's across reloads. */
   const followedStore = z
     .string()
     .describe(
       'A store instance id such as `cart#2`, for that instance alone, or a store name such as `cart`, which follows all of the store\'s instances still in the log in the order they were created, as one history, such as across reloads of the tab. If two of them were alive at once, the error lists the ids to choose from.',
     );
 
-  /** Paging, as list_entries pages: `what` names the things paged. */
   const since = (what: string) =>
     z
       .union([z.number().int().nonnegative(), z.string()])
@@ -170,7 +127,6 @@ export function tools(frontEnd: FrontEnd): Tool[] {
   const limit = (what: string) =>
     z.number().int().positive().default(DEFAULT_LIST_LIMIT).describe(`At most this many ${what}, fewer if they don't fit in one answer. Defaults to 50.`);
 
-  /** The filters list_entries and summarize_entries share. */
   const entryFilters = {
     store: z.string().optional().describe('Only entries of this store: an instance id such as `cart#2`, or a name such as `cart` for all its instances.'),
     cause: z
@@ -205,7 +161,6 @@ export function tools(frontEnd: FrontEnd): Tool[] {
       ),
   };
 
-  /** An entry id at which diff compares a store instance; `rest` says what more holds for it. */
   const diffPoint = (rest: string) =>
     z
       .number()
@@ -215,7 +170,6 @@ export function tools(frontEnd: FrontEnd): Tool[] {
         `An entry id from list_entries: the state right after that entry, as get_state gives it with \`at\`. It can be any entry in the session, not only one of this store. ${rest}`,
       );
 
-  /** Where a path an agent passed points: a relative one resolves against this process's working directory. */
   const filePath = (description: string) =>
     z
       .string()

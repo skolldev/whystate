@@ -55,7 +55,6 @@ describe('change history', () => {
     ]);
 
     expect(ids(await seam.agent.call('list_entries', { path: 'total' }))).toEqual(ids([appleTotal, pearTotal]));
-    // Adding the first item replaced the empty array; appending the pear left items[0] as it was.
     expect(ids(await seam.agent.call('list_entries', { path: 'items[0].price' }))).toEqual(ids([apple]));
     expect(ids(await seam.agent.call('list_entries', { path: 'items' }))).toEqual(ids([apple, pear]));
     expect(ids(await seam.agent.call('list_entries', { path: 'coupon', store: 'cart' }))).toEqual(ids([coupon]));
@@ -98,7 +97,6 @@ describe('change history', () => {
       total: 3,
       items: [
         { id: created!.id, kind: 'created', time: created!.time, absent: true },
-        // Adding the first item replaced the whole array, a parent of the path.
         { id: apple!.id, kind: 'change', time: apple!.time, absent: true, cause: { confidence: 'exact', chain: 'cart.addItem' } },
         { id: pear!.id, kind: 'change', time: pear!.time, value: 'pear', cause: { confidence: 'exact', chain: 'cart.addItem' } },
       ],
@@ -176,13 +174,11 @@ describe('change history', () => {
       diff: [{ op: 'replace', path: 'total', before: 3, after: 7 }],
       stack: expect.stringContaining('changes.spec.ts'),
     });
-    // The newest entry is the pear's total, so the id after it isn't in the log yet.
     const unknown = pearTotal!.id + 1;
     expect(await seam.agent.callError('get_entry', { id: unknown })).toContain(`No entry #${unknown}`);
   });
 
   it('returns the state as of an older change', async () => {
-    // Snapshots every 2 changes, so rebuilding goes through both snapshots and patches.
     const cart = setUp({ snapshotEvery: 2 });
     cart.addItem('apple', 3);
     cart.applyCoupon('SAVE10');
@@ -221,7 +217,6 @@ describe('change history', () => {
     cart.applyCoupon('SAVE10');
     cart.addItem('pear', 4);
 
-    // The store's creation is dropped too.
     const [oldestKept] = await seam.agent.entries([
       { kind: 'change', paths: ['coupon'] },
       { kind: 'change', paths: ['items[1]'] },

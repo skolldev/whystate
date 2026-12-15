@@ -25,8 +25,6 @@ describe('sessions', () => {
   const seam = useSeamOne({ provide: false });
 
   beforeEach(() => {
-    // jsdom's document always has focus. Here no tab ever gets it, so the
-    // default is the most recently active one; default-session.spec.ts covers focus.
     vi.spyOn(document, 'hasFocus').mockReturnValue(false);
   });
 
@@ -34,15 +32,12 @@ describe('sessions', () => {
     vi.restoreAllMocks();
   });
 
-  /** Starts the app in this tab and returns its cart. */
   function openApp(url = seam.daemon.url) {
     TestBed.configureTestingModule({ providers: [provideWhyState({ url })] });
     return TestBed.inject(CartStore);
   }
 
-  /** Starts the same app in a second browser tab, with its own session. */
   function openSecondTab() {
-    // A new tab starts with empty session storage; the first tab keeps its own.
     const firstTabStorage = Object.entries(sessionStorage);
     sessionStorage.clear();
     const tab = createEnvironmentInjector(
@@ -108,7 +103,6 @@ describe('sessions', () => {
       diff: [{ path: 'total', before: 0, after: 1 }],
     });
     expect(await seam.agent.call('get_state', { store: 'cart', path: 'total', session })).toBe(1);
-    // The first tab's log is shorter, so the second tab's newest id isn't in it.
     expect(await seam.agent.callError('get_entry', { id: secondLast!.id, session })).toContain(
       `No entry #${secondLast!.id}`,
     );
@@ -120,7 +114,6 @@ describe('sessions', () => {
     openApp().add(1);
     await expect.poll(sessions).toMatchObject([{ connected: true }]);
 
-    // A reload tears the app down and boots it again in the same tab.
     TestBed.resetTestingModule();
     await expect.poll(sessions).toMatchObject([{ connected: false }]);
     openApp().add(2);
@@ -128,8 +121,6 @@ describe('sessions', () => {
     await expect.poll(() => seam.agent.call('get_state', { store: 'cart', path: 'total' })).toBe(2);
     expect(await sessions()).toMatchObject([{ connected: true }]);
     expect(await sessions()).toHaveLength(1);
-    // The reload is recorded in the same log, and ends the instance that died
-    // with the old page. The reloaded app's store continues the numbering.
     const [, beforeReload] = await seam.agent.entries([
       { store: 'cart#1', kind: 'created' },
       { store: 'cart#1', kind: 'change' },

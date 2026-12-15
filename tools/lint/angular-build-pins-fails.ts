@@ -1,11 +1,3 @@
-// Proves that the pin lint (angular-build-pins.ts) can fail: runs it on a
-// fixture workspace file whose sass override is behind the fixture
-// @angular/build's pin, and fails unless the lint exits with 1, says to change
-// sass to the pin and to remove each override of a package @angular/build
-// doesn't depend on, even one named like a key every object inherits, and names
-// neither of the overrides that match. Without this, a refactor that made the
-// lint read no overrides would pass unnoticed.
-// Run by `pnpm lint`, after the lint itself.
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 

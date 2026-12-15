@@ -3,12 +3,6 @@ import { resolve } from 'node:path';
 import { errorMessage } from './daemon-api.ts';
 import type { ImportedSession } from './sessions.ts';
 
-/**
- * Reads an export file, relative to this process's working directory, and
- * sends it to the daemon through `ask`, which creates an imported session.
- * Shared by `import_session` and `whystate import`, so both read and refuse
- * files alike; the daemon never touches disk (ADR 6).
- */
 export async function importFile(
   path: string,
   ask: (tool: string, args: Record<string, unknown>) => Promise<unknown>,

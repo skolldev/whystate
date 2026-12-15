@@ -1,12 +1,3 @@
-// Orchestrator for the autonomous agent flow. See docs/agents/orchestrator.md and ADR 0026.
-//
-//   node .sandcastle/main.mts [--cap 3] [--only 2,5]
-//
-// Picks workable tickets, runs one Claude Code session per ticket in a native
-// sandbox (bwrap on Linux/WSL, Seatbelt on macOS) (implement or resume -> retro -> PR text -> fixes), does every GitHub
-// write on the host, and squash-merges PRs whose CI is green. Agent branches are
-// updated by merging origin/main, never by rebasing, and pushed without force.
-
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -35,34 +26,21 @@ const REPO = join(import.meta.dirname, "..");
 const LOGS = join(import.meta.dirname, "logs");
 
 const RetroSchema = z.object({ title: z.string().min(1), body: z.string().min(1) });
-// A finished run may report nothing, so smooth runs don't file filler issues.
 const RetroOrNoneSchema = z.union([z.object({ findings: z.literal(false) }), RetroSchema]);
 const NO_FINDINGS_ALLOWED = `If the session went smoothly and nothing in it is worth a person's time, print exactly <retro>{"findings": false}</retro> instead. Don't invent candidates to fill a retro.`;
 const NO_FINDINGS_REFUSED = "This run didn't finish, so a retro is required: explain what got in the way.";
 const PrSchema = z.object({ title: z.string().min(1), body: z.string().min(1) });
-// A problem the executor found outside its ticket's scope, for a person to triage.
-// A title of only dots is rules.md's template echoed back, not a report.
 const FollowupSchema = z.object({ title: z.string().min(1).refine((t) => !/^[.\s…]*$/.test(t), "placeholder title"), body: z.string().min(1) });
 const MAX_FOLLOWUPS = 3;
 
 const branchFor = (n: number) => `agent/issue-${n}`;
 const git = (...args: string[]) => sh("git", args, { cwd: REPO });
 
-// ---------------------------------------------------------------------------
-// Shared state across tickets
-// ---------------------------------------------------------------------------
-
 const inFlight = new Map<number, Promise<void>>();
 const summary = { merged: [] as number[], human: [] as number[], blocked: [] as number[], retros: [] as number[], noFindings: [] as number[], followups: [] as number[] };
 let mergeQueue: Promise<unknown> = Promise.resolve();
-/** The orchestrator's GitHub login, set at start. */
 let login = "";
 
-// Finished tickets' sandboxes, waiting to be closed. Sandcastle fixes a sandbox's
-// bwrap mounts when it creates it, and they include every other worktree's admin
-// dir under .git/worktrees/. Closing a sandbox removes its worktree, which breaks
-// the next run of every other open sandbox ("bwrap: Can't find source path").
-// So sandboxes are closed only from the main loop, when no ticket is in flight.
 const parked = new Map<number, Sandbox>();
 
 async function closeParked(): Promise<void> {
@@ -73,7 +51,6 @@ async function closeParked(): Promise<void> {
   }
 }
 
-/** Merges happen one at a time, in the order PRs turn green. */
 function serialMerge<T>(fn: () => Promise<T>): Promise<T> {
   const next = mergeQueue.then(fn, fn);
   mergeQueue = next.catch(() => undefined);
@@ -82,10 +59,6 @@ function serialMerge<T>(fn: () => Promise<T>): Promise<T> {
 
 class Handoff extends Error {}
 class Blocked extends Error {}
-
-// ---------------------------------------------------------------------------
-// One ticket, start to finish
-// ---------------------------------------------------------------------------
 
 async function writeContext(sandbox: Sandbox, n: number): Promise<void> {
   const issue = await gh.getIssue(n);
@@ -100,20 +73,13 @@ async function writeContext(sandbox: Sandbox, n: number): Promise<void> {
     join(dir, "blockers.md"),
     blockers.length ? blockers.map(doc).join("\n---\n\n") : "No blockers.\n",
   );
-  // A reused worktree may hold one from an earlier run; only a resume writes it.
   rmSync(join(dir, "rerun.md"), { force: true });
 }
 
 async function pushBranch(branch: string): Promise<void> {
-  // Never forced: branches only ever gain commits, and PRs are squash-merged.
   await git("push", "-u", "origin", branch);
 }
 
-/**
- * A branch pushed by an earlier run but gone locally (e.g. state.json and the
- * worktree were cleaned up) is recreated from origin, so the run resumes it
- * rather than starting a new branch that can't be pushed without force.
- */
 async function restoreBranchFromOrigin(branch: string): Promise<void> {
   const local = await sh("git", ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], { cwd: REPO, allowFailure: true });
   if (local.code === 0) return;
@@ -160,11 +126,6 @@ async function runTicket(n: number): Promise<void> {
     log(scope, `retro filed as #${issue}`);
   };
 
-  /**
-   * Files each <followup> tag in an implement, resume, merge or fix turn's output as
-   * a needs-triage issue linking the ticket. A follow-up never fails the ticket: a
-   * malformed tag, one past the cap, or a failed filing is logged and skipped.
-   */
   const fileFollowups = async (out: string) => {
     for (const raw of allTags(out, "followup")) {
       let followup: z.infer<typeof FollowupSchema>;
@@ -196,17 +157,12 @@ async function runTicket(n: number): Promise<void> {
     }
   };
 
-  /** A turn where the executor works on the branch: files its follow-ups and returns its <blocked> question, if any. */
   const executorTurn = async (name: string, text: string): Promise<string | undefined> => {
     const out = await turn(session, name, text);
     await fileFollowups(out);
     return lastTag(out, "blocked");
   };
 
-  /**
-   * `finished`: the run got as far as the PR, so the retro may report no findings.
-   * A run that fails after a retro with no findings gets a second, required retro.
-   */
   const fileRetro = async (outcome: string, finished: boolean) => {
     if (st().retroIssue || (finished && st().retroNoFindings) || !session.sessionId) return;
     const text = prompt("retro", { OUTCOME: outcome, NO_FINDINGS: finished ? NO_FINDINGS_ALLOWED : NO_FINDINGS_REFUSED });
@@ -229,7 +185,6 @@ async function runTicket(n: number): Promise<void> {
     const text = lastTag(out, "after-pr");
     if (!text) return;
     const heading = `**After the PR** (#${st().pr}, ${outcome})\n\n${text}`;
-    // The retro found nothing, but the PR still needed fixes: those lessons get their own issue.
     if (st().retroIssue) await gh.comment(st().retroIssue!, heading);
     else await createRetroIssue("trouble after the PR", heading);
   };
@@ -247,10 +202,6 @@ async function runTicket(n: number): Promise<void> {
     await pushBranch(branch);
   };
 
-  // A PR that is only behind main (no conflicts) has origin/main merged in on the
-  // host, with no agent turn, so it doesn't use up a fix attempt. CI then reruns on
-  // the new head. Returns false if the merge hit conflicts after all; the caller
-  // falls back to a merge turn.
   const catchUp = async (): Promise<boolean> => {
     const merge = await updateFromMain(sandbox);
     if (merge.kind === "conflict") return false;
@@ -259,10 +210,6 @@ async function runTicket(n: number): Promise<void> {
     return true;
   };
 
-  /**
-   * Right before the PR turn: merge origin/main into the branch. On a conflict the
-   * session merges it (not a fix attempt). Returns extra text for the PR prompt.
-   */
   const updateBeforePr = async (): Promise<string> => {
     const merge = await updateFromMain(sandbox);
     log(scope, `merge of origin/main before the PR: ${merge.kind}`);
@@ -284,7 +231,6 @@ async function runTicket(n: number): Promise<void> {
 
     if (st().phase === "implement") {
       const args = { NUMBER: n, TITLE: (await gh.getIssue(n)).title, BRANCH: branch, RULES: prompt("rules", { BRANCH: branch }) };
-      // The branch has work from an earlier attempt: update it and resume, don't start over.
       const resuming = (await commitsAhead(branch)) > 0;
       if (resuming) {
         const merge = await prepareRerun(sandbox, n, login, session.sessionId !== undefined);
@@ -307,7 +253,7 @@ async function runTicket(n: number): Promise<void> {
       const update = await updateBeforePr();
       let pr = await gh.findOpenPr(branch);
       if (pr) {
-        await pushBranch(branch); // a resumed run's commits go to the PR it already has
+        await pushBranch(branch);
       } else {
         const text = await structuredTurn(session, "pr", prompt("pr", { BRANCH: branch, NUMBER: n, UPDATE: update }), "pr", PrSchema);
         await pushBranch(branch);
@@ -318,7 +264,6 @@ async function runTicket(n: number): Promise<void> {
       log(scope, `PR #${pr} open`);
     }
 
-    // Watch the PR until it merges or needs a human.
     while (st().phase === "monitor") {
       await sleep(POLL_MS);
       const pr = st().pr!;
@@ -349,8 +294,6 @@ async function runTicket(n: number): Promise<void> {
       }
       await serialMerge(async () => {
         const fresh = await gh.prStatus(pr);
-        // Another PR may have merged while this one waited in the queue: if this one
-        // is now behind, the next poll catches it up instead.
         if (fresh.headRefOid !== status.headRefOid || fresh.state !== "OPEN" || fresh.mergeStateStatus === "BEHIND") return;
         await gh.squashMerge(pr);
         log(scope, `merged PR #${pr}`);
@@ -391,17 +334,12 @@ async function runTicket(n: number): Promise<void> {
 }
 
 function launch(n: number): void {
-  // A parked worktree for this ticket is reused by createSandbox, so it must not be removed later.
   parked.delete(n);
   const job = runTicket(n)
     .catch((e: unknown) => log(`#${n}`, `orchestrator error: ${String(e)}`))
     .finally(() => inFlight.delete(n));
   inFlight.set(n, job);
 }
-
-// ---------------------------------------------------------------------------
-// Main loop
-// ---------------------------------------------------------------------------
 
 async function recover(): Promise<void> {
   const claimed = await gh.claimedTickets(login);
@@ -411,7 +349,6 @@ async function recover(): Promise<void> {
       log(`#${n}`, `resuming from phase ${st.phase}`);
       launch(n);
     } else {
-      // When claimed again, it resumes from whatever its branch already holds.
       log(`#${n}`, "claimed but no local state; unassigning so it is claimed again");
       await gh.unassign(n);
     }
@@ -424,7 +361,6 @@ async function main(): Promise<void> {
   await recover();
 
   for (;;) {
-    // Before any launch below, so no new sandbox sees a worktree that is being removed.
     await closeParked();
     const workable = (await gh.workableTickets()).filter((t) => !inFlight.has(t.number) && (!ONLY || ONLY.has(t.number)));
     while (!isPaused() && inFlight.size < CAP && workable.length > 0) {

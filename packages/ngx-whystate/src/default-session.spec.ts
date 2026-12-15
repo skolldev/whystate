@@ -31,8 +31,6 @@ describe('the default session', () => {
   const seam = useSeamOne({ provide: false });
 
   beforeEach(() => {
-    // jsdom's document always has focus; a tab starts in the background here,
-    // so that only the focus a test gives it counts.
     vi.spyOn(document, 'hasFocus').mockReturnValue(false);
   });
 
@@ -40,15 +38,12 @@ describe('the default session', () => {
     vi.restoreAllMocks();
   });
 
-  /** Starts the app in this tab and returns its cart. */
   function openApp() {
     TestBed.configureTestingModule({ providers: [provideWhyState({ url: seam.daemon.url })] });
     return TestBed.inject(CartStore);
   }
 
-  /** Starts the same app in a second browser tab, with its own session. */
   function openSecondTab() {
-    // A new tab starts with empty session storage; the first tab keeps its own.
     const firstTabStorage = Object.entries(sessionStorage);
     sessionStorage.clear();
     const tab = createEnvironmentInjector(
@@ -69,11 +64,9 @@ describe('the default session', () => {
     firstCart.add(1);
     await expect.poll(sessions).toHaveLength(1);
     const [first] = await sessions();
-    // The person focuses the first tab: its window gains focus.
     window.dispatchEvent(new Event('focus'));
     await expect.poll(sessions).toMatchObject([{ id: first!.id, lastFocusedAt: expect.any(String) }]);
 
-    // A second tab, never focused, keeps changing state after that.
     const second = openSecondTab();
     second.cart.add(2);
     second.cart.add(2);
@@ -92,7 +85,6 @@ describe('the default session', () => {
     );
     expect((await sessions()).filter((session) => session.default)).toHaveLength(1);
 
-    // Naming the session is never a guess, so nothing is added.
     const named = await seam.agent.callWithNotes('get_state', { store: 'cart', path: 'total', session: first!.id });
     expect(named).toEqual({ result: 1, notes: [] });
     second.close();

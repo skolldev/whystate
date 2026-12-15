@@ -1,17 +1,3 @@
-// Proves that the tarball-contents check (tarball-files.ts), which both
-// packed-install checks use, can fail: runs it on a fixture tarball with no
-// LICENSE or README.md and fails unless it reports both, then on one that holds
-// both and fails unless it reports none, so a check that reports everything
-// missing doesn't pass either. The packed-install checks themselves rebuild their
-// package first, so deleting a build output can't prove this; and `pnpm pack`
-// adds the workspace root's LICENSE on its own. Runs offline, by `pnpm lint`.
-// The fixtures are tarballs `npm pack` wrote, from a package.json alone and from
-// one with a LICENSE and README.md.
-// Then it proves the same of the packed package.json check: runs
-// releaseManifestProblems() on fixture package.jsons with a wrong
-// repository.url, with no repository.directory, and on a pair at different
-// versions, and fails unless each is reported, naming the package and the
-// field; then on a valid pair, and fails unless nothing is.
 import { join } from 'node:path';
 import { missingFiles, readPackedFile, releaseManifestProblems, repositoryUrl, type PackedPackage } from './tarball-files.ts';
 
@@ -36,7 +22,6 @@ for (const { tarball, expected } of cases) {
   }
 }
 
-// The fixture tarballs' package.json is readable, so the checks can read a packed one.
 const packedName = (JSON.parse(readPackedFile(cases[0]!.tarball, 'package.json') ?? '{}') as { name?: unknown }).name;
 if (typeof packedName !== 'string') failures.push(`${cases[0]!.tarball}: readPackedFile() found no package.json with a name`);
 if (readPackedFile(cases[0]!.tarball, 'LICENSE') !== undefined) failures.push(`${cases[0]!.tarball}: readPackedFile() read a LICENSE it doesn't hold`);
@@ -47,7 +32,6 @@ const manifest = (name: string, folder: string, version = '0.2.0', repository: o
 });
 const whystate = manifest('whystate', 'packages/whystate');
 const ngx = manifest('ngx-whystate', 'packages/ngx-whystate');
-// Each expected problem is matched by the words it must hold: the package and the field.
 const manifestCases: { label: string; packages: PackedPackage[]; expected: string[][] }[] = [
   {
     label: 'a wrong repository.url',

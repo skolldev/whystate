@@ -25,7 +25,6 @@ const usage = `Usage:
   whystate stop [--port <port>]  Stop the daemon on the port; its log is lost. Apps
                                  reconnect once a daemon runs there again`;
 
-// `query` takes the flags of the tool it runs, so it parses its own arguments.
 if (process.argv[2] === 'query') {
   await runQuery(process.argv.slice(3));
 } else {
@@ -44,7 +43,6 @@ async function main(): Promise<void> {
 
   const port = values.port === undefined ? DEFAULT_PORT : Number(values.port);
   const command = positionals[0];
-  /** The cap the flag gave, if it was given: `whystate mcp` passes only that on. */
   const givenMaxEntries = values['max-entries'] === undefined ? undefined : Number(values['max-entries']);
   const maxEntries = givenMaxEntries ?? DEFAULT_MAX_ENTRIES;
 
@@ -83,7 +81,6 @@ async function runDaemon(port: number, maxEntries: number): Promise<void> {
   }
 }
 
-/** Like import_session, but against a daemon that is already running: one this command started would have no app to serve. */
 async function runImport(file: string, port: number): Promise<void> {
   const daemon = new DaemonClient(port);
   try {
@@ -91,20 +88,16 @@ async function runImport(file: string, port: number): Promise<void> {
     console.log(session);
   } catch (error) {
     console.error(`whystate import: ${errorMessage(error)}`);
-    // Not process.exit(1): after a fetch to the daemon, fetch's connection may still be closing,
-    // and exiting under it aborts Node on Windows (0xC0000409). Node exits once that close is done.
     process.exitCode = 1;
   }
 }
 
-/** Ends the daemon a `whystate mcp` started, which otherwise runs until the machine restarts (ADR 21). */
 async function runStop(port: number): Promise<void> {
   try {
     const stopped = await new DaemonClient(port).stop();
     console.log(stopped ? `whystate daemon on port ${port} stopped.` : `No whystate daemon on port ${port}.`);
   } catch (error) {
     console.error(`whystate stop: ${errorMessage(error)}`);
-    // Not process.exit(1), for the reason in runImport.
     process.exitCode = 1;
   }
 }

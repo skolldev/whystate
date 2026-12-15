@@ -1,18 +1,9 @@
-# The orchestrator merges a PR only when this check passes (ADR 26).
-# No run on a push to main: branch protection merges a PR only when it is up to
-# date with main and this check passed, so the squash commit holds exactly the
-# files the PR's run tested.
-# The one copy of the checks: release.yml calls this workflow before it
-# publishes, so a step added here also runs before every release.
 name: ci
 
 on:
   pull_request:
   workflow_call:
 
-# Called by release.yml, github.ref is the release's tag, which no PR uses, so a release's checks never cancel or wait on another CI run.
-# release.yml's own group (release) is a different one, so the call can't wait
-# on itself either.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -29,23 +20,11 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # --frozen-lockfile only checks that the lockfile satisfies the manifests.
-      # This checks it is the file pnpm writes, so a PR that adds a dependency
-      # can't carry hand edits or a drifted lockfile. --fix-lockfile makes pnpm
-      # resolve again without upgrading: plain --lockfile-only skips resolving
-      # when the lockfile already satisfies the manifests, and misses a swapped
-      # peer variant.
       - name: pnpm-lock.yaml is not what pnpm writes (run pnpm install --lockfile-only --fix-lockfile and commit it)
         run: |
           pnpm install --lockfile-only --fix-lockfile
           git diff --exit-code pnpm-lock.yaml
-      # The browser for the Playwright smoke test (seam 2), at the version the
-      # demo's exact @playwright/test pin expects.
       - run: pnpm --filter @whystate/demo exec playwright install --with-deps chromium
-      # Real bwrap for .sandcastle/lib/sandbox.test.mts, the guard that keeps the
-      # agents' OAuth token off every process command line (#102). Ubuntu 24.04
-      # blocks unprivileged user namespaces with AppArmor; the sysctl lifts that.
-      # WHYSTATE_REQUIRE_BWRAP=1 below turns the test's skip into a failure here.
       - name: Install bubblewrap and allow unprivileged user namespaces
         run: |
           sudo apt-get update
@@ -53,16 +32,11 @@ jobs:
           if sysctl -n kernel.apparmor_restrict_unprivileged_userns >/dev/null 2>&1; then
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           fi
-      # The same command agents and people run locally: lint, typecheck, test, build.
       - run: pnpm check
         env:
           WHYSTATE_REQUIRE_BWRAP: "1"
-      # The seam 3 fixtures are what the generator writes, so a change to what the
-      # app records can't land without regenerating them (docs/agents/testing.md).
       - name: The seam 3 fixtures are stale (run pnpm fixtures and commit them)
         run: |
           pnpm fixtures
           git diff --exit-code packages/whystate/test/fixtures
-      # The packed whystate CLI and ngx-whystate work where a user installs them:
-      # from a tarball, outside the workspace, without @whystate/protocol.
       - run: pnpm check:packed

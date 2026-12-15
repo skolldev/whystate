@@ -8,7 +8,6 @@ import { Dispatcher, event } from '@ngrx/signals/events';
 import { provideWhyState, withWhyState } from './public-api';
 import { ids, useSeamOne, type Entry } from './testing/harness';
 
-/** A noisy store, as a timer drives one. */
 const ClockStore = signalStore(
   { providedIn: 'root' },
   withState({ ticks: 0 }),
@@ -20,7 +19,6 @@ const ClockStore = signalStore(
   withWhyState('clock'),
 );
 
-/** A quiet store, changed once in a while. */
 const SettingsStore = signalStore(
   { providedIn: 'root' },
   withState({ theme: 'light' }),
@@ -47,10 +45,6 @@ describe('retention', () => {
   }
 
   describe('a noisy store next to a quiet one, cap 20', () => {
-    /**
-     * Settings is created and changed once, the clock ticks 25 times, settings
-     * changes again and the clock ticks 25 more: 54 entries, 51 of the clock.
-     */
     async function tickAround() {
       await openApp(20);
       const settings = TestBed.inject(SettingsStore);
@@ -59,8 +53,6 @@ describe('retention', () => {
       for (let tick = 0; tick < 25; tick += 1) clock.tick();
       settings.setTheme('light');
       for (let tick = 0; tick < 25; tick += 1) clock.tick();
-      // The log takes the expected shape before the last ticks arrive, which then
-      // evict the oldest ones: wait for the last tick before reading the entries.
       await expect.poll(() => seam.agent.call('get_state', { store: 'clock' })).toEqual({ ticks: 50 });
       const entries = await seam.agent.entries([
         { store: 'settings#1', kind: 'created' },
@@ -77,7 +69,6 @@ describe('retention', () => {
 
       expect(await seam.agent.call('get_state', { store: 'clock', at: ticks[0]!.id })).toEqual({ ticks: 34 });
       expect(await seam.agent.call('get_state', { store: 'clock' })).toEqual({ ticks: 50 });
-      // The clock's creation and its oldest 33 ticks were dropped, leaving gaps between the ids.
       expect(ticks[0]!.id).toBeGreaterThan(light.id + 1);
       expect(await seam.agent.call('list_entries', { store: 'settings' })).toMatchObject({
         total: 3,
@@ -95,7 +86,6 @@ describe('retention', () => {
       expect(ids(await seam.agent.call('list_entries', { since: light.id }))).toEqual(ids(ticks));
       expect(ids(await seam.agent.call('list_entries', { since: light.id + 1 }))).toEqual(ids(ticks));
       expect(ids(await seam.agent.call('list_entries', { since: ticks[0]!.id - 1, limit: 2 }))).toEqual(ids(ticks.slice(0, 2)));
-      // Everything runs synchronously, so any entry, settings' included, can share a millisecond with ticks[5].
       const sixthTick = ticks[5]!['time']!;
       expect(ids(await seam.agent.call('list_entries', { since: sixthTick }))).toEqual(
         ids(entries.filter((entry) => entry['time']! >= sixthTick)),
@@ -128,7 +118,6 @@ describe('retention', () => {
         found: 'change',
         id: ticks[6]!.id,
       });
-      // A `since` dropped before the clock's oldest entry is the same as none.
       expect(await seam.agent.call('find_first', { store: 'clock', path: 'ticks', equals: 34, since: light.id + 1 })).toMatchObject({
         found: 'already true',
         id: ticks[0]!.id,
@@ -165,7 +154,6 @@ describe('retention', () => {
       expect(await seam.agent.callError('get_state', { store: 'clock', at: dropped })).toContain(
         `The oldest entry of clock still in the log is #${ticks[0]!.id}.`,
       );
-      // The settings change is still in the log, but the clock's state then is not.
       expect(await seam.agent.callError('get_state', { store: 'clock', at: light.id })).toContain(
         `its state is known only from #${ticks[0]!.id}`,
       );
@@ -205,7 +193,6 @@ describe('retention', () => {
     const dispatcher = TestBed.inject(Dispatcher);
     for (let tick = 0; tick < 30; tick += 1) dispatcher.dispatch(ticked());
 
-    // The settings entries survive; of the ticks, only the newest 18 are left.
     await seam.agent.entries([
       { store: 'settings#1', kind: 'created' },
       { kind: 'event', event: '[Settings] opened' },

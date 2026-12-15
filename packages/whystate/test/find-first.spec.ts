@@ -1,14 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { useSeamThree } from './harness.ts';
 
-/** NaN, as get_state tags it. */
 const nan = { $type: 'Number', value: 'NaN' };
 
 describe('find_first', () => {
   describe('on the shop fixture', () => {
     const seam = useSeamThree('shop');
 
-    /** The changes of cart#1 that touched `path`, oldest first, to take ids from. */
     const changesTo = (path: string) => seam.changes('cart#1', path);
 
     it('finds the first change after which the value equals a given one, echoing the condition', async () => {
@@ -92,7 +90,6 @@ describe('find_first', () => {
     });
 
     it('applies matches to strings only', async () => {
-      // `customer` is null, then objects; `total` ends as a tagged NaN: none of them is a string.
       expect(await seam.agent.call('find_first', { store: 'cart', path: 'customer', matches: '' })).toMatchObject({ found: 'none' });
       expect(await seam.agent.call('find_first', { store: 'cart', path: 'total', matches: 'NaN' })).toMatchObject({ found: 'none' });
     });
@@ -124,13 +121,11 @@ describe('find_first', () => {
         found: 'change',
         id: clear!.id,
       });
-      // A string of digits is an entry id, not a year.
       expect(await seam.agent.call('find_first', { store: 'cart', path: 'customer', equals: null, since: String(berlin!.id) })).toMatchObject({
         found: 'change',
         id: clear!.id,
       });
 
-      // At `since` the value is NaN already: the start is `since` itself.
       expect(await seam.agent.call('find_first', { store: 'cart', path: 'total', equals: nan, since: broken.id })).toEqual({
         found: 'already true',
         equals: nan,
@@ -168,7 +163,6 @@ describe('find_first', () => {
         id: write!.id,
         cause: { chain: 'note.write' },
       });
-      // note#2, alive, is the one that says this.
       expect(await seam.agent.call('find_first', { store: 'note#1', path: 'text', matches: 'door' })).toMatchObject({
         found: 'none',
         changesTested: 1,
@@ -226,7 +220,6 @@ describe('find_first', () => {
         time: oldest!.time,
         value: 3,
       });
-      // A `since` dropped from the log starts there too.
       expect(await seam.agent.call('find_first', { store: 'cart', path: 'total', equals: 3, since: oldest!.id - 1 })).toMatchObject({
         found: 'already true',
         id: oldest!.id,

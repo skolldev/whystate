@@ -10,13 +10,11 @@ import { useSeamOne, type Entry } from './testing/harness';
 const planCommitted = event('[Contracts] planCommitted');
 const draftCleared = event('[Planner] draftCleared');
 
-/** A store whose `rxMethod` dispatches `[Contracts] planCommitted` once the backend (a timer) confirms. */
 const ContractsStore = signalStore(
   { providedIn: 'root' },
   withState({ plan: '' }),
   withMethods((store, dispatcher = inject(Dispatcher)) => ({
     commitPlan: rxMethod<string>(switchMap(() => timer(0).pipe(tap(() => dispatcher.dispatch(planCommitted()))))),
-    // Dispatches from work running on queueScheduler, so NgRx delivers the event to `Events` after the dispatch returns.
     commitQueued: rxMethod<string>(
       switchMap(() => timer(0).pipe(observeOn(queueScheduler), tap(() => dispatcher.dispatch(planCommitted())))),
     ),
@@ -24,7 +22,6 @@ const ContractsStore = signalStore(
   withWhyState('contracts'),
 );
 
-/** A store that reduces `[Contracts] planCommitted`, and has an `rxMethod` that stays in flight for a while. */
 const FleetStore = signalStore(
   { providedIn: 'root' },
   withState({ launched: 0, fuel: 0 }),
@@ -35,11 +32,6 @@ const FleetStore = signalStore(
   withWhyState('fleet'),
 );
 
-/**
- * A store whose handler emits `[Planner] draftCleared` on `[Contracts] planCommitted`,
- * and whose handler of that event clears the draft: it is delivered after
- * `[Contracts] planCommitted`'s delivery returns, being dispatched during it.
- */
 const PlannerStore = signalStore(
   { providedIn: 'root' },
   withState({ draft: 'route a' }),

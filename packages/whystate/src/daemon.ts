@@ -8,27 +8,19 @@ import { errorMessage, type Health, type QueryRequest, type QueryResponse, type 
 
 export interface RunningDaemon {
   port: number;
-  /** Closes the daemon's sockets: apps fall back to buffering and reconnecting (ADR 10). A `POST /stop` request does the same. */
   close(): Promise<void>;
 }
 
-/**
- * Starts the daemon on `port` (0 picks a free one), keeping the last
- * `maxEntries` log entries per session. Rejects if the port is taken.
- */
 export async function startDaemon(port: number, maxEntries?: number): Promise<RunningDaemon> {
   const sessions = new Sessions(maxEntries);
   const sockets = new WebSocketServer({ noServer: true });
   let closing: Promise<void> | undefined;
-  // server.close stops listening at once, then waits for open requests, such as a stop request, to finish.
   const close = (): Promise<void> =>
     (closing ??= new Promise<void>((resolve) => {
       for (const client of sockets.clients) client.terminate();
       server.close(() => resolve());
     }));
   const server = createServer((request, response) => {
-    // server.close only closes connections idle at the time. Once closing, close each one as its answer
-    // finishes, so a keep-alive connection, such as an MCP process's, can't keep the process running.
     response.once('finish', () => {
       if (closing) setImmediate(() => server.closeIdleConnections());
     });
@@ -56,7 +48,6 @@ export async function startDaemon(port: number, maxEntries?: number): Promise<Ru
 function acceptApp(sessions: Sessions, ws: WebSocket): void {
   let sessionId: string | undefined;
 
-  // One bad message must never take the daemon down: drop it and keep going.
   ws.on('message', (data) => {
     try {
       handle(data);
@@ -115,7 +106,6 @@ async function handleHttp(
   if (isJsonPost(request, path, '/query')) {
     const { tool, args } = JSON.parse(await readBody(request)) as QueryRequest;
     try {
-      // An export goes to the front end's file, not to the agent, so it is never cut to the response cap.
       const result = tool === 'export_session' ? answer(sessions, tool, args) : fitAnswer(answer(sessions, tool, args));
       const notice = SESSIONLESS_TOOLS.has(tool) ? undefined : sessions.defaultNotice(optionalString(args, 'session'));
       send(response, 200, (notice === undefined ? { result } : { result, notice }) satisfies QueryResponse);
@@ -126,7 +116,6 @@ async function handleHttp(
     return;
   }
 
-  // `whystate stop`. The port is free once the answer arrives: close() stops listening before it is sent.
   if (isJsonPost(request, path, '/stop')) {
     void close();
     send(response, 200, { stopped: true } satisfies StopResponse);
@@ -136,15 +125,10 @@ async function handleHttp(
   send(response, 404, { error: 'Not found' });
 }
 
-/**
- * Requiring a JSON content type forces a CORS preflight, which we never answer,
- * so web pages open in the browser can't query or stop the daemon.
- */
 function isJsonPost(request: IncomingMessage, path: string, expected: string): boolean {
   return request.method === 'POST' && path === expected && request.headers['content-type'] === 'application/json';
 }
 
-/** The tools that don't answer from a session, so never say which one answered. */
 const SESSIONLESS_TOOLS = new Set(['list_sessions', 'import_session']);
 
 function answer(sessions: Sessions, tool: string, args: Record<string, unknown>): unknown {
@@ -183,7 +167,6 @@ function answer(sessions: Sessions, tool: string, args: Record<string, unknown>)
       );
     case 'get_entry':
       return sessions.getEntry(session, requiredInteger(args, 'id'));
-    // The MCP process writes the export to a file, and reads the file to import: the daemon never touches disk (ADR 6).
     case 'export_session':
       return sessions.exportSession(session, Date.now());
     case 'import_session':
@@ -226,11 +209,6 @@ function optionalBoolean(args: Record<string, unknown>, key: string): boolean | 
   return value;
 }
 
-/**
- * `find_first`'s condition: `matches` if given, else `equals`, whose `null`
- * is a value to look for. Only a value or a pattern comes in, so no code an
- * agent sends runs here (ADR 11).
- */
 function condition(args: Record<string, unknown>): Condition {
   const matches = optionalString(args, 'matches');
   if (matches !== undefined) return { matches };
@@ -247,7 +225,6 @@ function condition(args: Record<string, unknown>): Condition {
   );
 }
 
-/** The filters `list_entries` and `summarize_entries` share. */
 function entryMatch(args: Record<string, unknown>): EntryMatch {
   return {
     store: optionalString(args, 'store'),
@@ -260,7 +237,6 @@ function entryMatch(args: Record<string, unknown>): EntryMatch {
   };
 }
 
-/** A list of strings, each one of `allowed` if given. An empty list, like `null`, counts as omitted. */
 function optionalList<Value extends string>(args: Record<string, unknown>, key: string, allowed?: readonly Value[]): Value[] | undefined {
   const value = args[key];
   if (value === undefined || value === null || (Array.isArray(value) && value.length === 0)) return undefined;
@@ -274,12 +250,10 @@ function optionalList<Value extends string>(args: Record<string, unknown>, key: 
   return value as Value[];
 }
 
-/** An entry id or an ISO time. A string of digits is an entry id, not a year. */
 function optionalSince(args: Record<string, unknown>): number | string | undefined {
   const given = args['since'];
   const since = typeof given === 'string' && /^\d+$/.test(given) ? Number(given) : given;
   if (since === undefined || since === null || typeof since === 'string') return since ?? undefined;
-  // 0 is before the first entry: from the start of the log.
   if (!Number.isInteger(since) || (since as number) < 0) throw new QueryError('since must be an entry id, 0, or an ISO time');
   return since as number;
 }

@@ -6,7 +6,6 @@ import { Subject, config, from, mergeMap, pipe, switchMap, tap } from 'rxjs';
 import { withWhyState } from './public-api';
 import { useSeamOne } from './testing/harness';
 
-/** A fake backend whose replies the test sends, so it decides when async work finishes. */
 @Injectable({ providedIn: 'root' })
 class Api {
   readonly #pending = new Map<string, { resolve: (items: string[]) => void; reject: (error: Error) => void }>();
@@ -47,18 +46,15 @@ const CatalogStore = signalStore(
       patchState(store, { query });
       patchState(store, { items: await api.get(query) });
     },
-    // A new search cancels the one before it.
     search: rxMethod<string>(
       pipe(switchMap((query) => from(api.get(query)).pipe(tap((items) => patchState(store, { items }))))),
     ),
-    // Notes the query synchronously, then searches.
     searchNow: rxMethod<string>(
       pipe(
         tap((query) => patchState(store, { query })),
         switchMap((query) => from(api.get(query)).pipe(tap((items) => patchState(store, { items })))),
       ),
     ),
-    // Searches run side by side.
     searchAll: rxMethod<string>(
       pipe(mergeMap((query) => from(api.get(query)).pipe(tap((items) => patchState(store, { items }))))),
     ),
@@ -78,7 +74,6 @@ const ShelfStore = signalStore(
   withWhyState('shelf'),
 );
 
-/** Lets pending promise callbacks and the app's messages run. */
 const settle = () => new Promise((resolve) => setTimeout(resolve));
 
 describe('async causes', () => {
@@ -205,7 +200,6 @@ describe('async causes', () => {
       const catalog = TestBed.inject(CatalogStore);
       const api = TestBed.inject(Api);
       catalog.search('app');
-      // The second search cancels the first, so only it is in flight.
       catalog.search('apples');
       api.reply('apples', ['granny smith']);
       await settle();
@@ -250,12 +244,10 @@ describe('async causes', () => {
       catalog.searchAll('apples');
       catalog.search('pears');
       api.reply('apples', ['granny smith']);
-      // An error ends the rxMethod's pipeline, and rxjs reports it as unhandled.
       const onUnhandledError = config.onUnhandledError;
       config.onUnhandledError = () => undefined;
       try {
         api.fail('pears');
-        // Once for the rejection to reach the pipeline, once for rxjs to report it.
         await settle();
         await settle();
       } finally {

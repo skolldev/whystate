@@ -1,0 +1,22 @@
+{
+  "packages/ngx-whystate/src/lib/caused-by.ts": {
+    "whystate/no-comments": {
+      "count": 1
+    }
+  },
+  "packages/ngx-whystate/src/lib/connection.ts": {
+    "whystate/no-comments": {
+      "count": 2
+    }
+  },
+  "packages/ngx-whystate/src/lib/provide-whystate.ts": {
+    "whystate/no-comments": {
+      "count": 1
+    }
+  },
+  "packages/ngx-whystate/src/lib/with-whystate.ts": {
+    "whystate/no-comments": {
+      "count": 2
+    }
+  }
+}

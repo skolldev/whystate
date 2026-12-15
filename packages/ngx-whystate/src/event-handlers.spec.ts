@@ -12,7 +12,6 @@ const delivered = event('[Contracts] delivered', type<{ contractId: string }>())
 const closed = event('[Clock] closed');
 const audited = event('[Contracts] audited');
 
-/** A plain service that reacts to one event by dispatching another, as an app's services do. */
 @Injectable({ providedIn: 'root' })
 class Fleet {
   constructor() {
@@ -23,7 +22,6 @@ class Fleet {
   }
 }
 
-/** A plain service that dispatches `[Contracts] audited` while `[Clock] closed` is delivered. */
 @Injectable({ providedIn: 'root' })
 class Auditor {
   constructor() {
@@ -34,7 +32,6 @@ class Auditor {
   }
 }
 
-/** A store whose handler for `[Fleet] arrived` changes its state and emits `[Contracts] delivered`; its `[Contracts] audited` handler writes later. */
 const ContractsStore = signalStore(
   { providedIn: 'root' },
   withState({ delivered: [] as string[], audited: false }),
@@ -97,7 +94,6 @@ describe('event handlers', () => {
   it('leaves no chain behind for a handler that writes after its event was delivered', async () => {
     TestBed.inject(ContractsStore);
     TestBed.inject(Auditor);
-    // Dispatched during another event's delivery, where a chain left behind would outlive the dispatch.
     TestBed.inject(Dispatcher).dispatch(closed());
 
     await seam.agent.entries([

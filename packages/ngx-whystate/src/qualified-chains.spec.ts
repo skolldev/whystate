@@ -4,7 +4,6 @@ import { patchState, signalStore, withMethods, withState } from '@ngrx/signals';
 import { withWhyState } from './public-api';
 import { ids, useSeamOne } from './testing/harness';
 
-// Three stores with a method of the same name: a chain tells them apart only by store name.
 const FleetStore = signalStore(
   { providedIn: 'root' },
   withState({ launched: 0 }),
@@ -78,7 +77,6 @@ describe('qualified chains', () => {
     expect(ids(await seam.agent.call('list_entries', { cause: 'fleet.launch' }))).toEqual(ids([launched]));
     expect(ids(await seam.agent.call('list_entries', { cause: 'shipInspector.launch' }))).toEqual(ids([inspected, launched]));
     expect(ids(await seam.agent.call('list_entries', { cause: 'tug.launch' }))).toEqual(ids([tugged]));
-    // A bare method name still matches that method on any store.
     expect(ids(await seam.agent.call('list_entries', { cause: 'launch' }))).toEqual(ids([inspected, launched, tugged]));
   });
 });

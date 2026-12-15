@@ -16,7 +16,6 @@ const CartStore = signalStore(
   withWhyState('cart'),
 );
 
-/** A store a page provides. The page starts it as soon as it is created. */
 const OrderStore = signalStore(
   withState({ step: 0 }),
   withMethods((store) => ({
@@ -99,7 +98,6 @@ describe('route changes', () => {
       { kind: 'navigation', route: '/checkout?step=2' },
       { kind: 'change', route: '/checkout?step=2' },
     ]);
-    // A path filter keeps only that store's changes; each still says where it happened.
     const coupons = await seam.agent.call('list_entries', { path: 'coupon' });
     expect(coupons).toMatchObject({
       entries: [
@@ -109,11 +107,9 @@ describe('route changes', () => {
       ],
     });
     expect(ids(coupons)).toEqual(ids([early, onProducts, onCheckout]));
-    // A store filter leaves navigations out.
     expect(ids(await seam.agent.call('list_entries', { store: 'cart' }))).toEqual(
       ids([created, early, onProducts, onCheckout]),
     );
-    // The state as of a navigation is the state the new page started with.
     expect(await seam.agent.call('get_state', { store: 'cart', path: 'coupon', at: toCheckout!.id })).toBe('SAVE10');
   });
 

@@ -4,11 +4,6 @@ import type { Sandbox } from "@ai-hero/sandcastle";
 import * as gh from "./github.mts";
 import { sh } from "./shell.mts";
 
-// Resuming a ticket whose branch already has commits (docs/agents/orchestrator.md,
-// "Per ticket"). The orchestrator updates the branch from main on the host, and
-// tells the session in rerun.md why it runs again and what is already there.
-
-/** How the orchestrator's own ticket comments start, so a re-run can find the last handoff. */
 export const HANDOFF_COMMENT = "The agent flow is handing this ticket to a human";
 export const BLOCKED_COMMENT = "The agent stopped because it's blocked";
 
@@ -16,25 +11,16 @@ const CI_EXCERPT_LINES = 80;
 
 export type MergeResult =
   | { kind: "up-to-date" }
-  /** New commits came in and dependencies were reinstalled. */
   | { kind: "merged" }
-  /** The merge was aborted, or not tried; the branch is as it was. */
   | { kind: "conflict"; files: string[]; message: string };
 
-/** What the git helpers use of a sandbox, so tests can pass a plain worktree. */
 export type BranchWorktree = Pick<Sandbox, "branch" | "worktreePath" | "exec">;
 
 const gitIn = (worktree: BranchWorktree, args: string[], allowFailure = false) =>
   sh("git", args, { cwd: worktree.worktreePath, allowFailure });
 
-/**
- * Fetch and merge origin/main into the sandbox's branch, on the host. A clean
- * merge that brings in commits gets fresh dependencies; a failed one is aborted.
- * Never rebases.
- */
 export async function updateFromMain(worktree: BranchWorktree): Promise<MergeResult> {
   await gitIn(worktree, ["fetch", "origin", "main"]);
-  // A session that stopped mid-turn can leave uncommitted work, which `merge --abort` could lose.
   const dirty = (await gitIn(worktree, ["status", "--porcelain", "--untracked-files=no"])).stdout.trim();
   if (dirty) return { kind: "conflict", files: [], message: `Not merged: the worktree has uncommitted changes. Commit them first.\n\n${dirty}` };
   const before = (await gitIn(worktree, ["rev-parse", "HEAD"])).stdout.trim();
@@ -55,7 +41,6 @@ export async function updateFromMain(worktree: BranchWorktree): Promise<MergeRes
   return { kind: "merged" };
 }
 
-/** Whether HEAD contains the current origin/main. */
 export async function containsMain(worktree: BranchWorktree): Promise<boolean> {
   return (await gitIn(worktree, ["merge-base", "--is-ancestor", "origin/main", "HEAD"], true)).code === 0;
 }
@@ -109,13 +94,7 @@ function mergePart(merge: MergeResult): string {
   }
 }
 
-/**
- * Write .sandcastle/context/rerun.md for a session starting on a branch that is
- * ahead of origin/main, after updating the branch from main.
- * `sameClaim`: the session id is known, so this is the same claim restarting.
- */
 export async function prepareRerun(sandbox: Sandbox, n: number, login: string, sameClaim: boolean): Promise<MergeResult> {
-  // The caller has just fetched origin/main to count the commits ahead.
   const commits = (await gitIn(sandbox, ["log", "origin/main..HEAD"])).stdout.trim();
   const merge = await updateFromMain(sandbox);
   const doc = [

@@ -2,7 +2,6 @@ import { createServer } from 'node:net';
 import { describe, expect, test } from 'vitest';
 import { runCli, useSeamThree } from './harness.ts';
 
-// `whystate query`: the tools for agents that can't use MCP (ADR 21).
 describe('whystate query', () => {
   const seam = useSeamThree('shop');
 
@@ -147,7 +146,6 @@ describe('whystate query without a daemon', () => {
   });
 });
 
-/** A port nothing listens on: one the OS just handed out and that was closed again. */
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const server = createServer();

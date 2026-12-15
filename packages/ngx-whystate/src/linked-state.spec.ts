@@ -4,7 +4,6 @@ import { patchState, signalStore, withLinkedState, withMethods, withState } from
 import { withWhyState } from './public-api';
 import { useSeamOne } from './testing/harness';
 
-/** The store another store's linked state follows. */
 const FleetStore = signalStore(
   { providedIn: 'root' },
   withState({ ids: [] as string[] }),
@@ -16,7 +15,6 @@ const FleetStore = signalStore(
   withWhyState('fleet'),
 );
 
-/** A store whose `picked` follows another store's state, and whose `plan` writes an unrelated key. */
 const PlannerStore = signalStore(
   { providedIn: 'root' },
   withState({ assignments: [] as string[] }),
@@ -32,7 +30,6 @@ const PlannerStore = signalStore(
   withWhyState('planner'),
 );
 
-/** A store whose linked `page` follows its own `sortKey`, so the write to `sortKey` also changes `page`. */
 const ListStore = signalStore(
   { providedIn: 'root' },
   withState({ sortKey: 'name' }),
@@ -81,7 +78,6 @@ describe('linked state', () => {
       { kind: 'change', store: 'planner#1', paths: ['picked'], cause: { confidence: 'unknown' } },
       { kind: 'change', store: 'planner#1', paths: ['assignments'], cause: { confidence: 'exact', chain: 'planner.plan' } },
     ]);
-    // The warning is about patchState calls outside any method, which this isn't.
     expect(warn.mock.calls.filter(([message]) => String(message).includes('changed outside any of its methods'))).toEqual([]);
   });
 

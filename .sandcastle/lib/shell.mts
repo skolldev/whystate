@@ -3,7 +3,6 @@ import { execFile } from "node:child_process";
 export interface RunOptions {
   cwd?: string;
   input?: string;
-  /** Resolve with the result instead of throwing on a non-zero exit. */
   allowFailure?: boolean;
 }
 
@@ -13,7 +12,6 @@ export interface RunResult {
   code: number;
 }
 
-/** Run a host command (gh, git) without a shell. Throws on a non-zero exit unless allowFailure. */
 export function sh(cmd: string, args: string[], opts: RunOptions = {}): Promise<RunResult> {
   return new Promise((resolve, reject) => {
     const child = execFile(

@@ -1,15 +1,9 @@
-# Stages ngx-whystate and whystate on npm. Only a pushed v* tag runs it, and
-# nothing else publishes: agents never push tags (docs/releasing.md, #81). A
-# staged version can't be installed until the maintainer approves it on npm
-# with two-factor auth, which no CI token can do.
-# The checks are ci.yml's, called as a job, so PRs and releases run one copy.
 name: release
 
 on:
   push:
     tags: ['v*']
 
-# One release at a time; a running one is never cancelled halfway through publishing.
 concurrency:
   group: release
   cancel-in-progress: false
@@ -18,15 +12,12 @@ permissions:
   contents: read
 
 jobs:
-  # Fails before anything is installed or published unless the tag is
-  # v<version> for both packages, and the tagged commit is on main.
   tag:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v5
         with:
-          # The whole history, to check that the tagged commit is on main.
           fetch-depth: 0
       - name: Check the tag
         run: |
@@ -45,8 +36,6 @@ jobs:
           fi
           exit $status
 
-  # The same checks as a PR's CI, on the tagged commit. No OIDC token: the
-  # checks need none, and only the publish job may publish.
   ci:
     needs: tag
     uses: ./.github/workflows/ci.yml
@@ -59,10 +48,6 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-      # npm trusted publishing: npm takes GitHub's OIDC token for this workflow
-      # in place of an access token, and signs the provenance with it. Each
-      # package's trusted publisher on npmjs.com names this repo and release.yml,
-      # and allows npm stage publish only: never a direct npm publish.
       id-token: write
     steps:
       - uses: actions/checkout@v5
@@ -72,15 +57,9 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # The checks ran in the ci job, on another runner; this job builds what it
-      # publishes from the same commit.
       - run: pnpm build
       - name: Pack whystate
         run: pnpm --filter whystate pack --pack-destination "$RUNNER_TEMP"
-      # Each step skips a version npm has already published, so re-running a
-      # release that published one package and failed on the other finishes the
-      # job. npm view doesn't see a staged version, so approve or reject one
-      # before a re-run (docs/releasing.md).
       - name: Stage whystate
         run: |
           if npm view "whystate@${GITHUB_REF_NAME#v}" version >/dev/null 2>&1; then
