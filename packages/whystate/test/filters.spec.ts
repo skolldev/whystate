@@ -198,7 +198,6 @@ describe('summarize_entries', () => {
     expect(expected.chains.some((chain) => chain['confidence'] === 'ambiguous')).toBe(true);
 
     expect(await seam.agent.call('summarize_entries')).toEqual(expected);
-    // eslint-disable-next-line no-restricted-syntax -- 0 is no entry id but the start of the log, the case under test.
     expect(await seam.agent.call('summarize_entries', { since: 0 })).toEqual(expected);
   });
 
@@ -253,10 +252,8 @@ describe('since: 0', () => {
     expect(first.kind).toBe('created');
 
     expect(ids(await seam.entries({ since: 0 }))).toEqual(ids(all));
-    // eslint-disable-next-line no-restricted-syntax -- 0 is no entry id but the start of the log, the case under test.
     const { items } = (await seam.agent.call('path_history', { store: 'cart', path: 'total', since: 0 })) as { items: unknown[] };
     expect(items[0]).toEqual(expect.objectContaining({ id: first.id, kind: 'created' }));
-    // eslint-disable-next-line no-restricted-syntax -- 0 is no entry id but the start of the log, the case under test.
     expect(await seam.agent.call('find_first', { store: 'cart', path: 'total', equals: 0, since: 0 })).toMatchObject({
       found: 'already true',
       id: first.id,

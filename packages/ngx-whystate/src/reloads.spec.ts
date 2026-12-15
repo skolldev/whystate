@@ -107,8 +107,6 @@ describe('reloads', () => {
       { store: 'settings#3', kind: 'created' },
     ]);
 
-    // since: 0 is the start of the log, not an entry id.
-    // eslint-disable-next-line no-restricted-syntax
     expect(await seam.agent.call('find_first', { store: 'settings', path: 'theme', equals: 'day', since: 0 })).toMatchObject({
       found: 'change',
       id: day!.id,

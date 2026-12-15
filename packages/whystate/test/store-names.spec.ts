@@ -45,8 +45,6 @@ describe('a store name', () => {
   it('in find_first finds the change from before the reload, not the restored value', async () => {
     const { day } = await matched();
 
-    // since: 0 is the start of the log, not an entry id.
-    // eslint-disable-next-line no-restricted-syntax
     expect(await seam.agent.call('find_first', { store: 'settings', path: 'theme', equals: 'day', since: 0 })).toEqual({
       found: 'change',
       equals: 'day',

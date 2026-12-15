@@ -22,7 +22,7 @@ An orchestrator builds `ready-for-agent` tickets in sandboxed sessions and merge
 
 ### Tool contracts
 
-The contract of each tool is its description, and its inputs' descriptions, in the tool registry (`packages/whystate/src/tools.ts`): that text is what agents read, over MCP (`whystate mcp`) and from the shell (`whystate query`). Read them before adding or changing a tool.
+Each tool's text, its description and its inputs' descriptions, is in the tool registry (`packages/whystate/src/tools.ts`), and ADR 30 says what that text holds and what it leaves to results and errors. Read both before adding or changing a tool.
 
 ### Testing
 
