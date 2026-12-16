@@ -26,7 +26,7 @@ Decisions that stood in code and workflow comments until ADR 31. ADR 22 covers t
 - The ESLint rule against literal entry ids allows `since: 0`, which is the start of the log and not an id.
 
 ## CI (`.github/`)
-- `ci.yml` doesn't run on a push to `main`. Branch protection merges a PR only when it is up to date and green, so the squash commit holds exactly the files that were tested.
+- `ci.yml` runs on every PR and again on each push to `main`. Branch protection merges a PR only when it is up to date and green, so the second run tests the same files: a failure there means a flaky test or drift outside the repo. The orchestrator doesn't read its result, so a red `main` doesn't hold merges.
 - Its concurrency group is `ci-<ref>` and `release.yml`'s is `release`, so a release's call to `ci.yml` can't cancel or wait on another run, or on itself.
 - The lockfile check uses `--lockfile-only --fix-lockfile`. `--frozen-lockfile` only checks that the lockfile satisfies the manifests, and plain `--lockfile-only` doesn't resolve again when it does, so both miss a swapped peer variant.
 - CI installs `bubblewrap` and turns off AppArmor's block on unprivileged user namespaces, so that the token-leak test runs for real. `WHYSTATE_REQUIRE_BWRAP=1` turns that test's skip into a failure.
