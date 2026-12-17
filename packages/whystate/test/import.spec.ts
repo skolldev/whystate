@@ -47,6 +47,45 @@ describe('importing an export', () => {
     });
   });
 
+  describe('with changes into an own __proto__ key', () => {
+    const seam = useSeamThree();
+
+    it('imports a change that adds the key and one that replaces a value in it', async () => {
+      const shop = readFixture('shop');
+      const entries = shop['entries'] as Record<string, unknown>[];
+      const session = shop['session'] as Record<string, unknown>;
+      const last = entries.at(-1)!;
+      const store = (shop['instances'] as Record<string, unknown>[])[last['store'] as number]!;
+      const nextId = (session['lastEntryId'] as number) + 1;
+      const added = { ...last, patch: [{ op: 'add', path: '/__proto__', value: { x: 1 } }] };
+      const replaced = { ...last, id: nextId, patch: [{ op: 'replace', path: '/__proto__/x', value: 2 }] };
+      const path = seam.file('own-proto.whystate.json', JSON.stringify({
+        ...shop,
+        session: { ...session, lastEntryId: nextId },
+        entries: [...entries.slice(0, -1), added, replaced],
+      }));
+
+      await seam.agent.call('import_session', { path });
+
+      const value = await seam.agent.call('get_state', { store: store['name'] as string, path: '__proto__.x' });
+      expect(JSON.stringify(value)).toBe('2');
+    });
+
+    it('refuses a change whose patch goes through a __proto__ key the state does not hold', async () => {
+      const shop = readFixture('shop');
+      const entries = shop['entries'] as Record<string, unknown>[];
+      const last = entries.at(-1)!;
+      const through = { ...last, patch: [{ op: 'add', path: '/__proto__/x', value: 1 }] };
+      const path = seam.file('proto-through.whystate.json', JSON.stringify({
+        ...shop,
+        entries: [...entries.slice(0, -1), through],
+      }));
+
+      expect(await seam.agent.callError('import_session', { path })).toContain(`the patch of change #${last['id']} does not apply`);
+      expect(await seam.agent.call('list_sessions')).toEqual([]);
+    });
+  });
+
   describe('that is refused', () => {
     const seam = useSeamThree();
 

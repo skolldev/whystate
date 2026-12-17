@@ -979,7 +979,6 @@ function parseExport(document: unknown): ParsedExport {
         const { patch, cause, stack, route, state } = value;
         if (
           !isPatch(patch) ||
-          patch.some((operation) => parsePointer(operation.path).includes('__proto__')) ||
           !isCause(cause) ||
           typeof stack !== 'string' ||
           !isOptional(route, isString) ||
