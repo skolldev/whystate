@@ -8,8 +8,9 @@ describe('a path with no value', () => {
 
   async function matched() {
     const created = (await seam.entries()).find((entry) => entry.kind === 'created' && entry.store === 'cart#1')!;
-    const [berlin, paris, clear, rome] = await seam.changes('cart', 'customer');
-    return { created, berlin: berlin!, paris: paris!, clear: clear!, rome: rome! };
+    const [berlin, , clear, rome] = await seam.changes('cart', 'customer');
+    const newest = (await seam.changes('cart')).at(-1)!;
+    return { created, berlin: berlin!, clear: clear!, rome: rome!, newest };
   }
 
   it('in get_state is refused saying where the path stops and what is there', async () => {
@@ -28,13 +29,13 @@ describe('a path with no value', () => {
   });
 
   it('in path_history is refused saying where the path got furthest', async () => {
-    const { created, rome } = await matched();
+    const { newest } = await matched();
 
     expect(await seam.agent.callError('path_history', { store: 'cart', path: 'totl' })).toBe(
-      `cart#1 has no value at totl, and no change in the log gave it one. At #${created.id}, the state has the keys ${CART_KEYS}.`,
+      `cart#1 has no value at totl, and no change in the log gave it one. At #${newest.id}, the state has the keys ${CART_KEYS}.`,
     );
     expect(await seam.agent.callError('path_history', { store: 'cart', path: 'customer.nme' })).toContain(
-      `At #${rome.id}, the path stops at customer, which has the keys name, address.`,
+      `At #${newest.id}, the path stops at customer, which has the keys name, address.`,
     );
     expect(await seam.agent.callError('path_history', { store: 'cart', path: 'placedAt.value.year' })).toContain(
       'the path stops at placedAt.value, which is a string.',
@@ -56,10 +57,21 @@ describe('a path with no value', () => {
   });
 
   it('in find_first is refused saying where the path got furthest', async () => {
-    const { rome } = await matched();
+    const { newest } = await matched();
 
     expect(await seam.agent.callError('find_first', { store: 'cart', path: 'customer.nme', equals: 'Ada' })).toContain(
-      `At #${rome.id}, the path stops at customer, which has the keys name, address.`,
+      `At #${newest.id}, the path stops at customer, which has the keys name, address.`,
+    );
+  });
+
+  it('in path_history describes the newest state, also when that change did not touch the path', async () => {
+    const { newest } = await matched();
+
+    expect(await seam.agent.callError('path_history', { store: 'cart', path: 'items[1].tags.vals' })).toContain(
+      `At #${newest.id}, the path stops at items[1].tags, which has the keys $type, values.`,
+    );
+    expect(await seam.agent.callError('path_history', { store: 'cart', path: 'discounts.entries[0][5]' })).toContain(
+      `At #${newest.id}, the path stops at discounts.entries[0], which is an array of 2 elements.`,
     );
   });
 

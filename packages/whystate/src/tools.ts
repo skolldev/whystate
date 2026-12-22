@@ -15,7 +15,7 @@ import {
 } from '@whystate/protocol';
 import { errorMessage, type Answer } from './daemon-api.ts';
 import { importFile } from './import-file.ts';
-import { DEFAULT_LIST_LIMIT, ENTRY_KINDS, type SessionExport } from './sessions.ts';
+import { capitalize, DEFAULT_LIST_LIMIT, ENTRY_KINDS, type SessionExport } from './sessions.ts';
 
 export type AnswerFn = (tool: string, args: Record<string, unknown>) => Promise<Answer>;
 
@@ -95,8 +95,6 @@ const CHAIN_FORMAT =
   "method calls as `store.method` (`cart.checkout`, the store's name, not its instance id), event types and `causedBy` labels, outermost first, joined by ` > `";
 
 const pathInput = (rest: string) => `${STATE_PATH_POINTER} ${rest}`;
-
-const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 export function tools(frontEnd: FrontEnd): Tool[] {
   const session = z
@@ -219,7 +217,6 @@ export function tools(frontEnd: FrontEnd): Tool[] {
           .describe(
             'An entry id from list_entries. Returns the state right after that entry. It can be any entry in the session, not only one of this store. ' +
               'An id with no entry, such as one of an entry dropped from the log, means the newest entry before it, so `N-1` gives the state before entry N. ' +
-              'It is an error if the store instance did not exist yet at that entry, or if the store\'s state is not known that far back, because older entries were dropped from the log. ' +
               'Omit it for the current state.',
           ),
         session,
@@ -354,10 +351,10 @@ export function tools(frontEnd: FrontEnd): Tool[] {
       {
         store: storeRef(' at `from`, and at `to` or now, which can be different instances, such as a destroyed one and the one that replaced it'),
         from: diffPoint(
-          'An id with no entry means the newest entry before it, so `N-1` gives the state before entry N. It is an error if the store instance did not exist yet at that entry, or if its state is not known that far back.',
+          'An id with no entry means the newest entry before it, so `N-1` gives the state before entry N.',
         ),
         to: diffPoint(
-          'An id with no entry and the errors are as for `from`. Omit it to compare with the current state; a destroyed instance\'s current state is its state when it was destroyed.',
+          'An id with no entry means the same as in `from`. Omit it to compare with the current state; a destroyed instance\'s current state is its state when it was destroyed.',
         ).optional(),
         path: z
           .string()

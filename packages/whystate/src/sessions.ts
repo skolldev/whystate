@@ -307,14 +307,14 @@ export class Sessions {
     const segments = path === undefined ? [] : parseStatePath(path);
     const start = reach(stateAt(session, instance, from), segments);
     const end = reach(to === undefined ? instanceAtTo.state : stateAt(session, instanceAtTo, to), segments);
-    const before = valueReached(start, segments);
-    const after = valueReached(end, segments);
+    const before = valueReached(start);
+    const after = valueReached(end);
     const stores = instance === instanceAtTo ? { store: instance.id } : { fromStore: instance.id, toStore: instanceAtTo.id };
     if (before === undefined && after === undefined) {
       const label = instance === instanceAtTo ? instance.id : `${store} (${instance.id}, then ${instanceAtTo.id})`;
       const [fromPoint, toPoint] = [`at #${from}`, to === undefined ? 'now' : `at #${to}`];
-      const furthest = further({ ...start, point: fromPoint }, { ...end, point: toPoint });
-      throw new QueryError(`${label} has no value at ${path} ${fromPoint}, nor ${toPoint}. ${whereItStops(furthest, segments)}`);
+      const furthest = moreTelling({ ...start, when: fromPoint }, { ...end, when: toPoint });
+      throw new QueryError(`${label} has no value at ${path} ${fromPoint}, nor ${toPoint}. ${whereItStops(furthest)}`);
     }
     const changes: DiffItem[] =
       before === undefined ? [{ op: 'add', path: formatPath(segments), after: omittable(after!) }]
@@ -459,7 +459,7 @@ export class Sessions {
     );
     const [oldest] = instancesNamed(session, ref);
     if (oldest !== undefined && at < oldest.createdEntry && oldest.instance > 1 && session.log.size < session.lastEntryId) {
-      throw stateUnknown(ref, oldest.createdEntry);
+      throw stateUnknown(ref, oldest.baseEntry);
     }
     const store = this.#store(session, ref, existing, {
       isAlive: (instance) => instance.destroyedEntry === undefined || at < instance.destroyedEntry,
@@ -747,8 +747,8 @@ function history(session: Session, targets: StoreInstance[], path: string): Hist
   let furthest: Reached | undefined;
   const valueIn = (state: JsonValue, id: number): ValueOrAbsent => {
     const reached = reach(state, segments);
-    furthest = further(furthest, { ...reached, point: `at #${id}` });
-    return valueOrAbsent(valueReached(reached, segments));
+    furthest = moreTelling(furthest, { ...reached, when: `at #${id}` });
+    return valueOrAbsent(valueReached(reached));
   };
   for (const target of targets) {
     const first = firstKnown(session, target);
@@ -762,13 +762,14 @@ function history(session: Session, targets: StoreInstance[], path: string): Hist
     for (const entry of storeEntries(session, target.name)) {
       if (entry.id <= first.id || entry.kind !== 'change' || entry.store !== target) continue;
       state = entry.state ?? applyPatch(state, entry.patch);
+      const value = valueIn(state, entry.id);
       if (!touches(entry, segments)) continue;
-      items.push({ id: entry.id, kind: 'change', time: entry.time, ...valueIn(state, entry.id), cause: causeSummary(entry.cause) });
+      items.push({ id: entry.id, kind: 'change', time: entry.time, ...value, cause: causeSummary(entry.cause) });
     }
   }
   if (items.every((item) => !('value' in item))) {
     const label = targets.length === 1 ? targets[0]!.id : targets[0]!.name;
-    throw new QueryError(`${label} has no value at ${path}, and no change in the log gave it one. ${whereItStops(furthest!, segments)}`);
+    throw new QueryError(`${label} has no value at ${path}, and no change in the log gave it one. ${whereItStops(furthest!)}`);
   }
   return items;
 }
@@ -1260,21 +1261,21 @@ function stateAt(session: Session, store: StoreInstance, at: number): JsonValue 
 
 function valueAt(state: JsonValue, path: string | undefined, storeId: string): JsonValue {
   if (path === undefined || path === '') return state;
-  const segments = parseStatePath(path);
-  const reached = reach(state, segments);
-  const value = valueReached(reached, segments);
-  if (value === undefined) throw new QueryError(`${storeId} has no value at ${path}. ${whereItStops(reached, segments)}`);
+  const reached = reach(state, parseStatePath(path));
+  const value = valueReached(reached);
+  if (value === undefined) throw new QueryError(`${storeId} has no value at ${path}. ${whereItStops(reached)}`);
   return value;
 }
 
 function lookup(state: JsonValue, segments: string[]): JsonValue | undefined {
-  return valueReached(reach(state, segments), segments);
+  return valueReached(reach(state, segments));
 }
 
 interface Reached {
-  depth: number;
+  path: string[];
+  found: boolean;
   value: JsonValue;
-  point?: string;
+  when?: string;
 }
 
 function reach(state: JsonValue, segments: string[]): Reached {
@@ -1284,24 +1285,24 @@ function reach(state: JsonValue, segments: string[]): Reached {
       Array.isArray(value) ? (isArrayIndex(segment) ? value[Number(segment)] : undefined)
       : value !== null && typeof value === 'object' && Object.hasOwn(value, segment) ? value[segment]
       : undefined;
-    if (next === undefined) return { depth, value };
+    if (next === undefined) return { path: segments.slice(0, depth), found: false, value };
     value = next;
   }
-  return { depth: segments.length, value };
+  return { path: segments, found: true, value };
 }
 
-function valueReached({ depth, value }: Reached, segments: string[]): JsonValue | undefined {
-  return depth === segments.length ? value : undefined;
+function valueReached({ found, value }: Reached): JsonValue | undefined {
+  return found ? value : undefined;
 }
 
-function further(a: Reached | undefined, b: Reached): Reached {
-  if (a === undefined || b.depth > a.depth) return b;
-  return b.depth === a.depth && (a.value === null || b.value !== null) ? b : a;
+function moreTelling(a: Reached | undefined, b: Reached): Reached {
+  if (a === undefined || b.path.length > a.path.length) return b;
+  return b.path.length === a.path.length && (a.value === null || b.value !== null) ? b : a;
 }
 
-function whereItStops({ depth, value, point }: Reached, segments: string[]): string {
-  const place = depth === 0 ? 'the state' : `the path stops at ${formatPath(segments.slice(0, depth))}, which`;
-  return capitalize(`${point === undefined ? '' : `${point}, `}${place} ${contentsOf(value)}.`);
+function whereItStops({ path, value, when }: Reached): string {
+  const place = path.length === 0 ? 'the state' : `the path stops at ${formatPath(path)}, which`;
+  return capitalize(`${when === undefined ? '' : `${when}, `}${place} ${contentsOf(value)}.`);
 }
 
 const MAX_KEYS_NAMED = 50;
@@ -1316,7 +1317,7 @@ function contentsOf(value: JsonValue): string {
   return `has the ${keys.length === 1 ? 'key' : 'keys'} ${keys.slice(0, MAX_KEYS_NAMED).join(', ')}${more}`;
 }
 
-function capitalize(text: string): string {
+export function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 

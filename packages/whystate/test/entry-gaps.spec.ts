@@ -88,5 +88,19 @@ describe('an entry id with no entry, in at, from and to', () => {
       expect(error).toContain(`Pass #${created!.id} or later`);
       expect(await seam.agent.call('get_state', { store: 'settings', at: created!.id })).toEqual({ theme: 'day', panel: 'closed' });
     });
+
+    it('is refused by name with an id that works when the oldest instance left has lost its first changes too', async () => {
+      const { instances, ...document } = readFixture('capped') as { instances: Record<string, unknown>[] };
+      const [cart] = instances;
+      const later = { ...cart, id: 'cart#2', instance: 2, createdEntry: 2 };
+      const path = seam.file('trimmed.json', JSON.stringify({ ...document, instances: [later] }));
+      await seam.agent.call('import_session', { path });
+      const [oldest] = await seam.entries();
+
+      const error = await seam.agent.callError('get_state', { store: 'cart', at: oldest!.id - 3 });
+
+      const works = Number(/Pass #(\d+) or later/.exec(error)?.[1]);
+      expect(await seam.agent.call('get_state', { store: 'cart', path: 'total', at: works })).toBe(3);
+    });
   });
 });
