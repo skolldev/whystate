@@ -256,6 +256,19 @@ describe('seam 3 fixtures', () => {
     await save('capped', { store: 'cart#1', kind: 'change', paths: ['total'], cause: { confidence: 'exact', chain: 'cart.addItem' } });
   });
 
+  it('gaps: a store that lost its most frequent changes from between its rare ones', async () => {
+    await open({ maxEntries: 8, snapshotEvery: 5 });
+    const catalog = TestBed.inject(CatalogStore);
+    catalog.write('draft');
+    for (let tick = 0; tick < 6; tick += 1) catalog.tick();
+    catalog.load([{ name: 'apple', description: 'red' }]);
+    for (let tick = 0; tick < 6; tick += 1) catalog.tick();
+    catalog.write('final');
+    for (let tick = 0; tick < 6; tick += 1) catalog.tick();
+
+    await save('gaps', { store: 'catalog#1', kind: 'change', paths: ['ticks'], cause: { confidence: 'exact', chain: 'catalog.tick' } });
+  });
+
   it('large: a store whose state, values, arguments and payloads are over the response cap, and a log longer than one response', async () => {
     await open({ snapshotEvery: 1000 });
     const catalog = TestBed.inject(CatalogStore);
@@ -283,6 +296,7 @@ function stabilize(document: SessionExport, name: string): SessionExport {
     instances: document.instances.map((instance) => ({
       ...instance,
       createdAt: timeOf(instance.createdEntry),
+      gaps: instance.gaps.map((gap) => ({ ...gap, time: timeOf(gap.id) })),
       ...(instance.destroyedEntry === undefined ? {} : { destroyedAt: timeOf(instance.destroyedEntry) }),
     })),
     entries: document.entries.map((entry) => ({

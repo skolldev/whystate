@@ -1,6 +1,6 @@
 {
   "format": "whystate-export",
-  "formatVersion": 6,
+  "formatVersion": 7,
   "whystateVersion": "0.0.0",
   "exportedAt": "2026-12-13T09:00:14.000Z",
   "session": {
@@ -23,7 +23,8 @@
         "theme": "night",
         "panel": "closed"
       },
-      "baseEntry": 1
+      "baseEntry": 1,
+      "gaps": []
     },
     {
       "id": "note#1",
@@ -38,7 +39,8 @@
         "text": "",
         "pinned": false
       },
-      "baseEntry": 4
+      "baseEntry": 4,
+      "gaps": []
     },
     {
       "id": "note#2",
@@ -53,7 +55,8 @@
         "text": "",
         "pinned": false
       },
-      "baseEntry": 5
+      "baseEntry": 5,
+      "gaps": []
     },
     {
       "id": "settings#2",
@@ -65,7 +68,8 @@
         "theme": "day",
         "panel": "closed"
       },
-      "baseEntry": 12
+      "baseEntry": 12,
+      "gaps": []
     }
   ],
   "stores": [

@@ -5,7 +5,7 @@ import { inject } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { patchState, signalStore, type, withMethods, withState } from '@ngrx/signals';
 import { Dispatcher, event } from '@ngrx/signals/events';
-import { provideWhyState, withWhyState } from './public-api';
+import { causedBy, provideWhyState, withWhyState } from './public-api';
 import { ids, useSeamOne, type Entry } from './testing/harness';
 
 const ClockStore = signalStore(
@@ -33,15 +33,32 @@ const SettingsStore = signalStore(
   withWhyState('settings'),
 );
 
+const FleetStore = signalStore(
+  { providedIn: 'root' },
+  withState({ fuel: 100, launched: 0 }),
+  withMethods((store) => ({
+    applyTelemetry(): void {
+      patchState(store, (state) => ({ fuel: state.fuel - 1 }));
+    },
+    refuel(): void {
+      patchState(store, { fuel: 100 });
+    },
+    launch(): void {
+      patchState(store, (state) => ({ launched: state.launched + 1 }));
+    },
+  })),
+  withWhyState('fleet'),
+);
+
 const ticked = event('[Clock] ticked');
 const settingsOpened = event('[Settings] opened', type<void>());
 
 describe('retention', () => {
   const seam = useSeamOne({ provide: false });
 
-  async function openApp(maxEntries: number) {
+  async function openApp(maxEntries: number, snapshotEvery?: number) {
     await seam.restart({ maxEntries });
-    TestBed.configureTestingModule({ providers: [provideWhyState({ url: seam.daemon.url })] });
+    TestBed.configureTestingModule({ providers: [provideWhyState({ url: seam.daemon.url, snapshotEvery })] });
   }
 
   describe('a noisy store next to a quiet one, cap 20', () => {
@@ -182,6 +199,72 @@ describe('retention', () => {
         rmSync(dir, { recursive: true, force: true });
       }
     });
+  });
+
+  describe('a store both a timer and the user change, cap 20', () => {
+    async function fly() {
+      await openApp(20, 7);
+      const fleet = TestBed.inject(FleetStore);
+      const telemetry = (times: number) => {
+        for (let time = 0; time < times; time += 1) causedBy('telemetry timer', () => fleet.applyTelemetry());
+      };
+      telemetry(5);
+      causedBy('ship inspector', () => fleet.refuel());
+      telemetry(30);
+      fleet.launch();
+      telemetry(30);
+      const telemetryChange = { store: 'fleet#1', kind: 'change', cause: { chain: 'telemetry timer > fleet.applyTelemetry' } };
+      const entries = await seam.agent.entries([
+        { store: 'fleet#1', kind: 'change', cause: { chain: 'ship inspector > fleet.refuel' } },
+        { store: 'fleet#1', kind: 'change', cause: { chain: 'fleet.launch' } },
+        ...Array.from({ length: 18 }, () => telemetryChange),
+      ]);
+      const [refuel, launch, ...ticks] = entries as [Entry, Entry, ...Entry[]];
+      return { refuel, launch, ticks };
+    }
+
+    it("keeps the user's changes and drops the timer's, with the state known around each", async () => {
+      const { refuel, launch, ticks } = await fly();
+      const fuelAt = (at: number) => seam.agent.call('get_state', { store: 'fleet', at });
+
+      expect(await fuelAt(refuel.id - 1)).toEqual({ fuel: 95, launched: 0 });
+      expect(await fuelAt(refuel.id)).toEqual({ fuel: 100, launched: 0 });
+      expect(await fuelAt(launch.id - 1)).toEqual({ fuel: 70, launched: 0 });
+      expect(await fuelAt(launch.id)).toEqual({ fuel: 70, launched: 1 });
+      expect(await fuelAt(ticks[0]!.id - 1)).toEqual({ fuel: 58, launched: 1 });
+      expect(await fuelAt(ticks[0]!.id)).toEqual({ fuel: 57, launched: 1 });
+      expect(await seam.agent.call('get_state', { store: 'fleet' })).toEqual({ fuel: 40, launched: 1 });
+      expect(await seam.agent.call('get_entry', { id: launch.id })).toMatchObject({
+        diff: [{ op: 'replace', path: 'launched', before: 0, after: 1 }],
+      });
+    });
+
+    it('shows in path_history where changes were dropped', async () => {
+      const { refuel, launch, ticks } = await fly();
+
+      const { items } = (await seam.agent.call('path_history', { store: 'fleet', path: 'fuel' })) as { items: Entry[] };
+
+      expect(items.slice(0, 4)).toMatchObject([
+        { id: refuel.id, kind: 'log start', value: 100 },
+        { id: launch.id - 1, kind: 'dropped changes', firstDropped: refuel.id + 1, dropped: 30, value: 70 },
+        { id: ticks[0]!.id - 1, kind: 'dropped changes', firstDropped: launch.id + 1, dropped: 12, value: 58 },
+        { id: ticks[0]!.id, kind: 'change', value: 57 },
+      ]);
+    });
+  });
+
+  it('drops the busiest store\'s changes, even where another store has a more frequent cause', async () => {
+    await openApp(20);
+    const clock = TestBed.inject(ClockStore);
+    for (let tick = 0; tick < 7; tick += 1) clock.tick();
+    const fleet = TestBed.inject(FleetStore);
+    for (let time = 0; time < 12; time += 1) causedBy(`telemetry ${time}`, () => fleet.applyTelemetry());
+
+    await seam.agent.entries([
+      { store: 'clock#1', kind: 'created' },
+      ...Array.from({ length: 7 }, () => ({ store: 'clock#1', kind: 'change' })),
+      ...Array.from({ length: 12 }, () => ({ store: 'fleet#1', kind: 'change' })),
+    ]);
   });
 
   it("evicts only the entries of an event type dispatched in a loop", async () => {

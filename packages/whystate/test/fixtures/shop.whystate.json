@@ -1,6 +1,6 @@
 {
   "format": "whystate-export",
-  "formatVersion": 6,
+  "formatVersion": 7,
   "whystateVersion": "0.0.0",
   "exportedAt": "2026-12-13T09:00:26.000Z",
   "session": {
@@ -29,7 +29,8 @@
         "shipping": 0,
         "handling": 0
       },
-      "baseEntry": 1
+      "baseEntry": 1,
+      "gaps": []
     },
     {
       "id": "note#1",
@@ -44,7 +45,8 @@
         "text": "",
         "pinned": false
       },
-      "baseEntry": 16
+      "baseEntry": 16,
+      "gaps": []
     },
     {
       "id": "note#2",
@@ -57,7 +59,8 @@
         "text": "",
         "pinned": false
       },
-      "baseEntry": 19
+      "baseEntry": 19,
+      "gaps": []
     }
   ],
   "stores": [

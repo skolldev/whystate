@@ -1,0 +1,291 @@
+{
+  "format": "whystate-export",
+  "formatVersion": 7,
+  "whystateVersion": "0.0.0",
+  "exportedAt": "2026-12-13T09:00:23.000Z",
+  "session": {
+    "id": "fixture-gaps",
+    "url": "http://localhost:3000/",
+    "firstSeenAt": 1797152400000,
+    "lastActiveAt": 1797152422000,
+    "lastEntryId": 22
+  },
+  "instances": [
+    {
+      "id": "catalog#1",
+      "name": "catalog",
+      "instance": 1,
+      "createdAt": 1797152401000,
+      "createdEntry": 1,
+      "base": {
+        "products": [],
+        "notes": "",
+        "ticks": 0
+      },
+      "baseEntry": 1,
+      "gaps": [
+        {
+          "firstDropped": 3,
+          "id": 8,
+          "dropped": 6,
+          "time": 1797152408000,
+          "patch": [
+            {
+              "op": "replace",
+              "path": "/ticks",
+              "value": 6
+            }
+          ]
+        },
+        {
+          "firstDropped": 10,
+          "id": 15,
+          "dropped": 6,
+          "time": 1797152415000,
+          "patch": [
+            {
+              "op": "replace",
+              "path": "/ticks",
+              "value": 12
+            }
+          ]
+        },
+        {
+          "firstDropped": 17,
+          "id": 18,
+          "dropped": 2,
+          "time": 1797152418000,
+          "patch": [
+            {
+              "op": "replace",
+              "path": "/ticks",
+              "value": 14
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "stores": [
+    0
+  ],
+  "entries": [
+    {
+      "kind": "created",
+      "id": 1,
+      "store": 0,
+      "time": 1797152401000
+    },
+    {
+      "kind": "change",
+      "id": 2,
+      "store": 0,
+      "time": 1797152402000,
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/notes",
+          "value": "draft"
+        }
+      ],
+      "stack": "Error\n    at fixture",
+      "cause": {
+        "confidence": "exact",
+        "calls": [
+          {
+            "kind": "method",
+            "storeId": "catalog#1",
+            "method": "write",
+            "args": [
+              "draft"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "kind": "change",
+      "id": 9,
+      "store": 0,
+      "time": 1797152409000,
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/products",
+          "value": [
+            {
+              "name": "apple",
+              "description": "red"
+            }
+          ]
+        }
+      ],
+      "stack": "Error\n    at fixture",
+      "cause": {
+        "confidence": "exact",
+        "calls": [
+          {
+            "kind": "method",
+            "storeId": "catalog#1",
+            "method": "load",
+            "args": [
+              [
+                {
+                  "name": "apple",
+                  "description": "red"
+                }
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "kind": "change",
+      "id": 16,
+      "store": 0,
+      "time": 1797152416000,
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/notes",
+          "value": "final"
+        }
+      ],
+      "state": {
+        "products": [
+          {
+            "name": "apple",
+            "description": "red"
+          }
+        ],
+        "notes": "final",
+        "ticks": 12
+      },
+      "stack": "Error\n    at fixture",
+      "cause": {
+        "confidence": "exact",
+        "calls": [
+          {
+            "kind": "method",
+            "storeId": "catalog#1",
+            "method": "write",
+            "args": [
+              "final"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "kind": "change",
+      "id": 19,
+      "store": 0,
+      "time": 1797152419000,
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/ticks",
+          "value": 15
+        }
+      ],
+      "stack": "Error\n    at fixture",
+      "cause": {
+        "confidence": "exact",
+        "calls": [
+          {
+            "kind": "method",
+            "storeId": "catalog#1",
+            "method": "tick",
+            "args": []
+          }
+        ]
+      }
+    },
+    {
+      "kind": "change",
+      "id": 20,
+      "store": 0,
+      "time": 1797152420000,
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/ticks",
+          "value": 16
+        }
+      ],
+      "stack": "Error\n    at fixture",
+      "cause": {
+        "confidence": "exact",
+        "calls": [
+          {
+            "kind": "method",
+            "storeId": "catalog#1",
+            "method": "tick",
+            "args": []
+          }
+        ]
+      }
+    },
+    {
+      "kind": "change",
+      "id": 21,
+      "store": 0,
+      "time": 1797152421000,
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/ticks",
+          "value": 17
+        }
+      ],
+      "state": {
+        "products": [
+          {
+            "name": "apple",
+            "description": "red"
+          }
+        ],
+        "notes": "final",
+        "ticks": 17
+      },
+      "stack": "Error\n    at fixture",
+      "cause": {
+        "confidence": "exact",
+        "calls": [
+          {
+            "kind": "method",
+            "storeId": "catalog#1",
+            "method": "tick",
+            "args": []
+          }
+        ]
+      }
+    },
+    {
+      "kind": "change",
+      "id": 22,
+      "store": 0,
+      "time": 1797152422000,
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/ticks",
+          "value": 18
+        }
+      ],
+      "stack": "Error\n    at fixture",
+      "cause": {
+        "confidence": "exact",
+        "calls": [
+          {
+            "kind": "method",
+            "storeId": "catalog#1",
+            "method": "tick",
+            "args": []
+          }
+        ]
+      }
+    }
+  ]
+}
