@@ -15,7 +15,9 @@ export interface WithWhyStateOptions {
   /**
    * Paths of the state to keep out of the log, such as large caches or blobs.
    * Written as in `get_state` (`cache`, `items[0].blob`); `*` matches any key
-   * or index (`items[*].blob`). The agent sees `{ $type: 'Excluded' }` there.
+   * or index (`items[*].blob`). A key that contains a dot or a bracket is
+   * quoted (`users["ada@example.com"].phone`), and `["*"]` is the key `*`
+   * itself. The agent sees `{ $type: 'Excluded' }` there.
    * A change that touches only excluded paths isn't recorded at all, so the
    * method call that made it appears in the log only if it also makes a
    * change that is recorded.

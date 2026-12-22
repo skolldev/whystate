@@ -58,6 +58,17 @@ const WidgetStore = signalStore(
   withWhyState('widget', { exclude: ['odd.cache', 'odd.rows[*].blob'] }),
 );
 
+const ContactsStore = signalStore(
+  { providedIn: 'root' },
+  withState({ byEmail: {} as Record<string, { phone: string }>, notes: {} as Record<string, string> }),
+  withMethods((store) => ({
+    load(byEmail: Record<string, { phone: string }>, notes: Record<string, string>): void {
+      patchState(store, { byEmail, notes });
+    },
+  })),
+  withWhyState('contacts', { exclude: ['byEmail["ada@example.com"].phone', 'notes["*"]'] }),
+);
+
 describe('state that is not plain JSON', () => {
   const seam = useSeamOne();
 
@@ -182,6 +193,18 @@ describe('state that is not plain JSON', () => {
         { id: 2, blob: { $type: 'Excluded' } },
       ],
       kept: true,
+    });
+  });
+
+  it('excludes a key a path has to quote, and only that key', async () => {
+    TestBed.inject(ContactsStore).load(
+      { 'ada@example.com': { phone: '1' }, 'bob@example.com': { phone: '2' } },
+      { '*': 'starred', other: 'kept' },
+    );
+
+    await expect.poll(() => seam.agent.call('get_state', { store: 'contacts' })).toEqual({
+      byEmail: { 'ada@example.com': { phone: { $type: 'Excluded' } }, 'bob@example.com': { phone: '2' } },
+      notes: { '*': { $type: 'Excluded' }, other: 'kept' },
     });
   });
 });
