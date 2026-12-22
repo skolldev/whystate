@@ -1,5 +1,5 @@
 import { writeFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { z } from 'zod';
 import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
 import {
@@ -15,7 +15,7 @@ import {
 } from '@whystate/protocol';
 import { errorMessage, type Answer } from './daemon-api.ts';
 import { importFile } from './import-file.ts';
-import { DEFAULT_LIST_LIMIT, ENTRY_KINDS, type SessionExport } from './sessions.ts';
+import { capitalize, DEFAULT_LIST_LIMIT, ENTRY_KINDS, type SessionExport } from './sessions.ts';
 
 export type AnswerFn = (tool: string, args: Record<string, unknown>) => Promise<Answer>;
 
@@ -95,8 +95,6 @@ const CHAIN_FORMAT =
   "method calls as `store.method` (`cart.checkout`, the store's name, not its instance id), event types and `causedBy` labels, outermost first, joined by ` > `";
 
 const pathInput = (rest: string) => `${STATE_PATH_POINTER} ${rest}`;
-
-const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 export function tools(frontEnd: FrontEnd): Tool[] {
   const session = z
@@ -218,7 +216,7 @@ export function tools(frontEnd: FrontEnd): Tool[] {
           .optional()
           .describe(
             'An entry id from list_entries. Returns the state right after that entry. It can be any entry in the session, not only one of this store. ' +
-              'It is an error if the store instance did not exist yet at that entry, or if the entry, or the store\'s state then, has been dropped from the log, which drops the oldest entries of the store or event type with the most. ' +
+              'An id with no entry, such as one of an entry dropped from the log, means the newest entry before it, so `N-1` gives the state before entry N. ' +
               'Omit it for the current state.',
           ),
         session,
@@ -353,10 +351,10 @@ export function tools(frontEnd: FrontEnd): Tool[] {
       {
         store: storeRef(' at `from`, and at `to` or now, which can be different instances, such as a destroyed one and the one that replaced it'),
         from: diffPoint(
-          'It is an error if the store instance did not exist yet at that entry, or if the entry, or the store\'s state then, has been dropped from the log, as for get_state.',
+          'An id with no entry means the newest entry before it, so `N-1` gives the state before entry N.',
         ),
         to: diffPoint(
-          'The same errors apply as for `from`. Omit it to compare with the current state; a destroyed instance\'s current state is its state when it was destroyed.',
+          'An id with no entry means the same as in `from`. Omit it to compare with the current state; a destroyed instance\'s current state is its state when it was destroyed.',
         ).optional(),
         path: z
           .string()
@@ -411,6 +409,11 @@ export function tools(frontEnd: FrontEnd): Tool[] {
         } catch (error) {
           if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
             throw new Error(`${file} already exists, and export_session never overwrites a file. Pass another path.`, { cause: error });
+          }
+          if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+            throw new Error(`Can't write ${file}: the folder ${dirname(file)} doesn't exist. Create it, or pass a path in a folder that exists.`, {
+              cause: error,
+            });
           }
           throw new Error(`Can't write ${file}: ${errorMessage(error)}`, { cause: error });
         }

@@ -30,10 +30,12 @@ export function errorMessage(error: unknown): string {
 export class DaemonClient {
   readonly #base: string;
   readonly #port: number;
+  readonly #asker: string;
   readonly #maxEntries: number | undefined;
   #starting: Promise<Health | undefined> | undefined;
 
-  constructor(port: number, { maxEntries }: { maxEntries?: number } = {}) {
+  constructor(port: number, asker: string, { maxEntries }: { maxEntries?: number } = {}) {
+    this.#asker = asker;
     this.#port = port;
     this.#maxEntries = maxEntries;
     this.#base = `http://${DAEMON_HOST}:${port}`;
@@ -116,7 +118,7 @@ export class DaemonClient {
     const health = await this.#healthAnyVersion();
     if (health !== undefined && health.protocolVersion !== PROTOCOL_VERSION) {
       throw new Error(
-        `The whystate daemon on port ${this.#port} speaks protocol ${health.protocolVersion}, this MCP server ${PROTOCOL_VERSION}. Stop the daemon (\`npx whystate stop --port ${this.#port}\`, or end process ${health.pid}) so a matching one can start.`,
+        `The whystate daemon on port ${this.#port} speaks protocol ${health.protocolVersion}, ${this.#asker} speaks ${PROTOCOL_VERSION}. Stop the daemon (\`npx whystate stop --port ${this.#port}\`, or end process ${health.pid}) so a matching one can start.`,
       );
     }
     return health;

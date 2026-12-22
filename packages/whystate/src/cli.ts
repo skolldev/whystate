@@ -82,7 +82,7 @@ async function runDaemon(port: number, maxEntries: number): Promise<void> {
 }
 
 async function runImport(file: string, port: number): Promise<void> {
-  const daemon = new DaemonClient(port);
+  const daemon = new DaemonClient(port, '`whystate import`');
   try {
     const { session } = await importFile(file, (tool, args) => daemon.ask(tool, args, { start: false }));
     console.log(session);
@@ -94,7 +94,7 @@ async function runImport(file: string, port: number): Promise<void> {
 
 async function runStop(port: number): Promise<void> {
   try {
-    const stopped = await new DaemonClient(port).stop();
+    const stopped = await new DaemonClient(port, '`whystate stop`').stop();
     console.log(stopped ? `whystate daemon on port ${port} stopped.` : `No whystate daemon on port ${port}.`);
   } catch (error) {
     console.error(`whystate stop: ${errorMessage(error)}`);

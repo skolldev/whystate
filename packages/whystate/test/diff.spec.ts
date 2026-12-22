@@ -108,11 +108,11 @@ describe('diff', () => {
   describe('on a capped log', () => {
     const seam = useSeamThree('capped');
 
-    it('refuses an entry dropped from the log, with get_state\'s error', async () => {
+    it('refuses an entry from before the state is known, with get_state\'s error', async () => {
       const all = await seam.entries();
       const oldest = all[0]!;
       const newest = all.at(-1)!;
-      const dropped = oldest.id - 1;
+      const dropped = oldest.id - 2;
 
       expect(await seam.agent.callError('diff', { store: 'cart', from: dropped })).toBe(
         await seam.agent.callError('get_state', { store: 'cart', at: dropped }),

@@ -7,7 +7,7 @@ import { jsonSchemaOf, MCP_FRONT_END, parseInput, tools, type Tool } from './too
 import { WHYSTATE_VERSION } from './version.ts';
 
 export async function serveMcp(port: number, { maxEntries }: { maxEntries?: number } = {}): Promise<void> {
-  const daemon = new DaemonClient(port, { maxEntries });
+  const daemon = new DaemonClient(port, MCP_FRONT_END.self, { maxEntries });
   const server = new Server({ name: 'whystate', version: WHYSTATE_VERSION }, { capabilities: { tools: {} } });
   const served = tools(MCP_FRONT_END).filter((tool) => !tool.writesApp);
   const listed: McpTool[] = served.map((tool) => ({
