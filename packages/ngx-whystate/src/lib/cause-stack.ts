@@ -6,11 +6,14 @@ const stack: Call[] = [];
 let origins: Call[][] = [];
 
 interface InFlight {
+  readonly instance: TrackedInstance;
   readonly chains: Call[][];
   readonly started: number;
 }
 
 let callsStarted = 0;
+
+let inFlightAtLabel: InFlight[] | undefined;
 
 const live = new Set<TrackedInstance>();
 
@@ -28,7 +31,7 @@ export class TrackedInstance {
 
 export function callTracked<T>(instance: TrackedInstance, name: string, method: (...args: unknown[]) => T, self: unknown, args: unknown[]): T {
   stack.push({ storeId: instance.id, method: name, args: args.map((arg) => serialize(arg)) });
-  const chains = chainsOf(stack);
+  const chains = chainsOf(stack, origins);
   try {
     if (isRxMethod(method)) {
       if (args.length > 0 && (typeof args[0] === 'function' || isObservable(args[0]))) return method.apply(self, args);
@@ -47,9 +50,9 @@ export function callTracked<T>(instance: TrackedInstance, name: string, method: 
 export function dispatchTracked<T>(event: EventDispatch, dispatch: (origin: GuessedCause | undefined) => T): T {
   const outer = origins;
   let origin: GuessedCause | undefined;
-  if (stack.length === 0) {
-    origins = inFlightAnywhere();
-    origin = guess(origins);
+  if (outsideMethodsAndEvents()) {
+    origins = (inFlightAtLabel ?? inFlightAnywhere()).flatMap((call) => call.chains);
+    if (origins.length > 0) origin = guess(chainsOf(stack, origins));
   }
   stack.push(event);
   try {
@@ -61,11 +64,14 @@ export function dispatchTracked<T>(event: EventDispatch, dispatch: (origin: Gues
 }
 
 export function labelTracked<T>(label: string, fn: () => T): T {
+  const outer = inFlightAtLabel;
+  if (stack.length === 0) inFlightAtLabel = inFlightAnywhere();
   stack.push({ label });
   try {
     return fn();
   } finally {
     stack.pop();
+    inFlightAtLabel = outer;
   }
 }
 
@@ -114,8 +120,9 @@ export function toEventDispatch(event: { type: string; payload?: unknown }): Eve
 }
 
 export function currentCause(instance: TrackedInstance): Cause {
-  if (stack.length > 0) return origins.length === 0 ? { confidence: 'exact', calls: [...stack] } : guess(chainsOf(stack))!;
-  return guess([...instance.inFlight].flatMap((call) => call.chains)) ?? { confidence: 'unknown' };
+  const candidates = outsideMethodsAndEvents() ? chainsInFlightOn(instance) : origins;
+  if (candidates.length > 0) return guess(chainsOf(stack, candidates))!;
+  return stack.length > 0 ? { confidence: 'exact', calls: [...stack] } : { confidence: 'unknown' };
 }
 
 function guess(candidates: Call[][]): GuessedCause | undefined {
@@ -124,19 +131,25 @@ function guess(candidates: Call[][]): GuessedCause | undefined {
   return { confidence: 'ambiguous', candidates };
 }
 
-function chainsOf(calls: Call[]): Call[][] {
-  return origins.length === 0 ? [[...calls]] : origins.map((origin) => [...origin, ...calls]);
+function chainsOf(calls: Call[], candidates: Call[][]): Call[][] {
+  return candidates.length === 0 ? [[...calls]] : candidates.map((chain) => [...chain, ...calls]);
 }
 
-function inFlightAnywhere(): Call[][] {
-  return [...live]
-    .flatMap((instance) => [...instance.inFlight])
-    .sort((a, b) => a.started - b.started)
-    .flatMap((call) => call.chains);
+function outsideMethodsAndEvents(): boolean {
+  return stack.every((call) => 'label' in call);
+}
+
+function chainsInFlightOn(instance: TrackedInstance): Call[][] {
+  const calls = inFlightAtLabel?.filter((call) => call.instance === instance) ?? [...instance.inFlight];
+  return calls.flatMap((call) => call.chains);
+}
+
+function inFlightAnywhere(): InFlight[] {
+  return [...live].flatMap((instance) => [...instance.inFlight]).sort((a, b) => a.started - b.started);
 }
 
 function putInFlight(instance: TrackedInstance, chains: Call[][]): () => void {
-  const call: InFlight = { chains, started: (callsStarted += 1) };
+  const call: InFlight = { instance, chains, started: (callsStarted += 1) };
   instance.inFlight.add(call);
   return () => instance.inFlight.delete(call);
 }
