@@ -236,12 +236,4 @@ describe('change history', () => {
       `Pass #${oldestKept!.id - 1} or later`,
     );
   });
-
-  it("tells an agent what get_state's `at` may point to", async () => {
-    const description = await seam.agent.describe('get_state', 'at');
-
-    expect(description).toContain('any entry in the session');
-    expect(description).toContain('dropped from the log');
-    expect(description).toContain('`N-1` gives the state before entry N');
-  });
 });

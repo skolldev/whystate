@@ -49,6 +49,7 @@ export interface Agent {
   callError(tool: string, args?: Record<string, unknown>): Promise<string>;
   text(tool: string, args?: Record<string, unknown>): Promise<string>;
   tools(): Promise<{ name: string; description?: string; inputSchema: Record<string, unknown> }[]>;
+  instructions(): string;
 }
 
 export interface Entry {
@@ -204,6 +205,7 @@ function agentFor(client: Client): Agent {
     async tools() {
       return (await client.listTools()).tools;
     },
+    instructions: () => client.getInstructions() ?? '',
   };
 }
 

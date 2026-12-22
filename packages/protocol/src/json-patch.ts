@@ -7,14 +7,6 @@ export type JsonPatchOperation =
 
 export type JsonPatch = JsonPatchOperation[];
 
-export const ARRAY_DIFF_GUIDE =
-  'An array whose elements were only added at its end or start, removed from its start or end, or both, such as by a push, an unshift or a sliding window that shifts and pushes, ' +
-  'is an item per element: `remove`s first, each at the index the element had before (highest first), then `add`s, each at the index it has after (lowest first), ' +
-  'so a `remove` or `add` moves the elements after it in the array. Any other array that differs is one `replace` of the whole array, as is one that kept fewer elements than were removed or added.';
-
-export const ARRAY_DIFF_POINTER =
-  "An array changed only at its ends, such as by a push or a shift, is an item per element added or removed; any other changed array is one `replace` of the whole array, as get_entry's description explains.";
-
 export function diff(before: JsonValue, after: JsonValue): JsonPatch {
   const patch: JsonPatch = [];
   diffInto(before, after, '', patch);

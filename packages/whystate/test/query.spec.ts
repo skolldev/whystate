@@ -124,11 +124,28 @@ describe('whystate query', () => {
     }
   });
 
+  test('explains with --help what the tools share, above the first sentence of each tool', async () => {
+    const { stdout } = await seam.query(['--help']);
+
+    const instructions = stdout.indexOf(seam.agent.instructions());
+    expect(instructions).toBeGreaterThan(-1);
+    expect(stdout.indexOf('Tools:')).toBeGreaterThan(instructions);
+    expect(stdout).toMatch(/^ {2}import_session +Loads a file written by export_session as a new session, and returns its id to pass as `session`\.$/m);
+  });
+
+  test('says with <tool> --help what a flag without a text of its own takes', async () => {
+    const { stdout } = await seam.query(['list_entries', '--help']);
+
+    expect(stdout).toMatch(/--kind <value> \(.*one of change, created, destroyed, navigation, event, reload\)\n {2}--/);
+    expect(stdout).toMatch(/--limit <n> \(optional; default 50\)\n {2}--/);
+  });
+
   test('prints a tool\'s full description and its inputs with <tool> --help', async () => {
     const run = await seam.query(['get_state', '--help']);
 
     expect(run.code).toBe(0);
-    expect(run.stdout).toContain('Returns the state of a store instance');
+    expect(run.stdout).toContain('Returns the state of a store, or the value at a path within it, now or as of an entry in the log.');
+    expect(run.stdout).toContain('so `N-1` gives the state before entry N');
     expect(run.stdout).toMatch(/--store <text> \(required\)/);
     expect(run.stdout).toMatch(/--at <n> \(optional\)/);
   });

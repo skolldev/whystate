@@ -18,6 +18,7 @@ Decisions about `@whystate/protocol` that stood in code comments until ADR 31. A
 - `-0` is written as `0`, as JSON does. Keeping it would log a change from `0` that shows as no change.
 - Fields that are `undefined` are left out, as JSON leaves them.
 - Paths follow the serialized shape, so a `Map`'s values are at `entries[*][1]`.
+- Built in #243: the guides that spelled out every tag for agents are gone, since a tag names its type and an agent reads the rest from the value (ADR 30). `tagExamples` gives the three that tool texts show, made by the code that writes them. Two things a tag doesn't say: a `Circular` marker's `path` is that of the enclosing value it refers back to, empty for the root, and an `Omitted` payload or argument can't be fetched, because `get_state` reads state only.
 - Objects are built with `Object.create(null)`, so an own `__proto__` key is kept like any other.
 
 ## Patches (`json-patch.ts`)
@@ -25,4 +26,5 @@ Decisions about `@whystate/protocol` that stood in code comments until ADR 31. A
 - A patch that names an array element that isn't there is refused, not applied at another index.
   - Revised in #225: a `remove` or `replace` of an object key that isn't there is refused too, as RFC 6902 says. `applyPatch` ignored such a `remove` and took such a `replace` for an `add`, so an import was accepted whose changes named paths that never changed. `diff` only removes and replaces keys the state it starts from has, so the app's patches apply as long as the daemon has received every change before them. A live change that doesn't apply is logged and dropped. An `add` of a key that is there still replaces its value.
 - **Arrays:** removes come first, highest index first, then adds, lowest first. Each remove then names the index its element had before the change, and each add the index it has after.
+- Built in #243: an element removed or added this way moves the ones after it, so a change can touch `items[3]` while its patch names only `items[0]`. The `path` filter counts such a change.
 - An array is replaced whole when the run of elements it keeps is shorter than what is removed or what is added. One replace is then about as small, and lists one path instead of one per element.

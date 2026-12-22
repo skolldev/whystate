@@ -22,7 +22,7 @@ An orchestrator builds `ready-for-agent` tickets in sandboxed sessions and merge
 
 ### Tool contracts
 
-Each tool's text, its description and its inputs' descriptions, is in the tool registry (`packages/whystate/src/tools.ts`), and ADR 30 says what that text holds and what it leaves to results and errors. Read both before adding or changing a tool.
+A tool's description and its inputs' descriptions tell an agent when to use the tool and how to call it, and no more. What the tools share is in the server's `instructions`; the rest is left to results and errors. All of it is in the tool registry (`packages/whystate/src/tools.ts`), under size caps that fail `pnpm check`. Read ADR 30, which has the rules, before adding or changing a tool.
 
 ### Comments
 
