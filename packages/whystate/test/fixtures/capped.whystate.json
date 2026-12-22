@@ -1,6 +1,6 @@
 {
   "format": "whystate-export",
-  "formatVersion": 5,
+  "formatVersion": 6,
   "whystateVersion": "0.0.0",
   "exportedAt": "2026-12-13T09:00:10.000Z",
   "session": {
@@ -98,6 +98,7 @@
         "confidence": "exact",
         "calls": [
           {
+            "kind": "method",
             "storeId": "cart#1",
             "method": "addItem",
             "args": [
@@ -125,6 +126,7 @@
         "confidence": "exact",
         "calls": [
           {
+            "kind": "method",
             "storeId": "cart#1",
             "method": "addItem",
             "args": [
@@ -159,6 +161,7 @@
         "confidence": "exact",
         "calls": [
           {
+            "kind": "method",
             "storeId": "cart#1",
             "method": "addItem",
             "args": [
@@ -223,6 +226,7 @@
         "confidence": "exact",
         "calls": [
           {
+            "kind": "method",
             "storeId": "cart#1",
             "method": "addItem",
             "args": [
@@ -257,6 +261,7 @@
         "confidence": "exact",
         "calls": [
           {
+            "kind": "method",
             "storeId": "cart#1",
             "method": "addItem",
             "args": [
@@ -284,6 +289,7 @@
         "confidence": "exact",
         "calls": [
           {
+            "kind": "method",
             "storeId": "cart#1",
             "method": "addItem",
             "args": [

@@ -1,6 +1,6 @@
 import type { JsonPatch, JsonValue } from './json-patch.ts';
 
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 
 export const DAEMON_HOST = '127.0.0.1';
 
@@ -83,7 +83,7 @@ export interface FocusMessage {
   time: number;
 }
 
-export interface EventMessage extends EventDispatch {
+export interface EventMessage extends Omit<EventDispatch, 'kind'> {
   type: 'event';
   cause?: GuessedCause;
   time: number;
@@ -103,17 +103,20 @@ true satisfies Exclude<Cause['confidence'], (typeof CONFIDENCE_LEVELS)[number]> 
 export type Call = MethodCall | EventDispatch | CauseLabel;
 
 export interface MethodCall {
+  kind: 'method';
   storeId: string;
   method: string;
   args: JsonValue[];
 }
 
 export interface EventDispatch {
+  kind: 'event';
   event: string;
   payload?: JsonValue;
 }
 
 export interface CauseLabel {
+  kind: 'label';
   label: string;
 }
 

@@ -120,8 +120,14 @@ export class WhyStateConnection {
     this.#send({ type: 'navigation', url, ...(href === undefined ? {} : { href }), time: Date.now() });
   }
 
-  dispatched(event: EventDispatch, origin: GuessedCause | undefined): void {
-    this.#send({ type: 'event', ...event, ...(origin === undefined ? {} : { cause: origin }), time: Date.now() });
+  dispatched({ event, payload }: EventDispatch, origin: GuessedCause | undefined): void {
+    this.#send({
+      type: 'event',
+      event,
+      ...(payload === undefined ? {} : { payload }),
+      ...(origin === undefined ? {} : { cause: origin }),
+      time: Date.now(),
+    });
   }
 
   storeCreated(message: StoreCreatedMessage): void {

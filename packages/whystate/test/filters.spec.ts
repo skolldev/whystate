@@ -128,7 +128,7 @@ describe('the cause filter', () => {
     const entries = shop['entries'] as { kind: string; cause?: { confidence: string; calls?: { method?: string }[] } }[];
     const placed = entries.find((entry) => entry.kind === 'change' && entry.cause?.calls?.[0]?.method === 'place');
     if (!placed) throw new Error('The shop fixture no longer has a change made by cart.place');
-    placed.cause!.calls!.push({ event: '[Order] placed' } as { method?: string });
+    placed.cause!.calls!.push({ kind: 'event', event: '[Order] placed' } as { method?: string });
     const { session } = (await seam.agent.call('import_session', {
       path: seam.file('event.whystate.json', JSON.stringify(shop)),
     })) as { session: string };

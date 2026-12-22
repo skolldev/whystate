@@ -1,6 +1,6 @@
 {
   "format": "whystate-export",
-  "formatVersion": 5,
+  "formatVersion": 6,
   "whystateVersion": "0.0.0",
   "exportedAt": "2026-12-13T09:00:14.000Z",
   "session": {
@@ -98,6 +98,7 @@
         "confidence": "exact",
         "calls": [
           {
+            "kind": "method",
             "storeId": "settings#1",
             "method": "setTheme",
             "args": [
@@ -124,6 +125,7 @@
         "confidence": "exact",
         "calls": [
           {
+            "kind": "method",
             "storeId": "settings#1",
             "method": "openPanel",
             "args": []
@@ -160,6 +162,7 @@
         "confidence": "exact",
         "calls": [
           {
+            "kind": "method",
             "storeId": "note#1",
             "method": "write",
             "args": [
@@ -186,6 +189,7 @@
         "confidence": "exact",
         "calls": [
           {
+            "kind": "method",
             "storeId": "note#2",
             "method": "write",
             "args": [
@@ -242,6 +246,7 @@
         "confidence": "exact",
         "calls": [
           {
+            "kind": "method",
             "storeId": "settings#2",
             "method": "setTheme",
             "args": [

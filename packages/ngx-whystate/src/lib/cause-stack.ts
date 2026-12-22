@@ -30,7 +30,7 @@ export class TrackedInstance {
 }
 
 export function callTracked<T>(instance: TrackedInstance, name: string, method: (...args: unknown[]) => T, self: unknown, args: unknown[]): T {
-  stack.push({ storeId: instance.id, method: name, args: args.map((arg) => serialize(arg)) });
+  stack.push({ kind: 'method', storeId: instance.id, method: name, args: args.map((arg) => serialize(arg)) });
   const chains = chainsOf(stack, origins);
   try {
     if (isRxMethod(method)) {
@@ -66,7 +66,7 @@ export function dispatchTracked<T>(event: EventDispatch, dispatch: (origin: Gues
 export function labelTracked<T>(label: string, fn: () => T): T {
   const outer = inFlightAtLabel;
   if (stack.length === 0) inFlightAtLabel = inFlightAnywhere();
-  stack.push({ label });
+  stack.push({ kind: 'label', label });
   try {
     return fn();
   } finally {
@@ -116,7 +116,7 @@ function deliveriesTracked<T>(run: () => T): T {
 }
 
 export function toEventDispatch(event: { type: string; payload?: unknown }): EventDispatch {
-  return event.payload === undefined ? { event: event.type } : { event: event.type, payload: serialize(event.payload) };
+  return { kind: 'event', event: event.type, ...(event.payload === undefined ? {} : { payload: serialize(event.payload) }) };
 }
 
 export function currentCause(instance: TrackedInstance): Cause {
@@ -136,7 +136,7 @@ function chainsOf(calls: Call[], candidates: Call[][]): Call[][] {
 }
 
 function outsideMethodsAndEvents(): boolean {
-  return stack.every((call) => 'label' in call);
+  return stack.every((call) => call.kind === 'label');
 }
 
 function chainsInFlightOn(instance: TrackedInstance): Call[][] {
