@@ -227,8 +227,13 @@ describe('change history', () => {
       total: 3,
       coupon: 'SAVE10',
     });
-    expect(await seam.agent.callError('get_state', { store: 'cart', at: oldestKept!.id - 1 })).toContain(
-      'has been dropped from the log',
+    expect(await seam.agent.call('get_state', { store: 'cart', at: oldestKept!.id - 1 })).toEqual({
+      items: [{ name: 'apple', price: 3 }],
+      total: 3,
+      coupon: null,
+    });
+    expect(await seam.agent.callError('get_state', { store: 'cart', at: oldestKept!.id - 2 })).toContain(
+      `Pass #${oldestKept!.id - 1} or later`,
     );
   });
 

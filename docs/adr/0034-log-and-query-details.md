@@ -20,6 +20,8 @@ Decisions about `packages/whystate/src/sessions.ts` and `fit.ts` that stood in c
 - A path with no value, below a missing key or a `null`, gives `absent`, never `null`.
 - A path reads an array only by an index as patches write it (`1`, not `01` or `-0`), so the value read and the changes listed agree.
 - `find_first` from a `since` the cap dropped starts at the newest entry before it. The value there is the same, because the dropped changes are older than the start.
+- Built in #242: an id with no entry in `at`, `from` or `to` means the newest entry before it, so `N-1` is the state before entry N. An instance's state is known from its `baseEntry` on, although that entry itself has been dropped, so `baseEntry` is the oldest id that works and the one the error names (`#storeAt`). A name whose earlier instances were dropped with all their entries gets the same error: the oldest instance left has a number above 1.
+- Built in #242: the error for a path with no value says where the path stops. Where several states were read, as in `path_history`, `find_first` and `diff`, it is the one the path gets furthest in, a value other than `null` before a `null`, then the latest (`further`), since a misspelt key shows only where its parent has a value.
 - A match on an instance's first item is `created` and has no cause: the new page started with that value.
 - An event's guessed `cause` is shown as its `origin`, since nothing is known to have dispatched it.
 - A `since` made only of digits is an entry id, never a year.

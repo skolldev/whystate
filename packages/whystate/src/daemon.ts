@@ -110,7 +110,10 @@ async function handleHttp(
       const notice = SESSIONLESS_TOOLS.has(tool) ? undefined : sessions.defaultNotice(optionalString(args, 'session'));
       send(response, 200, (notice === undefined ? { result } : { result, notice }) satisfies QueryResponse);
     } catch (error) {
-      if (!(error instanceof QueryError)) throw error;
+      if (!(error instanceof QueryError)) {
+        send(response, 500, { error: fitError(internalError(tool, error)) } satisfies QueryResponse);
+        return;
+      }
       send(response, 200, { error: fitError(error.message) } satisfies QueryResponse);
     }
     return;
@@ -125,9 +128,15 @@ async function handleHttp(
   send(response, 404, { error: 'Not found' });
 }
 
+function internalError(tool: string, error: unknown): string {
+  return `whystate failed while running ${tool}. This is a bug in whystate, not a problem with the inputs, so changing them may not help. Please report it at ${ISSUES_URL} with this detail: internal error: ${errorMessage(error)}`;
+}
+
 function isJsonPost(request: IncomingMessage, path: string, expected: string): boolean {
   return request.method === 'POST' && path === expected && request.headers['content-type'] === 'application/json';
 }
+
+const ISSUES_URL = 'https://github.com/skolldev/whystate/issues';
 
 const SESSIONLESS_TOOLS = new Set(['list_sessions', 'import_session']);
 

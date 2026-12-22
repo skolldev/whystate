@@ -17,6 +17,7 @@ Decisions about `packages/whystate/src` that stood in code comments until ADR 31
 ## The daemon's HTTP API
 - `GET /health` tells a whystate daemon apart from anything else on the port.
 - `POST` requests must have the content type `application/json`. A browser then sends a CORS preflight, which the daemon never answers, so a web page can't query or stop it.
+- Built in #242: a query that fails for any reason but a refusal (`QueryError`) answers HTTP 500 with an error that says the fault is whystate's and names the tool (`internalError` in `daemon.ts`), so that an agent doesn't take it for a wrong input.
 
 ## Tools and their inputs
 - The MCP server answers `tools/list` and checks inputs itself instead of through the SDK's `McpServer`. Agents then read the registry's own schemas, and `whystate mcp` and `whystate query` read inputs the same way.

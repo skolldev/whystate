@@ -305,12 +305,16 @@ export class Sessions {
     const instance = this.#storeAt(session, store, from);
     const instanceAtTo = to === undefined ? this.#currentStore(session, store) : this.#storeAt(session, store, to);
     const segments = path === undefined ? [] : parseStatePath(path);
-    const before = lookup(stateAt(session, instance, from), segments);
-    const after = lookup(to === undefined ? instanceAtTo.state : stateAt(session, instanceAtTo, to), segments);
+    const start = reach(stateAt(session, instance, from), segments);
+    const end = reach(to === undefined ? instanceAtTo.state : stateAt(session, instanceAtTo, to), segments);
+    const before = valueReached(start, segments);
+    const after = valueReached(end, segments);
     const stores = instance === instanceAtTo ? { store: instance.id } : { fromStore: instance.id, toStore: instanceAtTo.id };
     if (before === undefined && after === undefined) {
       const label = instance === instanceAtTo ? instance.id : `${store} (${instance.id}, then ${instanceAtTo.id})`;
-      throw new QueryError(`${label} has no value at ${path} at #${from}, nor ${to === undefined ? 'now' : `at #${to}`}.`);
+      const [fromPoint, toPoint] = [`at #${from}`, to === undefined ? 'now' : `at #${to}`];
+      const furthest = further({ ...start, point: fromPoint }, { ...end, point: toPoint });
+      throw new QueryError(`${label} has no value at ${path} ${fromPoint}, nor ${toPoint}. ${whereItStops(furthest, segments)}`);
     }
     const changes: DiffItem[] =
       before === undefined ? [{ op: 'add', path: formatPath(segments), after: omittable(after!) }]
@@ -429,17 +433,13 @@ export class Sessions {
     };
   }
 
-  #retained(session: Session, id: number, source?: { name: string; entries: LogEntry[] }): LogEntry {
-    if (!Number.isInteger(id) || id < 1 || id > session.lastEntryId) throw noEntry(session, id);
+  #retained(session: Session, id: number): LogEntry {
+    if (id > session.lastEntryId) throw noEntry(session, id);
     const entry = session.log.get(id);
     if (entry) return entry;
-    const oldest =
-      source ? `The oldest entry of ${source.name} still in the log is #${source.entries[0]!.id}.`
-      : `The oldest entry still in the log is #${session.log.keys().next().value}.`;
+    const oldest = session.log.keys().next().value;
     throw new QueryError(
-      session.imported === undefined ?
-        `#${id} has been dropped from the log, which drops the oldest entries of the store or event type with the most. ${oldest}`
-      : `#${id} had been dropped from the log before it was exported. ${oldest}`,
+      `#${id} was dropped from the log to keep it under its cap, and is gone. The oldest entry still in the log is #${oldest}: pass the id of an entry list_entries gives, #${oldest} or later.`,
     );
   }
 
@@ -453,36 +453,33 @@ export class Sessions {
   }
 
   #storeAt(session: Session, ref: string, at: number): StoreInstance {
-    const name = session.instances.find((instance) => instance.id === ref)?.name ?? ref;
-    const entries = storeEntries(session, name);
-    this.#retained(session, at, entries.length > 0 ? { name, entries } : undefined);
+    if (at > session.lastEntryId) throw noEntry(session, at);
     const existing = session.instances.filter(
       (instance) => instance.createdEntry <= at && (instance.replacedAfter === undefined || at <= instance.replacedAfter),
     );
+    const [oldest] = instancesNamed(session, ref);
+    if (oldest !== undefined && at < oldest.createdEntry && oldest.instance > 1 && session.log.size < session.lastEntryId) {
+      throw stateUnknown(ref, oldest.createdEntry);
+    }
     const store = this.#store(session, ref, existing, {
       isAlive: (instance) => instance.destroyedEntry === undefined || at < instance.destroyedEntry,
-      errorSuffix: ` at #${at}`,
+      at,
     });
-    if (at < store.baseEntry) {
-      throw new QueryError(
-        `${store.id}'s changes up to #${store.baseEntry} have been dropped from the log, so its state is known only from #${firstKnown(session, store).id}.`,
-      );
-    }
+    if (at < store.baseEntry) throw stateUnknown(store.id, store.baseEntry);
     return store;
   }
 
   #currentStore(session: Session, ref: string): StoreInstance {
     return this.#store(session, ref, [...session.stores.values()], {
       isAlive: (instance) => instance.destroyedAt === undefined,
-      errorSuffix: '',
     });
   }
 
   #followed(session: Session, ref: string): StoreInstance[] {
     const byId = session.stores.get(ref) ?? session.instances.find((instance) => instance.id === ref);
     if (byId) return [byId];
-    const named = session.instances.filter((instance) => instance.name === ref).sort((a, b) => a.createdEntry - b.createdEntry);
-    if (named.length === 0) throw noStore(session, ref, '');
+    const named = instancesNamed(session, ref);
+    if (named.length === 0) throw noStore(session, ref);
     let ended = 0;
     for (const instance of named) {
       if (instance.createdEntry < ended) {
@@ -499,17 +496,17 @@ export class Sessions {
     session: Session,
     ref: string,
     candidates: StoreInstance[],
-    { isAlive, errorSuffix }: { isAlive: (store: StoreInstance) => boolean; errorSuffix: string },
+    { isAlive, at }: { isAlive: (store: StoreInstance) => boolean; at?: number },
   ): StoreInstance {
     const byId = candidates.find((store) => store.id === ref);
     if (byId) return byId;
     const named = candidates.filter((store) => store.name === ref);
-    if (named.length === 0) throw noStore(session, ref, errorSuffix);
+    if (named.length === 0) throw noStore(session, ref, at);
     const alive = named.filter(isAlive);
     if (alive.length === 1) return alive[0]!;
     if (alive.length > 1) {
       throw new QueryError(
-        `${ref} has ${alive.length} live instances${errorSuffix}: ${alive.map((store) => store.id).join(', ')}. Pass one of these ids as store.`,
+        `${ref} has ${alive.length} live instances${at === undefined ? '' : ` at #${at}`}: ${alive.map((store) => store.id).join(', ')}. Pass one of these ids as store.`,
       );
     }
     return named.reduce((last, store) => (store.createdEntry > last.createdEntry ? store : last));
@@ -747,6 +744,12 @@ type HistoryItem = StartItem | ChangeItem;
 function history(session: Session, targets: StoreInstance[], path: string): HistoryItem[] {
   const segments = parseStatePath(path);
   const items: HistoryItem[] = [];
+  let furthest: Reached | undefined;
+  const valueIn = (state: JsonValue, id: number): ValueOrAbsent => {
+    const reached = reach(state, segments);
+    furthest = further(furthest, { ...reached, point: `at #${id}` });
+    return valueOrAbsent(valueReached(reached, segments));
+  };
   for (const target of targets) {
     const first = firstKnown(session, target);
     let state = stateAt(session, target, first.id);
@@ -754,18 +757,18 @@ function history(session: Session, targets: StoreInstance[], path: string): Hist
       id: first.id,
       kind: first.id === target.createdEntry ? 'created' : 'log start',
       time: first.time,
-      ...valueOrAbsent(lookup(state, segments)),
+      ...valueIn(state, first.id),
     });
     for (const entry of storeEntries(session, target.name)) {
       if (entry.id <= first.id || entry.kind !== 'change' || entry.store !== target) continue;
       state = entry.state ?? applyPatch(state, entry.patch);
       if (!touches(entry, segments)) continue;
-      items.push({ id: entry.id, kind: 'change', time: entry.time, ...valueOrAbsent(lookup(state, segments)), cause: causeSummary(entry.cause) });
+      items.push({ id: entry.id, kind: 'change', time: entry.time, ...valueIn(state, entry.id), cause: causeSummary(entry.cause) });
     }
   }
   if (items.every((item) => !('value' in item))) {
     const label = targets.length === 1 ? targets[0]!.id : targets[0]!.name;
-    throw new QueryError(`${label} has no value at ${path}, and no change in the log gave it one.`);
+    throw new QueryError(`${label} has no value at ${path}, and no change in the log gave it one. ${whereItStops(furthest!, segments)}`);
   }
   return items;
 }
@@ -1143,8 +1146,17 @@ function diffItem(operation: JsonPatchOperation, before: JsonValue, prefix: stri
   };
 }
 
-function noStore(session: Session, ref: string, when: string): QueryError {
-  return new QueryError(`No store ${ref} in session ${session.id}${when}. list_stores shows the known ones.`);
+function noStore(session: Session, ref: string, at?: number): QueryError {
+  const [when, lister] = at === undefined ? ['', 'list_stores'] : [` at #${at}`, 'list_stores with includeDestroyed'];
+  return new QueryError(
+    `No store ${ref} in session ${session.id}${when}. Only stores with withWhyState() are recorded; ${lister} shows the known ones.`,
+  );
+}
+
+function stateUnknown(store: string, knownFrom: number): QueryError {
+  return new QueryError(
+    `Older entries were dropped from the log to keep it under its cap and are gone, so the state of ${store} is known only from #${knownFrom}. Pass #${knownFrom} or later.`,
+  );
 }
 
 function noEntry(session: Session, id: number): QueryError {
@@ -1197,6 +1209,10 @@ function drop(session: Session, entries: LogEntry[]): void {
   }
 }
 
+function instancesNamed(session: Session, name: string): StoreInstance[] {
+  return session.instances.filter((instance) => instance.name === name).sort((a, b) => a.createdEntry - b.createdEntry);
+}
+
 function storeEntries(session: Session, name: string): LogEntry[] {
   return session.sources.get(storeSource(name)) ?? [];
 }
@@ -1244,21 +1260,64 @@ function stateAt(session: Session, store: StoreInstance, at: number): JsonValue 
 
 function valueAt(state: JsonValue, path: string | undefined, storeId: string): JsonValue {
   if (path === undefined || path === '') return state;
-  const value = lookup(state, parseStatePath(path));
-  if (value === undefined) throw new QueryError(`${storeId} has no value at ${path}.`);
+  const segments = parseStatePath(path);
+  const reached = reach(state, segments);
+  const value = valueReached(reached, segments);
+  if (value === undefined) throw new QueryError(`${storeId} has no value at ${path}. ${whereItStops(reached, segments)}`);
   return value;
 }
 
 function lookup(state: JsonValue, segments: string[]): JsonValue | undefined {
-  let value: JsonValue | undefined = state;
-  for (const segment of segments) {
-    value =
+  return valueReached(reach(state, segments), segments);
+}
+
+interface Reached {
+  depth: number;
+  value: JsonValue;
+  point?: string;
+}
+
+function reach(state: JsonValue, segments: string[]): Reached {
+  let value = state;
+  for (const [depth, segment] of segments.entries()) {
+    const next: JsonValue | undefined =
       Array.isArray(value) ? (isArrayIndex(segment) ? value[Number(segment)] : undefined)
       : value !== null && typeof value === 'object' && Object.hasOwn(value, segment) ? value[segment]
       : undefined;
-    if (value === undefined) return undefined;
+    if (next === undefined) return { depth, value };
+    value = next;
   }
-  return value;
+  return { depth: segments.length, value };
+}
+
+function valueReached({ depth, value }: Reached, segments: string[]): JsonValue | undefined {
+  return depth === segments.length ? value : undefined;
+}
+
+function further(a: Reached | undefined, b: Reached): Reached {
+  if (a === undefined || b.depth > a.depth) return b;
+  return b.depth === a.depth && (a.value === null || b.value !== null) ? b : a;
+}
+
+function whereItStops({ depth, value, point }: Reached, segments: string[]): string {
+  const place = depth === 0 ? 'the state' : `the path stops at ${formatPath(segments.slice(0, depth))}, which`;
+  return capitalize(`${point === undefined ? '' : `${point}, `}${place} ${contentsOf(value)}.`);
+}
+
+const MAX_KEYS_NAMED = 50;
+
+function contentsOf(value: JsonValue): string {
+  if (value === null) return 'is null';
+  if (Array.isArray(value)) return `is an array of ${value.length} ${value.length === 1 ? 'element' : 'elements'}`;
+  if (typeof value !== 'object') return `is a ${typeof value}`;
+  const keys = Object.keys(value);
+  if (keys.length === 0) return 'is an empty object';
+  const more = keys.length > MAX_KEYS_NAMED ? ` and ${keys.length - MAX_KEYS_NAMED} more` : '';
+  return `has the ${keys.length === 1 ? 'key' : 'keys'} ${keys.slice(0, MAX_KEYS_NAMED).join(', ')}${more}`;
+}
+
+function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 function isPatch(value: unknown): value is JsonPatch {
