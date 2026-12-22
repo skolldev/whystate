@@ -172,17 +172,26 @@ describe('importing an export', () => {
       expect(await seam.agent.call('list_sessions')).toEqual([]);
     });
 
-    it('refuses a cause link that has both an event and a method', async () => {
+    it('refuses a cause link with no kind, an unknown kind, or without the fields of its kind', async () => {
       const shop = readFixture('shop');
       const entries = shop['entries'] as { id: number; kind: string; cause?: { calls: unknown[] } }[];
       const index = entries.findIndex((entry) => entry.kind === 'change');
       const change = entries[index]!;
-      const mixed = entries.map((entry, position) =>
-        position === index ? { ...change, cause: { ...change.cause!, calls: [{ event: 'x', method: 'm' }] } } : entry,
-      );
-      const path = seam.file('mixed.whystate.json', JSON.stringify({ ...shop, entries: mixed }));
+      const links = {
+        untagged: { event: '[Order] placed' },
+        unknown: { kind: 'timer', label: 'tick' },
+        method: { kind: 'method', event: '[Order] placed' },
+        event: { kind: 'event', label: 'tick' },
+        label: { kind: 'label', storeId: 'cart#1', method: 'clear', args: [] },
+      };
 
-      expect(await seam.agent.callError('import_session', { path })).toContain(`change #${change.id} is malformed`);
+      for (const [name, link] of Object.entries(links)) {
+        const changed = entries.map((entry, position) =>
+          position === index ? { ...change, cause: { ...change.cause!, calls: [link] } } : entry,
+        );
+        const path = seam.file(`${name}.whystate.json`, JSON.stringify({ ...shop, entries: changed }));
+        expect(await seam.agent.callError('import_session', { path }), name).toContain(`change #${change.id} is malformed`);
+      }
       expect(await seam.agent.call('list_sessions')).toEqual([]);
     });
 

@@ -10,15 +10,12 @@ import {
   storeNameOf,
   type AppMessage,
   type Cause,
-  type CauseLabel,
   type ChangeMessage,
   type JsonPatch,
   type JsonPatchOperation,
   type JsonValue,
   type Call,
-  type EventDispatch,
   type HelloMessage,
-  type MethodCall,
   type GuessedCause,
 } from '@whystate/protocol';
 import { fitList, fitValue, omittable, type Omittable } from './fit.ts';
@@ -836,7 +833,7 @@ function jsonEqual(a: JsonValue, b: JsonValue): boolean {
 
 const EXPORT_FORMAT = 'whystate-export';
 
-export const EXPORT_FORMAT_VERSION = 5;
+export const EXPORT_FORMAT_VERSION = 6;
 
 export interface ImportedSession {
   session: string;
@@ -1102,35 +1099,42 @@ function causeInFull(cause: Cause) {
     case 'ambiguous':
       return {
         confidence: cause.confidence,
-        candidates: cause.candidates.map((calls) => ({ chain: chainOf(calls), calls: callsInFull(calls) })),
+        candidates: cause.candidates.map((calls) => ({ chain: chainOf(calls), calls: calls.map(callInFull) })),
       };
     case 'exact':
     case 'likely':
-      return { ...causeSummary(cause), calls: callsInFull(cause.calls) };
+      return { ...causeSummary(cause), calls: cause.calls.map(callInFull) };
   }
 }
 
 function chainOf(calls: Call[]): string {
-  return calls.map((call) => ('method' in call ? qualifiedMethod(call) : 'event' in call ? call.event : call.label)).join(' > ');
+  return calls.map(linkName).join(' > ');
 }
 
-function qualifiedMethod(call: { storeId: string; method: string }): string {
-  return `${storeNameOf(call.storeId)}.${call.method}`;
+function linkName(call: Call): string {
+  switch (call.kind) {
+    case 'method':
+      return `${storeNameOf(call.storeId)}.${call.method}`;
+    case 'event':
+      return call.event;
+    case 'label':
+      return call.label;
+  }
 }
 
 function matchesLink(call: Call, filter: string): boolean {
-  if ('method' in call) return call.method === filter || qualifiedMethod(call) === filter;
-  return 'event' in call ? call.event === filter : call.label === filter;
+  return linkName(call) === filter || (call.kind === 'method' && call.method === filter);
 }
 
-function callsInFull(calls: Call[]) {
-  return calls.map((call) =>
-    'method' in call ? { store: call.storeId, method: call.method, args: omittable(call.args) }
-    : 'event' in call ?
-      call.payload === undefined ? { event: call.event }
-      : { event: call.event, payload: omittable(call.payload) }
-    : { label: call.label },
-  );
+function callInFull(call: Call): object {
+  switch (call.kind) {
+    case 'method':
+      return { store: call.storeId, method: call.method, args: omittable(call.args) };
+    case 'event':
+      return { event: call.event, ...(call.payload === undefined ? {} : { payload: omittable(call.payload) }) };
+    case 'label':
+      return { label: call.label };
+  }
 }
 
 function callsOf(cause: Cause): Call[] {
@@ -1365,41 +1369,23 @@ function isGuessedCause(value: unknown): value is GuessedCause {
 }
 
 function isChain(value: unknown): value is Call[] {
-  return (
-    Array.isArray(value) &&
-    value.length > 0 &&
-    value.every((call: unknown) => isMethodCall(call) || isEventDispatch(call) || isCauseLabel(call))
-  );
+  return Array.isArray(value) && value.length > 0 && value.every(isCall);
 }
 
-function isCauseLabel(value: unknown): value is CauseLabel {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    typeof (value as { label?: unknown }).label === 'string' &&
-    !('method' in value) &&
-    !('event' in value)
-  );
-}
-
-function isMethodCall(value: unknown): value is MethodCall {
-  const call = value as { storeId?: unknown; method?: unknown; args?: unknown } | null;
-  return (
-    typeof call === 'object' &&
-    call !== null &&
-    typeof call.storeId === 'string' &&
-    typeof call.method === 'string' &&
-    Array.isArray(call.args)
-  );
-}
-
-function isEventDispatch(value: unknown): value is EventDispatch {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    typeof (value as { event?: unknown }).event === 'string' &&
-    !('method' in value)
-  );
+function isCall(value: unknown): value is Call {
+  if (!isRecord(value)) return false;
+  const kind = value['kind'] as Call['kind'];
+  switch (kind) {
+    case 'method':
+      return isString(value['storeId']) && isString(value['method']) && Array.isArray(value['args']);
+    case 'event':
+      return isString(value['event']);
+    case 'label':
+      return isString(value['label']);
+    default:
+      kind satisfies never;
+      return false;
+  }
 }
 
 function overlaps(a: string[], b: string[]): boolean {

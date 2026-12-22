@@ -1,6 +1,6 @@
 {
   "format": "whystate-export",
-  "formatVersion": 5,
+  "formatVersion": 6,
   "whystateVersion": "0.0.0",
   "exportedAt": "2026-12-13T09:00:26.000Z",
   "session": {
@@ -100,6 +100,7 @@
         "confidence": "exact",
         "calls": [
           {
+            "kind": "method",
             "storeId": "cart#1",
             "method": "addItem",
             "args": [
@@ -130,6 +131,7 @@
         "confidence": "exact",
         "calls": [
           {
+            "kind": "method",
             "storeId": "cart#1",
             "method": "addItem",
             "args": [
@@ -167,6 +169,7 @@
         "confidence": "exact",
         "calls": [
           {
+            "kind": "method",
             "storeId": "cart#1",
             "method": "addItem",
             "args": [
@@ -194,6 +197,7 @@
         "confidence": "exact",
         "calls": [
           {
+            "kind": "method",
             "storeId": "cart#1",
             "method": "addItem",
             "args": [
@@ -242,6 +246,7 @@
         "confidence": "exact",
         "calls": [
           {
+            "kind": "method",
             "storeId": "cart#1",
             "method": "tagItem",
             "args": [
@@ -275,6 +280,7 @@
         "confidence": "exact",
         "calls": [
           {
+            "kind": "method",
             "storeId": "cart#1",
             "method": "setCustomer",
             "args": [
@@ -307,6 +313,7 @@
         "confidence": "exact",
         "calls": [
           {
+            "kind": "method",
             "storeId": "cart#1",
             "method": "moveTo",
             "args": [
@@ -333,6 +340,7 @@
         "confidence": "exact",
         "calls": [
           {
+            "kind": "method",
             "storeId": "cart#1",
             "method": "clearCustomer",
             "args": []
@@ -363,6 +371,7 @@
         "confidence": "exact",
         "calls": [
           {
+            "kind": "method",
             "storeId": "cart#1",
             "method": "setCustomer",
             "args": [
@@ -400,6 +409,7 @@
         "confidence": "exact",
         "calls": [
           {
+            "kind": "method",
             "storeId": "cart#1",
             "method": "applyDiscount",
             "args": [
@@ -427,6 +437,7 @@
         "confidence": "exact",
         "calls": [
           {
+            "kind": "method",
             "storeId": "cart#1",
             "method": "applyDiscount",
             "args": [
@@ -460,6 +471,7 @@
         "confidence": "exact",
         "calls": [
           {
+            "kind": "method",
             "storeId": "cart#1",
             "method": "applyDiscount",
             "args": [
@@ -493,6 +505,7 @@
         "confidence": "exact",
         "calls": [
           {
+            "kind": "method",
             "storeId": "cart#1",
             "method": "applyDiscount",
             "args": [
@@ -526,6 +539,7 @@
         "confidence": "exact",
         "calls": [
           {
+            "kind": "method",
             "storeId": "cart#1",
             "method": "place",
             "args": [
@@ -561,6 +575,7 @@
         "confidence": "exact",
         "calls": [
           {
+            "kind": "method",
             "storeId": "note#1",
             "method": "write",
             "args": [
@@ -599,6 +614,7 @@
         "confidence": "exact",
         "calls": [
           {
+            "kind": "method",
             "storeId": "note#2",
             "method": "write",
             "args": [
@@ -625,9 +641,11 @@
         "confidence": "exact",
         "calls": [
           {
+            "kind": "label",
             "label": "pin shortcut"
           },
           {
+            "kind": "method",
             "storeId": "note#2",
             "method": "pin",
             "args": []
@@ -652,6 +670,7 @@
         "confidence": "likely",
         "calls": [
           {
+            "kind": "method",
             "storeId": "cart#1",
             "method": "quoteShipping",
             "args": [
@@ -679,6 +698,7 @@
         "candidates": [
           [
             {
+              "kind": "method",
               "storeId": "cart#1",
               "method": "quoteShipping",
               "args": [
@@ -688,6 +708,7 @@
           ],
           [
             {
+              "kind": "method",
               "storeId": "cart#1",
               "method": "quoteHandling",
               "args": [
@@ -715,6 +736,7 @@
         "confidence": "likely",
         "calls": [
           {
+            "kind": "method",
             "storeId": "cart#1",
             "method": "quoteShipping",
             "args": [
