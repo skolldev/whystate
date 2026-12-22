@@ -94,7 +94,8 @@ export async function linkTo(port: number): Promise<Link> {
     }
     app.pipe(daemon).pipe(app);
     app.on('close', () => {
-      if (daemon.bytesRead === 0) failed += 1;
+      const daemonAnswered = daemon.bytesRead > 0;
+      if (!daemonAnswered) failed += 1;
       daemon.destroy();
     });
     daemon.on('close', () => app.destroy());
