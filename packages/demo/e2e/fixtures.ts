@@ -1,17 +1,14 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
-import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { test as base, expect } from '@playwright/test';
-import { APP_SOCKET_PATH, DAEMON_HOST } from '@whystate/protocol';
+import { cli, daemonPattern, daemonUrl, readPort, servePattern, stop } from './processes.ts';
 
 const require = createRequire(import.meta.url);
 const demoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
-
-const cli = [process.execPath, '--conditions=source', join(dirname(require.resolve('whystate/package.json')), 'src', 'cli.ts')] as const;
 
 export interface Entry {
   id: number;
@@ -39,7 +36,7 @@ export const test = base.extend<Fixtures>({
       stdio: ['ignore', 'pipe', 'inherit'],
     });
     try {
-      const port = await readPort(server, /Local:\s+http:\/\/(?:localhost|127\.0\.0\.1|\[::1\]):(\d+)/);
+      const port = await readPort(server, servePattern);
       await use({ url: `http://localhost:${port}/` });
     } finally {
       await stop(server);
@@ -50,8 +47,8 @@ export const test = base.extend<Fixtures>({
   daemon: async ({}, use) => {
     const daemon = spawn(cli[0], [...cli.slice(1), '--port', '0'], { stdio: ['ignore', 'pipe', 'inherit'] });
     try {
-      const port = await readPort(daemon, /listening on http:\/\/127\.0\.0\.1:(\d+)/);
-      await use({ port, url: `ws://${DAEMON_HOST}:${port}${APP_SOCKET_PATH}` });
+      const port = await readPort(daemon, daemonPattern);
+      await use({ port, url: daemonUrl(port) });
     } finally {
       await stop(daemon);
     }
@@ -92,22 +89,3 @@ export const test = base.extend<Fixtures>({
 });
 
 export { expect };
-
-function readPort(child: ChildProcess, pattern: RegExp): Promise<number> {
-  return new Promise((resolve, reject) => {
-    createInterface({ input: child.stdout! }).on('line', (line) => {
-      // eslint-disable-next-line no-control-regex
-      const match = pattern.exec(line.replace(/\x1b\[[0-9;]*m/g, ''));
-      if (match) resolve(Number(match[1]));
-    });
-    child.once('exit', (code) => reject(new Error(`${child.spawnargs.join(' ')} exited with code ${code} before listening`)));
-  });
-}
-
-function stop(child: ChildProcess): Promise<void> {
-  if (child.exitCode !== null) return Promise.resolve();
-  return new Promise((resolve) => {
-    child.once('exit', () => resolve());
-    child.kill();
-  });
-}
