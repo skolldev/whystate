@@ -26,8 +26,8 @@ Decisions about `@whystate/protocol` that stood in code comments until ADR 31. A
   - a path takes an array index in brackets or after a dot, so `items.0.price` is `items[0].price` (`parseStatePath`).
 - Built in #245: a path quotes a key that a bare one can't name, `users["ada@example.com"].name`, in every tool's `path` and in `exclude`.
   - `formatStatePath` quotes a key that is empty, is `*`, or contains a dot or a bracket, so a printed path can be passed back. Inside the quotes a backslash makes the next character literal, and only `"` and `\` need one. These are not JSON escapes: `\n` reads as `n`, and a newline stands for itself.
-  - Agents write what JavaScript takes, so single quotes are read too, and an unquoted key in brackets runs to the next `]`, dots included: `users[ada@example.com]`.
-  - `parseStatePath` never throws. A malformed path is read as the keys it seems to name, since the error for a path with no value then says where it stops, and since `serialize` would turn a throw into the loss of the whole state.
+  - Agents write what JavaScript takes, so single quotes and spaces around a quoted key are read too, and an unquoted key in brackets runs to the next `]`, dots included: `users[ada@example.com]`.
+  - `parseStatePath` never throws. A malformed path is read as the keys it seems to name, since the error for a path with no value then says where it stops, and since `serialize` would turn a throw into the loss of the whole state. In `exclude` nothing reports a path that matches nothing, malformed or misspelt.
   - In `exclude`, `["*"]` is the key `*`, while an unquoted `*` still matches any key.
 - Objects are built with `Object.create(null)`, so an own `__proto__` key is kept like any other.
 

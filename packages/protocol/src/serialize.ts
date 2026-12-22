@@ -123,7 +123,7 @@ class Walk {
     return this.#exclude.some(
       (pattern) =>
         pattern.length === this.#path.length &&
-        pattern.every(({ key, quoted }, index) => (key === '*' && !quoted) || key === String(this.#path[index])),
+        pattern.every(({ key, wildcard }, index) => wildcard || key === String(this.#path[index])),
     );
   }
 }

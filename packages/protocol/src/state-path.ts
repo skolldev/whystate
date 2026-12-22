@@ -1,19 +1,17 @@
 export interface StatePathSegment {
   key: string;
-  quoted: boolean;
+  wildcard: boolean;
 }
 
-const SEGMENT = /\["([^"\\]*(?:\\[^][^"\\]*)*)"\]|\['([^'\\]*(?:\\[^][^'\\]*)*)'\]|\[([^\]]*)\]?|([^.[]+)/g;
+const SEGMENT = /\[\s*"([^"\\]*(?:\\[^][^"\\]*)*)"\s*\]|\[\s*'([^'\\]*(?:\\[^][^'\\]*)*)'\s*\]|\[([^\]]*)\]?|([^.[]+)/g;
 
 export function parseStatePathSegments(path: string): StatePathSegment[] {
-  return [...path.matchAll(SEGMENT)]
-    .map(([, double, single, bracketed, bare]) => {
-      const quoted = double ?? single;
-      return quoted === undefined ?
-          { key: bracketed ?? bare ?? '', quoted: false }
-        : { key: quoted.replaceAll(/\\([^])/g, '$1'), quoted: true };
-    })
-    .filter(({ key, quoted }) => quoted || key !== '');
+  return [...path.matchAll(SEGMENT)].flatMap(([, double, single, bracketed, bare]) => {
+    const quoted = double ?? single;
+    if (quoted !== undefined) return [{ key: quoted.replaceAll(/\\([^])/g, '$1'), wildcard: false }];
+    const key = bracketed ?? bare ?? '';
+    return key === '' ? [] : [{ key, wildcard: key === '*' }];
+  });
 }
 
 export function parseStatePath(path: string): string[] {

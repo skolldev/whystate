@@ -44,7 +44,12 @@ describe('an object key a path has to quote', () => {
     expect(await seam.agent.call('find_first', { store, path: name, equals: 'Ada' })).toMatchObject({ found: 'change', id });
   });
 
-  it.each(["customer['ada@example.com'].name", 'customer[ada@example.com].name'])('is also read from %s', async (path) => {
+  it.each([
+    "customer['ada@example.com'].name",
+    'customer[ "ada@example.com" ].name',
+    'customer[ada@example.com].name',
+    'customer["ada@example.com"][name',
+  ])('is also read from %s', async (path) => {
     const { store, id } = await importWithCustomer(seam, 'ada@example.com', { name: 'Ada' });
 
     expect(await seam.agent.call('get_state', { store, path, at: id })).toBe('Ada');
