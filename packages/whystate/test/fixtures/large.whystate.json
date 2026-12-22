@@ -1,6 +1,6 @@
 {
   "format": "whystate-export",
-  "formatVersion": 6,
+  "formatVersion": 7,
   "whystateVersion": "0.0.0",
   "exportedAt": "2026-12-13T09:02:17.000Z",
   "session": {
@@ -22,7 +22,9 @@
         "notes": "",
         "ticks": 0
       },
-      "baseEntry": 1
+      "baseEntry": 1,
+      "baseTime": 1797152401000,
+      "gaps": []
     }
   ],
   "stores": [

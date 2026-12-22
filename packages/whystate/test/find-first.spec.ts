@@ -209,20 +209,20 @@ describe('find_first', () => {
   describe('on a capped log', () => {
     const seam = useSeamThree('capped');
 
-    it('starts at the oldest entry still in the log when the creation was dropped', async () => {
+    it('starts just before the oldest entry still in the log when the creation was dropped', async () => {
       const [oldest] = await seam.entries();
 
       expect(await seam.agent.call('find_first', { store: 'cart', path: 'total', equals: 3 })).toEqual({
         found: 'already true',
         equals: 3,
-        id: oldest!.id,
+        id: oldest!.id - 1,
         from: 'log start',
-        time: oldest!.time,
+        time: new Date(Date.parse(oldest!.time) - 1000).toISOString(),
         value: 3,
       });
       expect(await seam.agent.call('find_first', { store: 'cart', path: 'total', equals: 3, since: oldest!.id - 1 })).toMatchObject({
         found: 'already true',
-        id: oldest!.id,
+        id: oldest!.id - 1,
         from: 'log start',
       });
     });

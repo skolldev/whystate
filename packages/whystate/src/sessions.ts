@@ -18,6 +18,7 @@ import {
   type HelloMessage,
   type GuessedCause,
 } from '@whystate/protocol';
+import { errorMessage } from './daemon-api.ts';
 import { fitList, fitValue, omittable, type Omittable } from './fit.ts';
 import { WHYSTATE_VERSION } from './version.ts';
 
@@ -35,9 +36,14 @@ interface Session {
   stores: Map<string, StoreInstance>;
   instances: StoreInstance[];
   log: Map<number, LogEntry>;
-  sources: Map<string, LogEntry[]>;
+  sources: Map<string, Source>;
   lastEntryId: number;
   imported: { exportedAt: number; order: number } | undefined;
+}
+
+interface Source {
+  size: number;
+  chains: Map<string, LogEntry[]>;
 }
 
 interface StoreInstance {
@@ -53,6 +59,8 @@ interface StoreInstance {
   replacedAfter: number | undefined;
   base: JsonValue;
   baseEntry: number;
+  baseTime: number;
+  history: (Change | Gap)[];
   kept: number;
 }
 
@@ -69,6 +77,15 @@ interface Change {
   route: string | undefined;
   cause: Cause;
   moved: MovedElements[];
+}
+
+interface Gap {
+  kind: 'gap';
+  firstDropped: number;
+  id: number;
+  dropped: number;
+  time: number;
+  state: JsonValue;
 }
 
 interface MovedElements {
@@ -173,6 +190,8 @@ export class Sessions {
           replacedAfter: undefined,
           base: message.state,
           baseEntry: session.lastEntryId + 1,
+          baseTime: time,
+          history: [],
           kept: 0,
         };
         session.stores.set(message.storeId, store);
@@ -229,7 +248,7 @@ export class Sessions {
     if (!isCause(message.cause)) throw new Error('A change must carry a cause');
     const moved = movedElements(message.patch, store.state);
     store.state = message.state ?? applyPatch(store.state, message.patch);
-    this.#append(session, {
+    const change: Change = {
       kind: 'change',
       id: session.lastEntryId + 1,
       store,
@@ -240,21 +259,15 @@ export class Sessions {
       route: typeof message.route === 'string' ? message.route : undefined,
       cause: message.cause,
       moved,
-    });
+    };
+    store.history.push(change);
+    this.#append(session, change);
   }
 
   #append(session: Session, entry: LogEntry): void {
     session.lastEntryId = entry.id;
     keep(session, entry);
-    while (session.log.size > this.#maxEntries) {
-      let largest: LogEntry[] | undefined;
-      for (const entries of session.sources.values()) {
-        if (!largest || entries.length > largest.length || (entries.length === largest.length && entries[0]!.id < largest[0]!.id)) {
-          largest = entries;
-        }
-      }
-      drop(session, largest!);
-    }
+    while (session.log.size > this.#maxEntries) drop(session, nextToDrop(session));
   }
 
   listSessions() {
@@ -295,7 +308,7 @@ export class Sessions {
       return fitValue(valueAt(target.state, path, target.id));
     }
     const target = this.#storeAt(session, store, at);
-    return fitValue(valueAt(stateAt(session, target, at), path, target.id));
+    return fitValue(valueAt(stateAt(target, at), path, target.id));
   }
 
   diff(sessionId: string | undefined, store: string, from: number, to: number | undefined, path: string | undefined) {
@@ -303,8 +316,8 @@ export class Sessions {
     const instance = this.#storeAt(session, store, from);
     const instanceAtTo = to === undefined ? this.#currentStore(session, store) : this.#storeAt(session, store, to);
     const segments = path === undefined ? [] : parseStatePath(path);
-    const start = reach(stateAt(session, instance, from), segments);
-    const end = reach(to === undefined ? instanceAtTo.state : stateAt(session, instanceAtTo, to), segments);
+    const start = reach(stateAt(instance, from), segments);
+    const end = reach(to === undefined ? instanceAtTo.state : stateAt(instanceAtTo, to), segments);
     const before = valueReached(start);
     const after = valueReached(end);
     const stores = instance === instanceAtTo ? { store: instance.id } : { fromStore: instance.id, toStore: instanceAtTo.id };
@@ -376,7 +389,7 @@ export class Sessions {
   pathHistory(sessionId: string | undefined, store: string, path: string, paging: Paging) {
     const session = this.#session(sessionId);
     return page<HistoryItem>(
-      history(session, this.#followed(session, store), path),
+      mergeDropped(history(session, this.#followed(session, store), path)),
       paging,
       (item) => withIsoTime('value' in item ? { ...item, value: omittable(item.value) } : item),
       (total, items) => ({ total, items }),
@@ -386,16 +399,17 @@ export class Sessions {
   findFirst(sessionId: string | undefined, store: string, path: string, condition: Condition, since: number | string | undefined) {
     const session = this.#session(sessionId);
     const items = history(session, this.#followed(session, store), path);
-    const startId = since === undefined ? 0 : newestUpTo(session, this.#searchStart(session, since));
+    const startId = since === undefined ? 0 : this.#searchStart(session, since, items);
 
     const { kind, ...first } = items[0] as StartItem;
     let start: SearchStart = { ...first, from: kind };
-    if (startId > start.id) {
-      const before = items.findLast((item) => item.id <= startId)!;
-      const time = session.log.get(startId)!.time;
-      start = { id: startId, from: 'since', time, ...valueOrAbsent(valueOf(before)) };
+    const before = items.findLast((item) => item.id <= startId);
+    if (before !== undefined) {
+      const entry = session.log.get(newestUpTo(session, startId));
+      const { id, time } = entry !== undefined && entry.id > before.id ? entry : before;
+      if (id > start.id) start = { id, from: 'since', time, ...valueOrAbsent(valueOf(before)) };
     }
-    const tested = items.filter((item) => item.id > start.id);
+    const tested = items.filter((item) => item.id > Math.max(start.id, startId));
 
     const index = firstMeeting(condition, [start, ...tested].map(valueOf));
     const asked = 'matches' in condition ? { matches: condition.matches } : { equals: omittable(condition.equals) };
@@ -403,12 +417,17 @@ export class Sessions {
       return { found: 'already true' as const, ...asked, id: start.id, from: start.from, time: iso(start.time), value: omittable(valueOf(start)!) };
     }
     if (index === -1) {
-      return { found: 'none' as const, ...asked, searchedFrom: start.id, changesTested: tested.filter((item) => item.kind === 'change').length };
+      return { found: 'none' as const, ...asked, searchedFrom: start.id, changesTested: tested.filter((item) => item.kind === 'change').length, ...countUntested(tested) };
     }
     const match = tested[index - 1]!;
     const found = { id: match.id, time: iso(match.time), value: omittable(valueOf(match)!) };
-    if (match.kind !== 'change') return { found: 'created' as const, ...asked, ...found };
-    return { found: 'change' as const, ...asked, ...found, cause: match.cause };
+    const missed = countUntested(tested.slice(0, index));
+    if (match.kind === 'dropped changes') {
+      const { firstDropped, dropped } = match;
+      return { found: 'among dropped changes' as const, ...asked, firstDropped, dropped, ...found, ...missed };
+    }
+    if (match.kind !== 'change') return { found: 'created' as const, ...asked, ...found, ...missed };
+    return { found: 'change' as const, ...asked, ...found, cause: match.cause, ...missed };
   }
 
   getEntry(sessionId: string | undefined, id: number) {
@@ -422,7 +441,7 @@ export class Sessions {
       };
     }
     if (entry.kind !== 'change') return summarize(entry);
-    const before = stateAt(session, entry.store, id - 1);
+    const before = stateAt(entry.store, id - 1);
     return {
       ...summarize(entry),
       cause: causeInFull(entry.cause),
@@ -441,13 +460,18 @@ export class Sessions {
     );
   }
 
-  #searchStart(session: Session, since: number | string): number {
+  #searchStart(session: Session, since: number | string, items: HistoryItem[]): number {
+    let start: number;
     if (typeof since === 'string') {
       const time = parseTime(since);
-      return [...session.log.values()].findLast((entry) => entry.time < time)?.id ?? 0;
+      const isBefore = (item: { time: number }) => item.time < time;
+      start = Math.max([...session.log.values()].findLast(isBefore)?.id ?? 0, items.findLast(isBefore)?.id ?? 0);
+    } else {
+      if (since > session.lastEntryId) throw noEntry(session, since);
+      start = since;
     }
-    if (since > session.lastEntryId) throw noEntry(session, since);
-    return since;
+    const gap = items.find((item) => item.kind === 'dropped changes' && item.firstDropped <= start && start < item.id) as DroppedItem | undefined;
+    return gap === undefined ? start : gap.firstDropped - 1;
   }
 
   #storeAt(session: Session, ref: string, at: number): StoreInstance {
@@ -455,15 +479,21 @@ export class Sessions {
     const existing = session.instances.filter(
       (instance) => instance.createdEntry <= at && (instance.replacedAfter === undefined || at <= instance.replacedAfter),
     );
-    const [oldest] = instancesNamed(session, ref);
-    if (oldest !== undefined && at < oldest.createdEntry && oldest.instance > 1 && session.log.size < session.lastEntryId) {
-      throw stateUnknown(ref, oldest.baseEntry);
+    const named = instancesNamed(session, ref);
+    const next = named.findIndex((instance) => at < instance.createdEntry);
+    if (next !== -1 && instancesDroppedBefore(session, named, next) > 0) {
+      const [previous, following] = [named[next - 1], named[next]!];
+      if (previous === undefined) throw stateUnknown(ref, following.baseEntry);
+      const ended = previous.destroyedEntry ?? previous.replacedAfter ?? Infinity;
+      if (at > ended && !named.some((instance) => isAliveAt(instance, at))) throw instancesDropped(ref, at, previous, ended, following);
     }
     const store = this.#store(session, ref, existing, {
       isAlive: (instance) => instance.destroyedEntry === undefined || at < instance.destroyedEntry,
       at,
     });
     if (at < store.baseEntry) throw stateUnknown(store.id, store.baseEntry);
+    const following = store.history[countUpTo(store.history, at)];
+    if (following?.kind === 'gap' && following.firstDropped <= at) throw stateDropped(store.id, at, following);
     return store;
   }
 
@@ -610,6 +640,8 @@ export class Sessions {
         replacedAfter: store.replacedAfter,
         base: store.base,
         baseEntry: store.baseEntry,
+        baseTime: store.baseTime,
+        gaps: exportedGaps(store),
       })),
       stores: [...session.stores.values()].map((store) => index.get(store)!),
       entries: [...session.log.values()].map((entry) => {
@@ -741,10 +773,11 @@ export const DEFAULT_LIST_LIMIT = 50;
 
 type ValueOrAbsent = { value: JsonValue } | { absent: true };
 
-type StartItem = { id: number; time: number; kind: 'created' | 'log start' } & ValueOrAbsent;
+type StartItem = { id: number; time: number; kind: 'created' | 'log start'; instancesDroppedBefore?: number } & ValueOrAbsent;
 type SearchStart = { id: number; time: number; from: StartItem['kind'] | 'since' } & ValueOrAbsent;
 type ChangeItem = { id: number; time: number; kind: 'change'; cause: ReturnType<typeof causeSummary> } & ValueOrAbsent;
-type HistoryItem = StartItem | ChangeItem;
+type DroppedItem = { id: number; time: number; kind: 'dropped changes'; firstDropped: number; dropped: number } & ValueOrAbsent;
+type HistoryItem = StartItem | ChangeItem | DroppedItem;
 
 function history(session: Session, targets: StoreInstance[], path: string): HistoryItem[] {
   const segments = parseStatePath(path);
@@ -755,17 +788,24 @@ function history(session: Session, targets: StoreInstance[], path: string): Hist
     furthest = moreTelling(furthest, { ...reached, when: `at #${id}` });
     return valueOrAbsent(valueReached(reached));
   };
-  for (const target of targets) {
-    const first = firstKnown(session, target);
-    let state = stateAt(session, target, first.id);
+  for (const [index, target] of targets.entries()) {
+    const missing = index === 0 ? 0 : instancesDroppedBefore(session, targets, index);
+    const { baseEntry, baseTime } = target;
+    let state = target.base;
     items.push({
-      id: first.id,
-      kind: first.id === target.createdEntry ? 'created' : 'log start',
-      time: first.time,
-      ...valueIn(state, first.id),
+      id: baseEntry,
+      kind: session.log.has(baseEntry) ? 'created' : 'log start',
+      time: baseTime,
+      ...(missing === 0 ? {} : { instancesDroppedBefore: missing }),
+      ...valueIn(state, baseEntry),
     });
-    for (const entry of storeEntries(session, target.name)) {
-      if (entry.id <= first.id || entry.kind !== 'change' || entry.store !== target) continue;
+    for (const entry of target.history) {
+      if (entry.kind === 'gap') {
+        const { id, time, firstDropped, dropped } = entry;
+        state = entry.state;
+        items.push({ id, kind: 'dropped changes', time, firstDropped, dropped, ...valueIn(state, id) });
+        continue;
+      }
       state = entry.state ?? applyPatch(state, entry.patch);
       const value = valueIn(state, entry.id);
       if (!touches(entry, segments)) continue;
@@ -777,6 +817,36 @@ function history(session: Session, targets: StoreInstance[], path: string): Hist
     throw new QueryError(`${label} has no value at ${path}, and no change in the log gave it one. ${whereItStops(furthest!)}`);
   }
   return items;
+}
+
+function mergeDropped(items: HistoryItem[]): HistoryItem[] {
+  const merged: HistoryItem[] = [];
+  for (const item of items) {
+    const last = merged.at(-1);
+    if (item.kind === 'dropped changes' && last?.kind === 'dropped changes' && sameValue(valueOf(last), valueOf(item))) {
+      merged[merged.length - 1] = { ...item, firstDropped: last.firstDropped, dropped: last.dropped + item.dropped };
+    } else {
+      merged.push(item);
+    }
+  }
+  return merged;
+}
+
+function sameValue(a: JsonValue | undefined, b: JsonValue | undefined): boolean {
+  return a === undefined || b === undefined ? a === b : jsonEqual(a, b);
+}
+
+function countUntested(items: HistoryItem[]) {
+  let changes = 0;
+  let instances = 0;
+  for (const item of items) {
+    if (item.kind === 'dropped changes') changes += item.dropped - 1;
+    else if (item.kind !== 'change') instances += item.instancesDroppedBefore ?? 0;
+  }
+  return {
+    ...(changes === 0 ? {} : { untestedDroppedChanges: changes }),
+    ...(instances === 0 ? {} : { untestedDroppedInstances: instances }),
+  };
 }
 
 function valueOrAbsent(value: JsonValue | undefined): ValueOrAbsent {
@@ -833,7 +903,7 @@ function jsonEqual(a: JsonValue, b: JsonValue): boolean {
 
 const EXPORT_FORMAT = 'whystate-export';
 
-export const EXPORT_FORMAT_VERSION = 6;
+export const EXPORT_FORMAT_VERSION = 7;
 
 export interface ImportedSession {
   session: string;
@@ -852,7 +922,9 @@ export interface SessionExport {
   entries: ExportedEntry[];
 }
 
-type ExportedInstance = Omit<StoreInstance, 'state' | 'kept'>;
+type ExportedInstance = Omit<StoreInstance, 'state' | 'history' | 'kept'> & { gaps: ExportedGap[] };
+
+type ExportedGap = Omit<Gap, 'kind' | 'state'> & { patch: JsonPatch };
 
 type ExportedEntry =
   | (Omit<Change, 'store' | 'moved'> & { store: number })
@@ -909,6 +981,16 @@ function parseExport(document: unknown): ParsedExport {
   const isRecorded = (id: unknown, min = 1) => isEntryId(id, min) && id <= lastEntryId;
 
   if (!Array.isArray(document['instances'])) throw invalid('instances must be a list');
+  const isGap = (gap: unknown): gap is ExportedGap =>
+    isRecord(gap) &&
+    isEntryId(gap['firstDropped']) &&
+    isEntryId(gap['id'], gap['firstDropped']) &&
+    isEntryId(gap['dropped']) &&
+    gap['dropped'] <= gap['id'] - gap['firstDropped'] + 1 &&
+    (gap['dropped'] === 1) === (gap['id'] === gap['firstDropped']) &&
+    isTime(gap['time']) &&
+    isPatch(gap['patch']);
+  const gapsOf = new Map<StoreInstance, ExportedGap[]>();
   const instances = document['instances'].map((value: unknown, index): StoreInstance => {
     if (
       !isRecord(value) ||
@@ -926,11 +1008,14 @@ function parseExport(document: unknown): ParsedExport {
       ) ||
       value['base'] === undefined ||
       !isRecorded(value['baseEntry'], value['createdEntry'] as number) ||
-      (value['baseEntry'] as number) > ((value['destroyedEntry'] ?? value['replacedAfter'] ?? lastEntryId) as number)
+      (value['baseEntry'] as number) > ((value['destroyedEntry'] ?? value['replacedAfter'] ?? lastEntryId) as number) ||
+      !isTime(value['baseTime']) ||
+      !Array.isArray(value['gaps']) ||
+      !value['gaps'].every(isGap)
     ) {
       throw invalid(`instance ${index} is malformed`);
     }
-    return {
+    const store: StoreInstance = {
       id: value['id'],
       name: value['name'],
       instance: value['instance'] as number,
@@ -942,9 +1027,13 @@ function parseExport(document: unknown): ParsedExport {
       replacedAfter: value['replacedAfter'] as number | undefined,
       base: value['base'] as JsonValue,
       baseEntry: value['baseEntry'] as number,
+      baseTime: value['baseTime'],
       state: value['base'] as JsonValue,
+      history: [],
       kept: 0,
     };
+    gapsOf.set(store, [...value['gaps']]);
+    return store;
   });
   const byId = new Map<string, StoreInstance[]>();
   for (const store of instances) byId.set(store.id, [...(byId.get(store.id) ?? []), store]);
@@ -968,6 +1057,23 @@ function parseExport(document: unknown): ParsedExport {
   if (new Set(stores).size !== stores.length || stores.length !== current.length || !current.every((store) => stores.includes(store))) {
     throw invalid('stores must list each instance that was not replaced, once');
   }
+
+  const replayGaps = (store: StoreInstance, before: number) => {
+    const gaps = gapsOf.get(store)!;
+    while (gaps[0] !== undefined && gaps[0].firstDropped < before) {
+      const { patch, firstDropped, id, dropped, time } = gaps.shift()!;
+      const last = store.history.at(-1);
+      if (last?.kind !== 'change' || firstDropped <= last.id || id >= before) {
+        throw invalid(`the gap of ${store.id} that ends at #${id} is not between two of its changes, or after the last`);
+      }
+      try {
+        store.state = reuseParts(store.state, applyPatch(store.state, patch));
+      } catch (error) {
+        throw invalid(`the patch of the gap of ${store.id} that ends at #${id} does not apply: ${errorMessage(error)}`);
+      }
+      store.history.push({ kind: 'gap', firstDropped, id, dropped, time, state: store.state });
+    }
+  };
 
   if (!Array.isArray(document['entries'])) throw invalid('entries must be a list');
   const entries: unknown[] = document['entries'];
@@ -997,14 +1103,28 @@ function parseExport(document: unknown): ParsedExport {
         ) {
           throw invalid(`change #${id} is malformed, or its instance did not exist then`);
         }
+        replayGaps(store, id);
         const moved = movedElements(patch, store.state);
         try {
           const patched = applyPatch(store.state, patch);
           store.state = (state as JsonValue | undefined) ?? patched;
         } catch (error) {
-          throw invalid(`the patch of change #${id} does not apply: ${error instanceof Error ? error.message : String(error)}`);
+          throw invalid(`the patch of change #${id} does not apply: ${errorMessage(error)}`);
         }
-        return { kind: 'change', id, store, time, patch, state: state as JsonValue | undefined, stack, route: route as string | undefined, cause, moved };
+        const change: Change = {
+          kind: 'change',
+          id,
+          store,
+          time,
+          patch,
+          state: state as JsonValue | undefined,
+          stack,
+          route: route as string | undefined,
+          cause,
+          moved,
+        };
+        store.history.push(change);
+        return change;
       }
       case 'created':
       case 'destroyed': {
@@ -1040,6 +1160,11 @@ function parseExport(document: unknown): ParsedExport {
 
   const ids = new Set(log.map((entry) => entry.id));
   for (const store of instances) {
+    replayGaps(store, (store.replacedAfter ?? lastEntryId) + 1);
+    if (gapsOf.get(store)!.length > 0) throw invalid(`a gap of ${store.id} starts after its instance was replaced, or after the newest entry`);
+    if (store.history.some((item) => item.kind === 'gap' && (ids.has(item.firstDropped) || ids.has(item.id)))) {
+      throw invalid(`a gap of ${store.id} starts or ends at an entry still in the log`);
+    }
     if (store.baseEntry !== store.createdEntry && ids.has(store.baseEntry)) throw invalid(`the base of ${store.id} is after an entry still in the log`);
   }
   return { exportedAt, session: metadata, instances, stores, log };
@@ -1174,6 +1299,20 @@ function stateUnknown(store: string, knownFrom: number): QueryError {
   );
 }
 
+function stateDropped(store: string, at: number, { firstDropped, id }: Gap): QueryError {
+  return new QueryError(
+    `The state of ${store} at #${at} is gone: its changes from #${firstDropped} to #${id} were dropped from the log to keep it under its cap. ` +
+      `Pass #${firstDropped - 1} for the state before them, or #${id} for the state after.`,
+  );
+}
+
+function instancesDropped(name: string, at: number, previous: StoreInstance, ended: number, next: StoreInstance): QueryError {
+  return new QueryError(
+    `The state of ${name} at #${at} is gone: its instances between ${previous.id} and ${next.id} were dropped from the log to keep it under its cap. ` +
+      `Pass #${ended} for the last state of ${previous.id}, or #${next.baseEntry} for ${next.id}.`,
+  );
+}
+
 function noEntry(session: Session, id: number): QueryError {
   return new QueryError(
     `No entry #${id} in session ${session.id}. ${session.lastEntryId === 0 ? 'Its log is empty.' : `The newest is #${session.lastEntryId}.`}`,
@@ -1198,38 +1337,149 @@ function storeSource(name: string): string {
   return `store ${name}`;
 }
 
+function chainKey(entry: LogEntry): string {
+  return entry.kind === 'change' ? JSON.stringify(causeSummary(entry.cause)) : '';
+}
+
 function keep(session: Session, entry: LogEntry): void {
   session.log.set(entry.id, entry);
-  const source = sourceOf(entry);
-  const entries = session.sources.get(source);
+  const name = sourceOf(entry);
+  let source = session.sources.get(name);
+  if (!source) session.sources.set(name, (source = { size: 0, chains: new Map() }));
+  source.size += 1;
+  const chain = chainKey(entry);
+  const entries = source.chains.get(chain);
   if (entries) entries.push(entry);
-  else session.sources.set(source, [entry]);
+  else source.chains.set(chain, [entry]);
   if ('store' in entry) entry.store.kept += 1;
 }
 
-function drop(session: Session, entries: LogEntry[]): void {
-  const entry = entries.shift()!;
-  if (entries.length === 0) session.sources.delete(sourceOf(entry));
+function nextToDrop(session: Session): LogEntry {
+  const source = largest(session.sources.values(), ({ size }) => size, oldestId);
+  const entry = largest(source.chains.values(), ({ length }) => length, (entries) => entries[0]!.id)[0]!;
+  if (entry.kind !== 'change' || entry.store.history[0] !== entry) return entry;
+  return session.log.get(entry.store.createdEntry) ?? entry;
+}
+
+function oldestId(source: Source): number {
+  let oldest = Infinity;
+  for (const entries of source.chains.values()) oldest = Math.min(oldest, entries[0]!.id);
+  return oldest;
+}
+
+function largest<Item>(items: Iterable<Item>, sizeOf: (item: Item) => number, idOf: (item: Item) => number): Item {
+  let found: Item | undefined;
+  for (const item of items) {
+    const more = found === undefined ? 1 : sizeOf(item) - sizeOf(found);
+    if (more > 0 || (more === 0 && idOf(item) < idOf(found!))) found = item;
+  }
+  return found!;
+}
+
+function drop(session: Session, entry: LogEntry): void {
   session.log.delete(entry.id);
+  const name = sourceOf(entry);
+  const source = session.sources.get(name)!;
+  const chain = chainKey(entry);
+  const entries = source.chains.get(chain)!;
+  entries.splice(countUpTo(entries, entry.id) - 1, 1);
+  if (entries.length === 0) source.chains.delete(chain);
+  source.size -= 1;
+  if (source.size === 0) session.sources.delete(name);
   if (!('store' in entry)) return;
   const store = entry.store;
   store.kept -= 1;
-  if (entry.kind === 'change') {
-    store.base = entry.state ?? applyPatch(store.base, entry.patch);
-    store.baseEntry = entry.id;
-  }
+  if (entry.kind === 'change') leaveGap(store, entry);
   if (store.kept === 0 && (store.destroyedEntry !== undefined || store.replacedAfter !== undefined)) {
     session.instances = session.instances.filter((instance) => instance !== store);
     if (session.stores.get(store.id) === store) session.stores.delete(store.id);
   }
 }
 
+function leaveGap(store: StoreInstance, change: Change): void {
+  const { history } = store;
+  const index = countUpTo(history, change.id) - 1;
+  const { id, time } = change;
+  let start = index;
+  let count = 1;
+  let gap: Gap;
+  const after = history[index + 1];
+  if (after?.kind === 'gap') {
+    gap = { ...after, firstDropped: id, dropped: after.dropped + 1 };
+    count += 1;
+  } else {
+    gap = { kind: 'gap', firstDropped: id, id, dropped: 1, time, state: stateAfterDropping(store, index) };
+  }
+  const before = history[index - 1];
+  if (before?.kind === 'gap') {
+    gap = { ...gap, firstDropped: before.firstDropped, dropped: before.dropped + gap.dropped };
+    start -= 1;
+    count += 1;
+  }
+  if (start > 0) {
+    history.splice(start, count, gap);
+    return;
+  }
+  history.splice(start, count);
+  store.base = gap.state;
+  store.baseEntry = gap.id;
+  store.baseTime = gap.time;
+}
+
+function stateAfterDropping(store: StoreInstance, index: number): JsonValue {
+  const { history } = store;
+  let previous = index - 1;
+  while (previous >= 0 && history[previous]!.kind !== 'gap') previous -= 1;
+  return reuseParts(previous < 0 ? store.base : (history[previous] as Gap).state, stateAfter(store, index + 1));
+}
+
+function reuseParts(before: JsonValue, after: JsonValue): JsonValue {
+  if (before === null || after === null || typeof before !== 'object' || typeof after !== 'object') return after;
+  if (Array.isArray(before) || Array.isArray(after)) {
+    if (!Array.isArray(before) || !Array.isArray(after)) return after;
+    const items = after.map((item, index) => (index < before.length ? reuseParts(before[index]!, item) : item));
+    return items.length === before.length && items.every((item, index) => item === before[index]) ? before : items;
+  }
+  const entries = Object.entries(after).map(([key, value]): [string, JsonValue] => [
+    key,
+    Object.hasOwn(before, key) ? reuseParts(before[key]!, value) : value,
+  ]);
+  const isSame = entries.length === Object.keys(before).length && entries.every(([key, value]) => Object.hasOwn(before, key) && value === before[key]);
+  return isSame ? before : Object.fromEntries(entries);
+}
+
+function exportedGaps(store: StoreInstance): ExportedGap[] {
+  const gaps: ExportedGap[] = [];
+  for (const [index, item] of store.history.entries()) {
+    if (item.kind !== 'gap') continue;
+    const { firstDropped, id, dropped, time, state } = item;
+    gaps.push({ firstDropped, id, dropped, time, patch: diff(stateAfter(store, index), state) });
+  }
+  return gaps;
+}
+
 function instancesNamed(session: Session, name: string): StoreInstance[] {
   return session.instances.filter((instance) => instance.name === name).sort((a, b) => a.createdEntry - b.createdEntry);
 }
 
-function storeEntries(session: Session, name: string): LogEntry[] {
-  return session.sources.get(storeSource(name)) ?? [];
+function instancesDroppedBefore(session: Session, named: StoreInstance[], index: number): number {
+  if (session.log.size === session.lastEntryId) return 0;
+  return Math.max(0, named[index]!.instance - (named[index - 1]?.instance ?? 0) - 1);
+}
+
+function isAliveAt(store: StoreInstance, at: number): boolean {
+  return store.createdEntry <= at && at < (store.destroyedEntry ?? Infinity) && at <= (store.replacedAfter ?? Infinity);
+}
+
+function countUpTo(items: { id: number }[], id: number): number {
+  let low = 0;
+  let high = items.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (items[middle]!.id <= id) low = middle + 1;
+    else high = middle;
+  }
+  return low;
 }
 
 function newestUpTo(session: Session, id: number): number {
@@ -1241,35 +1491,15 @@ function newestUpTo(session: Session, id: number): number {
   return newest;
 }
 
-function firstKnown(session: Session, store: StoreInstance): LogEntry {
-  for (const entry of session.log.values()) if (entry.id >= store.baseEntry) return entry;
-  throw new Error(`No entry in the log after #${store.baseEntry}`);
+function stateAt(store: StoreInstance, at: number): JsonValue {
+  return stateAfter(store, countUpTo(store.history, at));
 }
 
-function stateAt(session: Session, store: StoreInstance, at: number): JsonValue {
-  const entries = storeEntries(session, store.name);
-  let low = 0;
-  let high = entries.length;
-  while (low < high) {
-    const middle = (low + high) >>> 1;
-    if (entries[middle]!.id <= at) low = middle + 1;
-    else high = middle;
-  }
-  const end = low;
-  let start = end - 1;
-  let snapshot: JsonValue | undefined;
-  for (; start >= 0; start -= 1) {
-    const entry = entries[start]!;
-    if (entry.kind === 'change' && entry.store === store && entry.state !== undefined) {
-      snapshot = entry.state;
-      break;
-    }
-  }
-  let state = snapshot ?? store.base;
-  for (let index = start + 1; index < end; index += 1) {
-    const entry = entries[index]!;
-    if (entry.kind === 'change' && entry.store === store) state = applyPatch(state, entry.patch);
-  }
+function stateAfter({ base, history }: StoreInstance, count: number): JsonValue {
+  let start = count - 1;
+  while (start >= 0 && history[start]!.state === undefined) start -= 1;
+  let state = start < 0 ? base : history[start]!.state!;
+  for (const item of history.slice(start + 1, count)) state = applyPatch(state, (item as Change).patch);
   return state;
 }
 

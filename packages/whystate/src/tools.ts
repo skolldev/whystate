@@ -81,7 +81,7 @@ export const INSTRUCTIONS = [
   'A session is one browser tab that ran the app, or an imported export. ' +
     'Its log is a list of entries with rising ids, of kind `change` (one state update), `created` or `destroyed` (a store instance), `navigation`, `event` (an NgRx event) or `reload`. ' +
     '`at`, `from`, `to`, `since` and `id` take entry ids from results. ' +
-    'The log is capped: the busiest store loses its oldest entries first, so ids have gaps and its counts and history can start late.',
+    'The log is capped: the busiest store loses the oldest changes of its most frequent cause first, so ids have gaps, counts can be too low and history can miss changes.',
   "A store is named by its name (`cart`) or by one instance's id (`cart#2`). " +
     "A name follows the store's instances across reloads as one history; where several were alive together, the error lists the ids to choose from.",
   "A change's cause has a confidence. `exact`: made inside the chain shown, such as `cart.checkout > [Order] placed`. " +
@@ -173,7 +173,7 @@ export const TOOLS: readonly Tool[] = [
 
   forwarded(
     'path_history',
-    "Shows how the value at a path in a store evolved: its value when the store was created, and again after each reload, then after each change that touched it, with that change's cause. " +
+    "Shows how the value at a path in a store evolved: its value when the store was created, and again after each reload, then after each change that touched it, with that change's cause, and after each run of `dropped changes`. " +
       'Returns the newest `limit` items in log order, or with `since` the first `limit` after it. ' +
       'To find only when the value first met a condition, use find_first.',
     {
@@ -189,7 +189,7 @@ export const TOOLS: readonly Tool[] = [
     'find_first',
     "Finds the first change after which the value at a path in a store met a condition, such as when `total` became NaN, and gives that change's cause. " +
       "The search starts at the store's oldest entry in the log, earlier page loads included, or at `since`. " +
-      'If the value already meets the condition there, the answer says so and names no change. ' +
+      'If the value already meets the condition there, or first meets it `among dropped changes`, the answer says so and names no change. ' +
       'For what made a value what it is now, use path_history: its newest items are the latest changes. Pass `equals` or `matches`.',
     {
       store,

@@ -1,6 +1,6 @@
 {
   "format": "whystate-export",
-  "formatVersion": 6,
+  "formatVersion": 7,
   "whystateVersion": "0.0.0",
   "exportedAt": "2026-12-13T09:00:10.000Z",
   "session": {
@@ -38,7 +38,9 @@
         "shipping": 0,
         "handling": 0
       },
-      "baseEntry": 3
+      "baseEntry": 3,
+      "baseTime": 1797152403000,
+      "gaps": []
     }
   ],
   "stores": [

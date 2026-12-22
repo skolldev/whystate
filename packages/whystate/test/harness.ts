@@ -33,7 +33,7 @@ export function whystateAtVersion(version: string): OtherVersion {
   };
 }
 
-export type Fixture = 'shop' | 'capped' | 'reloads' | 'large';
+export type Fixture = 'shop' | 'capped' | 'gaps' | 'reloads' | 'large';
 
 export function fixturePath(name: Fixture): string {
   return join(import.meta.dirname, 'fixtures', `${name}.whystate.json`);
