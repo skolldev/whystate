@@ -37,8 +37,10 @@ export function applyPatch(document: JsonValue, patch: JsonPatch): JsonValue {
       if (operation.op === 'remove') parent.splice(index, 1);
       else if (operation.op === 'add') parent.splice(index, 0, clone(operation.value));
       else parent[index] = clone(operation.value);
+    } else if (operation.op !== 'add' && !Object.hasOwn(parent, key)) {
+      throw new Error(`Path ${operation.path} does not exist`);
     } else if (operation.op === 'remove') {
-      if (Object.hasOwn(parent, key)) delete parent[key];
+      delete parent[key];
     } else {
       Object.defineProperty(parent, key, { value: clone(operation.value), enumerable: true, writable: true, configurable: true });
     }
