@@ -54,5 +54,5 @@ test('an agent sees every change the demo app makes, with its cause and confiden
   expect(stack).not.toMatch(/captureStack/);
   expect(first).not.toMatch(/@ngrx|@angular|ngx-whystate|vite[\\/]deps/);
   expect(stack).not.toMatch(/vite[\\/]deps/);
-  expect(await sourceOf(page, first!)).toBe('src/app/catalog.store.ts');
+  expect(await sourceOf(first!)).toBe('src/app/catalog.store.ts');
 });

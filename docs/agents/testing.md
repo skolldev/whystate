@@ -30,6 +30,7 @@ One Playwright test, `packages/demo/e2e/smoke.spec.ts`, drives the demo app in a
 - **Its fixtures start everything** (`e2e/fixtures.ts`): the demo app, a daemon and a `whystate mcp`, each on a random free port. Playwright's `webServer` isn't used: it needs a fixed port.
 - **Run it** with `pnpm --filter @whystate/demo test`. It needs Chromium at the version the exact `@playwright/test` pin expects. In the sandbox, `sandboxProvider()` in `.sandcastle/lib/sandbox.mts` mounts the host's Playwright cache (`~/.cache/ms-playwright`, or `~/Library/Caches/ms-playwright` on macOS) read-only and points `PLAYWRIGHT_BROWSERS_PATH` at it, so host tooling installs browsers there and nowhere else. Bump the pin only together with the host's browsers: re-run the wizard's (`scripts/setup-wsl-host.sh`) Playwright stage, or on macOS `playwright install chromium`.
 - **Take the page fixture last** in the test's arguments, so the page closes before the daemon stops.
+- **`sourceOf` (`e2e/frames.ts`) maps a stack frame to its source file** with the source map the dev server serves, whose app sources are relative to the app's root. It reads the script and the map with Node's `fetch`, not Playwright's `page.request`: the dev server inlines the map as a `data:` URL, which `page.request` can't read.
 
 ## Build checks that aren't tests
 
