@@ -231,7 +231,7 @@ export function tools(frontEnd: FrontEnd): Tool[] {
         'In apps that use the router, kind `navigation` records the app moving to a `route` (URL after redirects). ' +
         'In apps that use the NgRx events plugin, kind `event` records an event dispatched to the app\'s global dispatcher, with its type in `event` (such as `[Cart] itemAdded`); ' +
         'it comes before the changes its `withReducer` and `withEventHandlers` handlers made synchronously, which have it in their chain. ' +
-        'An event dispatched outside any method, event or `causedBy` label while async methods of any store were running has their chains as its guessed origin in `origin`, `likely` or `ambiguous` as for a change; one dispatched inside has none, its chain being known. ' +
+        'An event dispatched outside any method or event while async methods of any store were running has their chains as its guessed origin in `origin`, `likely` or `ambiguous` as for a change; one dispatched inside has none, its chain being known. ' +
         'Kinds `reload`, `navigation` and `event` have no store, so a store, path, cause or confidence filter leaves them out and `excludeStore` keeps them; the cause filter finds an event\'s handlers\' changes instead, through the event in their chains. ' +
         'A change\'s `cause` has its `confidence`; an `exact` or `likely` cause names its chain in `chain`, ' +
         CHAIN_FORMAT +
@@ -373,7 +373,7 @@ export function tools(frontEnd: FrontEnd): Tool[] {
       'Returns one log entry in full. For a change: its diff (each changed path with its `op`, `add`, `replace` or `remove`, and its value `before` and `after`), its cause, the route it happened on and the app\'s frames of the stack trace captured when it happened, starting at the code that called `patchState`, such as a store method, without the frames of whystate, NgRx, Angular and the other dependencies the dev server prebundles (under `vite/deps/`); frames point into the dev server\'s bundles, not mapped to source files. A change with no frame of the app\'s, such as one made without a `patchState`, has no `stack`. ' +
         ARRAY_DIFF_GUIDE +
         ' For a `created` or `destroyed` entry: its store instance, time and providing component. For a `navigation`: its time and route. For a `reload`: its time and url. ' +
-        'For an `event`: its time, its type in `event`, its `payload`, tagged like state, left out for an event without one, and its guessed origin in `origin`, `likely` or `ambiguous`, left out for an event dispatched inside a method, event or label, or while no async method was running. ' +
+        'For an `event`: its time, its type in `event`, its `payload`, tagged like state, left out for an event without one, and its guessed origin in `origin`, `likely` or `ambiguous`, left out for an event dispatched inside a method or event, or while no async method was running. ' +
         CAUSE_GUIDE +
         " An `exact` or `likely` cause has its `chain` and lists its `calls`, outermost first: each method call's `store` instance, `method` name and `args`, each dispatched event's type in `event` and its `payload`, all tagged like state, and each `causedBy` label as `{ label }`. " +
         'An `ambiguous` cause lists its `candidates` in the order they started, each with its `chain` and `calls`. ' +

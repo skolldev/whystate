@@ -107,7 +107,7 @@ export class FleetPage {
 }
 ```
 
-Where the work can't move out of the store, or has no method to call, such as a `signalMethod` bound to a signal, a timer or a DOM listener, name it with `causedBy(label, fn)`. It runs `fn` and returns its result; every change made synchronously while it runs, and every NgRx event dispatched, has the label in its chain, as `exact`:
+Where the work can't move out of the store, or has no method to call, such as a `signalMethod` bound to a signal, a timer or a DOM listener, name it with `causedBy(label, fn)`. It runs `fn` and returns its result; every change made synchronously while it runs, and every NgRx event dispatched, has the label in its chain, as `exact` unless it runs in a store method's async work (below):
 
 ```ts
 import { causedBy } from 'ngx-whystate';
@@ -119,7 +119,15 @@ interval(250).subscribe(() => causedBy('telemetry sampler', () => fleet.applyTel
 track: signalMethod<Position>((position) => causedBy('track position', () => patchState(store, { position }))),
 ```
 
-It nests like a method call: inside a method, it comes after the method (`fleet.load > cache refill`). `list_entries`' `cause` filter finds the changes it labels by the label's exact text. It covers synchronous work only: a promise `fn` returns isn't tracked, so a change made after an `await` inside `fn` doesn't carry the label. An async store method called inside it is tracked as usual, with the label in its chain: its later changes are `likely`, `telemetry sampler > fleet.load`. Outside dev mode it only calls `fn`: that stub is the one piece of ngx-whystate a production build keeps, so ngx-whystate is listed in the build's third-party licenses.
+It nests like a method call: inside a method, it comes after the method (`fleet.load > cache refill`). `list_entries`' `cause` filter finds the changes it labels by the label's exact text. Called outside any method or event, such as in an `rxMethod` callback or after an `await`, it keeps what whystate would have said just before it ran, and adds the label:
+
+- a `patchState` made directly inside it is put down to that store's method calls in flight, as `likely` or `ambiguous`, with the label after them (`fleet.refuel > Api`), and is `exact` with the label alone (`Api`) when that store has none;
+- an event dispatched directly inside it is put down to the calls in flight on any store, likewise (`fleet.refuel > Api > [Fleet] refueled`);
+- a store method called inside it is `exact`, `Api > fleet.applyTelemetry`, whatever else is in flight, as it is without the label.
+
+So a label on a timer or a listener also comes out `likely` when it writes to a store, or dispatches an event, while an unrelated call is in flight. To keep it `exact`, call a store method inside it.
+
+It covers synchronous work only: a promise `fn` returns isn't tracked, so a change made after an `await` inside `fn` doesn't carry the label. An async store method called inside it is tracked as usual, with the label in its chain: its later changes are `likely`, `telemetry sampler > fleet.load`. Outside dev mode it only calls `fn`: that stub is the one piece of ngx-whystate a production build keeps, so ngx-whystate is listed in the build's third-party licenses.
 
 ## What the event log holds
 
