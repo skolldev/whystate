@@ -8,9 +8,28 @@ export const DEFAULT_PORT = 4747;
 
 export const APP_SOCKET_PATH = '/app';
 
+export const REFUSED_CLOSE_CODE = 1008;
+
+export function protocolMismatch(appProtocol: unknown): string {
+  return `Protocol version ${String(appProtocol)} is not supported; this daemon speaks ${PROTOCOL_VERSION}`;
+}
+
+export function daemonProtocolIn(refusal: string): number | undefined {
+  const match = /^Protocol version .* is not supported; this daemon speaks (\d+)$/.exec(refusal);
+  return match ? Number(match[1]) : undefined;
+}
+
+export interface WelcomeMessage {
+  type: 'welcome';
+  version: string;
+}
+
+export type DaemonMessage = WelcomeMessage;
+
 export interface HelloMessage {
   type: 'hello';
   protocolVersion: number;
+  version?: string;
   sessionId: string;
   pageId?: string;
   url?: string;

@@ -17,7 +17,7 @@ whystate records every state change of an Angular app's NgRx SignalStores in dev
   npx whystate query find_first --store cart --path total --equals '{"$type":"Number","value":"NaN"}'
   ```
 
-  Inputs are flags named as the inputs are. Repeat a flag for a list (`--kind change --kind event`), and pass `--equals` as JSON (`--equals null`, `--equals '"Rome"'`). The result is JSON on stdout; errors, and which session answered when there was a choice, go to stderr.
+  Inputs are flags named as the inputs are. Repeat a flag for a list (`--kind change --kind event`), and pass `--equals` as JSON (`--equals null`, `--equals '"Rome"'`). The result is JSON on stdout; errors, a version mismatch, and which session answered when there was a choice, go to stderr.
 
 ## Check it is set up
 
