@@ -7,6 +7,7 @@ import { missingFiles, packedManifestProblems } from '../../../tools/lint/tarbal
 const name = 'check-packed-install';
 const packageDir = resolve(import.meta.dirname, '..');
 const productionCheck = resolve(packageDir, '../demo/scripts/check-production-build.ts');
+const stackCheck = resolve(packageDir, '../demo/scripts/check-trimmed-stack.ts');
 const scratch = mkdtempSync(join(tmpdir(), 'ngx-whystate-packed-'));
 const docFiles = ['LICENSE', 'README.md'];
 
@@ -66,7 +67,7 @@ function writeApp(project: string, tarball: string, source: Manifest): void {
     }),
     'angular.json': JSON.stringify({
       version: 1,
-      cli: { analytics: false },
+      cli: { analytics: false, cache: { environment: 'all' } },
       projects: {
         app: {
           projectType: 'application',
@@ -78,6 +79,7 @@ function writeApp(project: string, tarball: string, source: Manifest): void {
               options: { browser: 'src/main.ts', index: 'src/index.html', tsConfig: 'tsconfig.json', outputPath: 'dist' },
               configurations: { production: {}, development: { optimization: false, extractLicenses: false, sourceMap: true } },
             },
+            serve: { builder: '@angular/build:dev-server', options: { buildTarget: 'app:build:development' } },
           },
         },
       },
@@ -95,26 +97,32 @@ function writeApp(project: string, tarball: string, source: Manifest): void {
       files: ['src/main.ts'],
     }),
     'src/index.html': '<!doctype html><html><head><base href="/" /></head><body><app-root></app-root></body></html>',
-    'src/main.ts': `
-import { Component, inject } from '@angular/core';
-import { bootstrapApplication } from '@angular/platform-browser';
-import { provideRouter } from '@angular/router';
+    'src/counter.store.ts': `
 import { patchState, signalStore, withMethods, withState } from '@ngrx/signals';
-import { provideWhyState, withWhyState } from 'ngx-whystate';
+import { withWhyState } from 'ngx-whystate';
 
-const CounterStore = signalStore(
+export const CounterStore = signalStore(
   { providedIn: 'root' },
   withState({ count: 0, secret: '' }),
   withMethods((store) => ({ increment: () => patchState(store, { count: store.count() + 1 }) })),
   withWhyState('counter', { exclude: ['secret'] }),
 );
+`,
+    'src/main.ts': `
+import { Component, inject } from '@angular/core';
+import { bootstrapApplication } from '@angular/platform-browser';
+import { provideRouter } from '@angular/router';
+import { provideWhyState } from 'ngx-whystate';
+import { CounterStore } from './counter.store';
 
 @Component({ selector: 'app-root', template: '<button (click)="store.increment()">{{ store.count() }}</button>' })
 class App {
   protected readonly store = inject(CounterStore);
 }
 
-bootstrapApplication(App, { providers: [provideRouter([]), provideWhyState()] }).catch((error: unknown) => console.error(error));
+const url = new URLSearchParams(location.search).get('daemon') ?? undefined;
+
+bootstrapApplication(App, { providers: [provideRouter([]), provideWhyState({ url })] }).catch((error: unknown) => console.error(error));
 `,
   };
   for (const [file, content] of Object.entries(app)) {
@@ -167,6 +175,7 @@ function check(): void {
     fail('the development build of the minimal app holds no whystate code, so the production check proves nothing');
   }
   console.log(`${name}: the minimal app builds in development with whystate in it`);
+  console.log(run('the stack check of the served minimal app', process.execPath, ['--conditions=source', stackCheck], project).trim());
 
   run('the production build of the minimal app', ng, ['build', '--configuration', 'production'], project);
   console.log(run('the production build check', process.execPath, [productionCheck], project).trim());

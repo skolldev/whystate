@@ -1,5 +1,5 @@
-import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { sourceOf } from './processes.ts';
 
 const shopRoute = expect.stringMatching(/^\/\?daemon=/);
 
@@ -56,10 +56,3 @@ test('an agent sees every change the demo app makes, with its cause and confiden
   expect(stack).not.toMatch(/vite[\\/]deps/);
   expect(await sourceOf(page, first!)).toBe('src/app/catalog.store.ts');
 });
-
-async function sourceOf(page: Page, frame: string): Promise<string | undefined> {
-  const [, url, line] = /\(?(https?:\/\/[^\s()]+):(\d+):\d+\)?$/.exec(frame.trim()) ?? [];
-  if (url === undefined) return undefined;
-  const lines = (await (await page.request.get(url)).text()).split('\n').slice(0, Number(line));
-  return lines.findLast((text) => text.startsWith('// '))?.slice('// '.length);
-}
