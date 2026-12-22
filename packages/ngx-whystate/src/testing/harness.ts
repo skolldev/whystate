@@ -7,10 +7,13 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { TestBed } from '@angular/core/testing';
 import { APP_SOCKET_PATH, DAEMON_HOST } from '@whystate/protocol';
+import { MAX_RETRY_DELAY } from '../lib/connection';
 import { provideWhyState } from '../public-api';
 
 const cli = join(dirname(createRequire(import.meta.url).resolve('whystate/package.json')), 'src', 'cli.ts');
 export const cliCommand = { command: process.execPath, args: ['--conditions=source', cli] };
+
+export const reconnect = { timeout: 2 * MAX_RETRY_DELAY };
 
 export interface CliRun {
   code: number | null;
@@ -69,14 +72,17 @@ export interface Link {
   url: string;
   cut(): void;
   restore(): void;
+  failedConnects(): number;
   close(): Promise<void>;
 }
 
 export async function linkTo(port: number): Promise<Link> {
   const sockets = new Set<Socket>();
   let cut = false;
+  let failed = 0;
   const server = createServer((app) => {
     if (cut) {
+      failed += 1;
       app.destroy();
       return;
     }
@@ -87,7 +93,10 @@ export async function linkTo(port: number): Promise<Link> {
       socket.on('error', () => undefined);
     }
     app.pipe(daemon).pipe(app);
-    app.on('close', () => daemon.destroy());
+    app.on('close', () => {
+      if (daemon.bytesRead === 0) failed += 1;
+      daemon.destroy();
+    });
     daemon.on('close', () => app.destroy());
   });
   await new Promise<void>((resolve) => server.listen(0, DAEMON_HOST, resolve));
@@ -100,6 +109,7 @@ export async function linkTo(port: number): Promise<Link> {
     restore() {
       cut = false;
     },
+    failedConnects: () => failed,
     close() {
       for (const socket of sockets) socket.destroy();
       return new Promise((resolve) => server.close(() => resolve()));

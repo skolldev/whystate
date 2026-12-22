@@ -2,7 +2,7 @@ import { Component, inject } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { patchState, signalStore, withMethods, withState } from '@ngrx/signals';
 import { provideWhyState, withWhyState } from './public-api';
-import { linkTo, useSeamOne, type Link } from './testing/harness';
+import { linkTo, reconnect, useSeamOne, type Link } from './testing/harness';
 
 const CartStore = signalStore(
   { providedIn: 'root' },
@@ -35,8 +35,6 @@ const NoteStore = signalStore(withState({ text: '' }), withWhyState('note'));
 class NoteComponent {
   readonly note = inject(NoteStore);
 }
-
-const reconnect = { timeout: 20_000 };
 
 describe('reloads', () => {
   const seam = useSeamOne({ provide: false });
