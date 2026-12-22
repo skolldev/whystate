@@ -136,7 +136,17 @@ function chainsOf(calls: Call[], candidates: Call[][]): Call[][] {
 }
 
 function outsideMethodsAndEvents(): boolean {
-  return stack.every((call) => call.kind === 'label');
+  return !stack.some(isMethodOrEvent);
+}
+
+function isMethodOrEvent(call: Call): boolean {
+  switch (call.kind) {
+    case 'method':
+    case 'event':
+      return true;
+    case 'label':
+      return false;
+  }
 }
 
 function chainsInFlightOn(instance: TrackedInstance): Call[][] {
