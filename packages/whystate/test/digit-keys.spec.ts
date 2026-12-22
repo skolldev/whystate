@@ -8,7 +8,7 @@ describe('an object key made of digits', () => {
     { key: '7', printed: 'customer[7]' },
     { key: '007', printed: 'customer.007' },
     { key: '1234567890123456789', printed: 'customer.1234567890123456789' },
-  ])('$key is listed under a path get_state and diff read it at', async ({ key, printed }) => {
+  ])('$key is listed under a path that get_state and diff accept', async ({ key, printed }) => {
     const shop = readFixture('shop');
     const entries = shop['entries'] as Record<string, unknown>[];
     const last = entries.findLast((entry) => entry['kind'] === 'change')!;
