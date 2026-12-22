@@ -38,7 +38,7 @@ export interface HelloMessage {
   protocolVersion: number;
   version?: string;
   sessionId: string;
-  pageId?: string;
+  pageId: string;
   url?: string;
   time: number;
 }
