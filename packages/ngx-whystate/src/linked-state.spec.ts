@@ -45,6 +45,11 @@ const ListStore = signalStore(
   withWhyState('list'),
 );
 
+const withoutPatchState = {
+  confidence: 'unknown',
+  reason: 'state changed without a patchState, for example linked state following another store',
+};
+
 describe('linked state', () => {
   const seam = useSeamOne();
 
@@ -67,6 +72,10 @@ describe('linked state', () => {
       picked: 'ship-1',
     });
     expect(await seam.agent.call('get_state', { store: 'planner#1' })).toEqual({ assignments: [], picked: 'ship-1' });
+    expect(linked!.cause).toEqual(withoutPatchState);
+    const inFull = await seam.agent.call('get_entry', { id: linked!.id });
+    expect(inFull).toMatchObject({ cause: withoutPatchState });
+    expect(inFull).not.toHaveProperty('stack');
 
     planner.plan('c-1');
     TestBed.tick();

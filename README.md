@@ -100,7 +100,7 @@ whystate knows a change's cause when the change happens during a call to a store
 - **An `effect`, a timer or a DOM listener** that writes to the store, or calls its methods, from inside the store, such as one set up in `onInit`.
 - **A `signalMethod` or `rxMethod` bound to a signal.** Called with a plain value, it is tracked like any other method. Bound to a signal, it runs later, from an effect, each time the signal changes. An `rxMethod` bound to an observable runs each time the observable emits.
 - **Async work after a delay or debounce**, such as a `withEventHandlers` handler that writes after `delay()`. An `rxMethod` call stays the cause while the work it started is open, so work started after `debounceTime` or queued by `concatMap` comes out `unknown`, as does all of it if the app and `ngx-whystate` resolve different copies of rxjs ([ADR 28](docs/adr/0028-rxmethod-tracking.md)).
-- **State that changes without a `patchState`**, such as `withLinkedState` following another store's state. The change is recorded on its own when effects next run.
+- **State that changes without a `patchState`**, such as `withLinkedState` following another store's state. The change is recorded on its own when effects next run. Its cause has a `reason` that says so, and it has no stack trace.
 
 To get a cause, start the work from outside the store: call the store's method from the component or service that needs it, rather than from `onInit`, and set up timers and listeners in a service that calls the store's methods.
 

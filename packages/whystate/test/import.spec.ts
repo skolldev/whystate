@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { readFixture, useSeamThree } from './harness.ts';
 
@@ -24,6 +26,38 @@ describe('importing an export', () => {
       expect(pinned).toMatchObject({ kind: 'change', store: 'note#2', cause: { confidence: 'exact', chain: 'pin shortcut > note.pin' } });
       expect(await seam.agent.call('get_entry', { id: pinned!.id })).toMatchObject({
         cause: { calls: [{ label: 'pin shortcut' }, { store: 'note#2', method: 'pin', args: [] }] },
+      });
+    });
+  });
+
+  describe('of a session exported again', () => {
+    const seam = useSeamThree('shop');
+
+    it('reads the file export_session writes, which holds no indentation', async () => {
+      const path = join(dirname(seam.file('shop.whystate.json', '')), 'again.whystate.json');
+      await seam.agent.call('export_session', { path });
+
+      const text = readFileSync(path, 'utf8');
+      expect(text).toBe(`${JSON.stringify(JSON.parse(text))}\n`);
+
+      const entries = await seam.entries();
+      const { session } = (await seam.agent.call('import_session', { path })) as { session: string };
+      expect(await seam.agent.call('list_entries', { session, limit: 1000 })).toMatchObject({ entries });
+    });
+
+    it('keeps saying that a change was made without a patchState', async () => {
+      const shop = readFixture('shop');
+      const entries = shop['entries'] as Record<string, unknown>[];
+      const last = entries.at(-1)!;
+      const linked = { ...last, cause: { confidence: 'unknown', withoutPatchState: true }, stack: '' };
+      const recorded = seam.file('linked.whystate.json', JSON.stringify({ ...shop, entries: [...entries.slice(0, -1), linked] }));
+      const { session } = (await seam.agent.call('import_session', { path: recorded })) as { session: string };
+      const path = join(dirname(recorded), 'linked-again.whystate.json');
+      await seam.agent.call('export_session', { path, session });
+      const again = (await seam.agent.call('import_session', { path })) as { session: string };
+
+      expect(await seam.agent.call('get_entry', { id: last['id'], session: again.session })).toMatchObject({
+        cause: { confidence: 'unknown', reason: expect.stringContaining('without a patchState') },
       });
     });
   });
@@ -124,6 +158,17 @@ describe('importing an export', () => {
       const path = seam.file('moved.whystate.json', JSON.stringify(moved));
 
       expect(await seam.agent.callError('import_session', { path })).toContain(`entry #${cart!.createdEntry} is older than its instance's base`);
+      expect(await seam.agent.call('list_sessions')).toEqual([]);
+    });
+
+    it('refuses an unknown cause whose mark for a change without a patchState is not true', async () => {
+      const shop = readFixture('shop');
+      const entries = shop['entries'] as Record<string, unknown>[];
+      const last = entries.at(-1)!;
+      const marked = { ...last, cause: { confidence: 'unknown', withoutPatchState: 'yes' } };
+      const path = seam.file('marked.whystate.json', JSON.stringify({ ...shop, entries: [...entries.slice(0, -1), marked] }));
+
+      expect(await seam.agent.callError('import_session', { path })).toContain(`change #${last['id']} is malformed`);
       expect(await seam.agent.call('list_sessions')).toEqual([]);
     });
 

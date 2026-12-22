@@ -1082,10 +1082,12 @@ function summarize(entry: LogEntry) {
   return entry.store.component === undefined ? summary : { ...summary, component: entry.store.component };
 }
 
+const WITHOUT_PATCH_STATE = 'state changed without a patchState, for example linked state following another store';
+
 function causeSummary(cause: Cause) {
   switch (cause.confidence) {
     case 'unknown':
-      return { confidence: cause.confidence };
+      return { confidence: cause.confidence, ...(cause.withoutPatchState ? { reason: WITHOUT_PATCH_STATE } : {}) };
     case 'ambiguous':
       return { confidence: cause.confidence, chains: cause.candidates.map(chainOf) };
     case 'exact':
@@ -1097,7 +1099,7 @@ function causeSummary(cause: Cause) {
 function causeInFull(cause: Cause) {
   switch (cause.confidence) {
     case 'unknown':
-      return { confidence: cause.confidence };
+      return causeSummary(cause);
     case 'ambiguous':
       return {
         confidence: cause.confidence,
@@ -1345,10 +1347,10 @@ function isPatch(value: unknown): value is JsonPatch {
 
 function isCause(value: unknown): value is Cause {
   if (typeof value !== 'object' || value === null) return false;
-  const cause = value as { confidence?: unknown; calls?: unknown; candidates?: unknown };
+  const cause = value as { confidence?: unknown; calls?: unknown; candidates?: unknown; withoutPatchState?: unknown };
   switch (cause.confidence) {
     case 'unknown':
-      return true;
+      return cause.withoutPatchState === undefined || cause.withoutPatchState === true;
     case 'exact':
     case 'likely':
       return isChain(cause.calls);

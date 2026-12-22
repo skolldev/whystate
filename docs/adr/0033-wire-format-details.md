@@ -8,6 +8,7 @@ Decisions about `@whystate/protocol` that stood in code comments until ADR 31. A
 - `PROTOCOL_VERSION` is bumped on every breaking change to a message. The daemon refuses an app that speaks another version.
   - Built in #235: the app reads the daemon's protocol version out of the refusal's text (`daemonProtocolIn`), to say which side is older. Daemons since 0.1.1 send that text and nothing else, so changing it in `protocolMismatch` would silence the advice in older apps.
   - Built in #235: within one protocol version, the package versions are exchanged too. The app sends its own in `hello`, and the daemon answers with a `welcome` holding its own, the one message it sends to apps. Both are additions an older side ignores, so the protocol version stays. A side that sends no version is not compared.
+  - Built in #234: `withoutPatchState` on an `unknown` cause is such an addition too. An older daemon or import ignores it and shows a bare `unknown`, so neither the protocol version nor the export format version changes.
 - The daemon listens on loopback only.
 - `resumed` marks a `store-created` sent again after a dropped connection. A daemon that still has the instance in that state ignores it. Otherwise the announcement replaces the instance, as when the daemon restarted or the app's buffer dropped changes.
 - The line `true satisfies Exclude<…> extends never ? true : false` after a list such as `CONFIDENCE_LEVELS` or `ENTRY_KINDS` fails to compile when the list misses a member of its union.

@@ -35,6 +35,7 @@ Decisions about `packages/whystate/src/sessions.ts` and `fit.ts` that stood in c
 
 ## Exports and imports
 - An export holds each instance's base and the entries still in the log, which is enough to rebuild the state at every entry. What can be worked out again, such as moved array elements, isn't exported. Neither is focus.
+- Built in #234: `export_session` writes the file as compact JSON. In the Helm pilot a 10,000-entry export was 23.9 MB indented, while its entries alone were 16.3 MB as compact JSON. The seam 3 fixtures stay indented, since they are read and diffed in the repo.
 - An import is checked in full before any of it is stored, so that every later query can be answered. The checks that aren't obvious from the types:
   - a log with instances holds the newest entry, because the cap never drops it and queries rely on that;
   - a change's id is above its instance's base entry, since earlier changes are already in the base;

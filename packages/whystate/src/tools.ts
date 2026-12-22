@@ -245,7 +245,7 @@ export const TOOLS: readonly Tool[] = [
       const { result, notice } = await answer('export_session', { session });
       const document = result as SessionExport;
       try {
-        await writeFile(file, `${JSON.stringify(document, null, 2)}\n`, { flag: 'wx' });
+        await writeFile(file, `${JSON.stringify(document)}\n`, { flag: 'wx' });
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
           throw new Error(`${file} already exists, and export_session never overwrites a file. Pass another path.`, { cause: error });
