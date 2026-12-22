@@ -101,7 +101,7 @@ function recordStore<Input extends SignalStoreFeatureResult>(
         time: Date.now(),
       });
       let lastRecorded: Record<string | symbol, unknown> = {};
-      const record = (state: object, causeOf: () => Cause): Cause | undefined => {
+      const record = (state: object, causeOf: () => Cause, stackOf: () => string): Cause | undefined => {
         const next = serializeState(state);
         lastRecorded = state as Record<string | symbol, unknown>;
         const patch = diff(previous, next);
@@ -115,7 +115,7 @@ function recordStore<Input extends SignalStoreFeatureResult>(
             storeId: id,
             patch,
             ...(changes % connection.snapshotEvery === 0 ? { state: next } : {}),
-            stack: captureStack(),
+            stack: stackOf(),
             ...(connection.route === undefined ? {} : { route: connection.route }),
             cause: recorded,
             time: Date.now(),
@@ -125,7 +125,7 @@ function recordStore<Input extends SignalStoreFeatureResult>(
         return recorded;
       };
       watchState(wrapped, (state) => {
-        const cause = record(state, () => currentCause(tracked));
+        const cause = record(state, () => currentCause(tracked), captureStack);
         if (cause?.confidence === 'unknown' && !wrappersDropped) {
           connection.warnOnce(
             `uncaused:${name}`,
@@ -140,7 +140,7 @@ function recordStore<Input extends SignalStoreFeatureResult>(
       effect(() => {
         const state = getState(wrapped) as Record<string | symbol, unknown>;
         if (Reflect.ownKeys(state).every((key) => Object.is(state[key], lastRecorded[key]))) return;
-        untracked(() => record(state, () => ({ confidence: 'unknown' })));
+        untracked(() => record(state, () => ({ confidence: 'unknown', withoutPatchState: true }), () => ''));
       });
     },
     onDestroy() {

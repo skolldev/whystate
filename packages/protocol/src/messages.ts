@@ -93,7 +93,7 @@ export type Cause =
   | { confidence: 'exact'; calls: Call[] }
   | { confidence: 'likely'; calls: Call[] }
   | { confidence: 'ambiguous'; candidates: Call[][] }
-  | { confidence: 'unknown' };
+  | { confidence: 'unknown'; withoutPatchState?: true };
 
 export type GuessedCause = Extract<Cause, { confidence: 'likely' | 'ambiguous' }>;
 

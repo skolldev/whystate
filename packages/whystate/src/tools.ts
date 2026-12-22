@@ -225,7 +225,7 @@ export const TOOLS: readonly Tool[] = [
     'get_entry',
     "Returns one log entry in full. For a change it adds the values before and after, the arguments and payloads in its cause, and the app's stack frames. " +
       'For an NgRx event: its payload and, if it was dispatched from async work, its `origin`. ' +
-      'A `likely` or `ambiguous` cause or origin is a guess from the async methods running at the time. For an `unknown` cause, the stack frames are the only lead.',
+      'A `likely` or `ambiguous` cause or origin is a guess from the async methods running at the time. For an `unknown` cause, its `reason` or the stack frames are the only lead.',
     {
       id: entryId.describe("An entry id from another tool's result."),
       session,
@@ -245,7 +245,7 @@ export const TOOLS: readonly Tool[] = [
       const { result, notice } = await answer('export_session', { session });
       const document = result as SessionExport;
       try {
-        await writeFile(file, `${JSON.stringify(document, null, 2)}\n`, { flag: 'wx' });
+        await writeFile(file, `${JSON.stringify(document)}\n`, { flag: 'wx' });
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
           throw new Error(`${file} already exists, and export_session never overwrites a file. Pass another path.`, { cause: error });

@@ -14,6 +14,7 @@ Status: accepted (2026-12-12)
   - `likely`: exactly one async method on the store is still running.
   - `ambiguous`: several are running; the candidates are listed.
   - `unknown`: no candidate.
+    - Revised in #234: when the state changed without a `patchState` (ADR 14), the cause also has a `reason` saying so, everywhere a cause is shown. A bare `unknown` didn't tell this case from an untracked call, and an agent reading one entry doesn't see the README. The app sends only a mark, `withoutPatchState`; the daemon holds the sentence (`WITHOUT_PATCH_STATE` in `sessions.ts`).
 - Promises and `rxMethod` calls are tracked until they finish.
   - Revised in #61: how `rxMethod` calls are tracked is now recorded in ADR 28, with its limits and the undocumented behaviour it depends on. #9 built the mechanism without an ADR, so nothing named the test that guards it.
 - When the NgRx events plugin is used, every event is logged as its own entry. Changes made by `withReducer` take the event as an `exact` cause.
@@ -23,6 +24,7 @@ Status: accepted (2026-12-12)
 - Every change captures a stack trace. The daemon maps it back to source files only on request, using the dev server's source maps.
   - Revised in #168: stacks aren't mapped to source; their frames point at the dev server's bundles. No tool did it, and it can be asked for again when an agent needs it. The stack now starts at the first frame outside whystate, `@ngrx/signals` and `@angular/core`, matched by file location (the list is `INTERNAL_FRAMES` in `with-whystate.ts`), or is kept whole if every frame is theirs. In the Helm pilot their eight leading frames made up most of every stack, and stacks most of an export.
   - Revised in #204: on the demo's real dev server nothing was trimmed. Angular 22's prebundled core is `vite/deps/core-<hash>.js`, which no pattern matched, so any file under `vite/deps/` now counts as a dependency's. And an app that bundles whystate from source, as the demo does, has whystate's frames in its own bundle, where no pattern can tell them from the app's. So the leading frames in the same file as whystate's first frame are whystate's too, when NgRx's frames follow them. The demo's smoke test checks the trimmed stack.
+  - Revised in #234: a change made without a `patchState` has no stack (ADR 14).
 
 ## Why
 Agents take reported causes at face value, so we report how sure we are rather than guessing.
