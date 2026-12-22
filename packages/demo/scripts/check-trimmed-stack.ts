@@ -67,7 +67,7 @@ async function check(): Promise<void> {
   const { stack } = query(daemonPort, 'get_entry', '--id', String(id)) as { stack?: string };
   const frames = (stack ?? '').split('\n').filter((frame) => frame.trim() !== '');
   if (frames.length === 0) throw new Error('the change has no stack');
-  const sources = await Promise.all(frames.map((frame) => sourceOf(page, frame)));
+  const sources = await Promise.all(frames.map((frame) => sourceOf(frame)));
   if (sources[0] !== storeSource) throw new Error(`the stack starts in ${sources[0] ?? 'an unknown file'}, not in ${storeSource}:\n${stack}`);
   const foreign = sources.findIndex((source) => !source?.startsWith('src/'));
   if (foreign !== -1) throw new Error(`the stack holds a frame that isn't the app's: ${frames[foreign]!.trim()}\n${stack}`);
