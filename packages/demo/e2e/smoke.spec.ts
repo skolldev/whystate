@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { sourceOf } from './processes.ts';
+import { sourceOf } from './frames.ts';
 
 const shopRoute = expect.stringMatching(/^\/\?daemon=/);
 

@@ -2,7 +2,6 @@ import type { ChildProcess } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
-import type { Page } from '@playwright/test';
 import { APP_SOCKET_PATH, DAEMON_HOST } from '@whystate/protocol';
 
 const require = createRequire(import.meta.url);
@@ -31,11 +30,4 @@ export function stop(child: ChildProcess): Promise<void> {
     child.once('exit', () => resolve());
     child.kill();
   });
-}
-
-export async function sourceOf(page: Page, frame: string): Promise<string | undefined> {
-  const [, url, line] = /\(?(https?:\/\/[^\s()]+):(\d+):\d+\)?$/.exec(frame.trim()) ?? [];
-  if (url === undefined) return undefined;
-  const lines = (await (await page.request.get(url)).text()).split('\n').slice(0, Number(line));
-  return lines.findLast((text) => text.startsWith('// '))?.slice('// '.length);
 }

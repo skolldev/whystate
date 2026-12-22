@@ -98,6 +98,6 @@ Real `@Component` classes work in seam 1 tests. Provide the store in the compone
 
 Run `pnpm check`: lint, typecheck, test, build. CI runs it, and also two checks that need network: `pnpm check:packed` and a lockfile check.
 
-When your diff touches a published package's (`whystate` or `ngx-whystate`) `package.json`, its `scripts/`, or a bare import in its `src/` or in `@whystate/protocol`'s `src/`, or when it touches `captureStack` or `INTERNAL_FRAMES` in `with-whystate.ts`, or `packages/demo/scripts/check-trimmed-stack.ts` or the `packages/demo/e2e/processes.ts` it shares with the smoke test, also run `pnpm check:packed`.
+When your diff touches a published package's (`whystate` or `ngx-whystate`) `package.json`, its `scripts/`, or a bare import in its `src/` or in `@whystate/protocol`'s `src/`, or when it touches `captureStack` or `INTERNAL_FRAMES` in `with-whystate.ts`, or `packages/demo/scripts/check-trimmed-stack.ts` or the `packages/demo/e2e/processes.ts` and `frames.ts` it shares with the smoke test, also run `pnpm check:packed`.
 
 When you add, remove or change a dependency, or resolve a merge conflict in `pnpm-lock.yaml`, run `pnpm install --lockfile-only` and commit the `pnpm-lock.yaml` it writes, never a hand-edited one. CI fails when the lockfile isn't what `pnpm install --lockfile-only --fix-lockfile` writes.

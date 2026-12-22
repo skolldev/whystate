@@ -187,5 +187,5 @@ try {
   console.error(error instanceof CheckFailed ? error.message : error);
   process.exitCode = 1;
 } finally {
-  rmSync(scratch, { recursive: true, force: true });
+  rmSync(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 }
