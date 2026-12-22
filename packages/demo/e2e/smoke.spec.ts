@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import { SourceMap, type SourceMapPayload } from 'node:module';
 import { expect, test } from './fixtures';
 
 const shopRoute = expect.stringMatching(/^\/\?daemon=/);
@@ -54,12 +54,16 @@ test('an agent sees every change the demo app makes, with its cause and confiden
   expect(stack).not.toMatch(/captureStack/);
   expect(first).not.toMatch(/@ngrx|@angular|ngx-whystate|vite[\\/]deps/);
   expect(stack).not.toMatch(/vite[\\/]deps/);
-  expect(await sourceOf(page, first!)).toBe('src/app/catalog.store.ts');
+  expect(await sourceOf(first!)).toBe('src/app/catalog.store.ts');
 });
 
-async function sourceOf(page: Page, frame: string): Promise<string | undefined> {
-  const [, url, line] = /\(?(https?:\/\/[^\s()]+):(\d+):\d+\)?$/.exec(frame.trim()) ?? [];
+async function sourceOf(frame: string): Promise<string | undefined> {
+  const [, url, line, column] = /\(?(https?:\/\/[^\s()]+):(\d+):(\d+)\)?$/.exec(frame.trim()) ?? [];
   if (url === undefined) return undefined;
-  const lines = (await (await page.request.get(url)).text()).split('\n').slice(0, Number(line));
-  return lines.findLast((text) => text.startsWith('// '))?.slice('// '.length);
+  const script = await (await fetch(url)).text();
+  const mapUrl = [...script.matchAll(/^\/\/# sourceMappingURL=(\S+)/gm)].at(-1)?.[1];
+  if (mapUrl === undefined) throw new Error(`${url} has no source map`);
+  const map = new SourceMap((await (await fetch(new URL(mapUrl, url))).json()) as SourceMapPayload);
+  const origin = map.findOrigin(Number(line), Number(column));
+  return 'fileName' in origin ? origin.fileName : undefined;
 }
