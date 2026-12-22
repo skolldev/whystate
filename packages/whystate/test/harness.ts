@@ -11,7 +11,6 @@ const packageDir = join(import.meta.dirname, '..');
 const cli = [process.execPath, '--conditions=source', join(packageDir, 'src', 'cli.ts')] as const;
 
 export interface OtherVersion {
-  version: string;
   run(args: string[]): Promise<CliRun>;
   startDaemon(): Promise<{ port: string; stop(): Promise<void> }>;
   remove(): void;
@@ -25,7 +24,6 @@ export function whystateAtVersion(version: string): OtherVersion {
   symlinkSync(join(packageDir, 'node_modules'), join(dir, 'node_modules'), 'junction');
   const command = [cli[0], cli[1], join(dir, 'src', 'cli.ts')] as const;
   return {
-    version,
     run: (args) => runCommand(command, args),
     async startDaemon() {
       const daemon = spawn(command[0], [...command.slice(1), '--port', '0'], { stdio: ['ignore', 'pipe', 'inherit'] });

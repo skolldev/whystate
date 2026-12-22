@@ -115,11 +115,23 @@ describe('an app and a daemon that do not match', () => {
 
     await expect.poll(() => warn).toHaveBeenCalledTimes(1);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining(`is whystate ${daemon}, but this app has ngx-whystate 0.0.1`));
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(`Install ngx-whystate ${daemon} and reload the app`));
     const { notes } = await seam.agent.callWithNotes('list_stores');
     expect(notes).toEqual([expect.stringContaining("the app's ngx-whystate is 0.0.1")]);
     expect(notes[0]).toContain(`the daemon on port ${seam.daemon.port} is ${daemon}`);
     expect(await seam.agent.callError('get_state', { store: 'auth' })).toContain("the app's ngx-whystate is 0.0.1");
     expect((await seam.agent.callWithNotes('list_sessions')).notes).toEqual([]);
+  });
+
+  it('says to replace the daemon when the app is newer', async () => {
+    vi.stubGlobal('NGX_WHYSTATE_VERSION', '999.0.0');
+
+    openApp(seam.daemon.port);
+    await seam.agent.entries([{ kind: 'created' }]);
+
+    const stop = `npx whystate stop --port ${seam.daemon.port}`;
+    await expect.poll(() => warn).toHaveBeenCalledWith(expect.stringContaining(stop));
+    expect((await seam.agent.callWithNotes('list_stores')).notes).toEqual([expect.stringContaining(stop)]);
   });
 
   it('says nothing when the versions match', async () => {

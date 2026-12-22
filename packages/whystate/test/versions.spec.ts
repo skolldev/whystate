@@ -19,7 +19,8 @@ describe('a daemon and a front end of different package versions', () => {
     expect(run.code).toBe(0);
     expect(JSON.parse(run.stdout)).not.toEqual([]);
     expect(run.stderr).toContain('`whystate query` is 0.0.1');
-    expect(run.stderr).toContain(`npx whystate stop --port ${seam.port}`);
+    expect(run.stderr).toContain('restart the agent session');
+    expect(run.stderr).not.toContain('whystate stop');
   });
 
   it('are named in the answer and in errors when the daemon is older', async () => {
@@ -30,6 +31,8 @@ describe('a daemon and a front end of different package versions', () => {
 
       expect(listed).toMatchObject({ code: 0, stdout: '[]\n' });
       expect(listed.stderr).toContain(`the daemon on port ${daemon.port} is 0.0.1`);
+      expect(listed.stderr).toContain(`npx whystate stop --port ${daemon.port}`);
+      expect(listed.stderr).not.toContain('restart the agent session');
       expect(refused.code).toBe(1);
       expect(refused.stderr).toContain('No app has connected yet');
       expect(refused.stderr).toContain(`the daemon on port ${daemon.port} is 0.0.1`);

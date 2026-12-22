@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { isOlderVersion } from '@whystate/protocol';
 
 export const WHYSTATE_VERSION = (
   JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }
@@ -23,10 +24,14 @@ export function versionNotice({ port, daemon, asker, app }: RunningVersions): st
     `${asker?.name ?? 'the MCP server or command asking'} is ${asker?.version ?? OLDER}`,
     ...(app === undefined ? [] : [`the app's ngx-whystate is ${app}`]),
   ];
-  return (
-    `whystate versions differ: ${running.join(', ')}. Answers may lack what the newer version records or answers. ` +
-    `Tell the user: to run one version, install whystate and ngx-whystate at the same version, end the agent session, stop the daemon with \`npx whystate stop --port ${port}\` (its log is lost), then start the session again and reload the app.`
-  );
+  const newest = [daemon, asker?.version, app].filter((version) => version !== undefined).reduce((a, b) => (isOlderVersion(a, b) ? b : a));
+  const isOld = (version: string | undefined): boolean => version === undefined || isOlderVersion(version, newest);
+  const steps = [
+    ...(isOld(asker?.version) ? [`install whystate ${newest} and restart the agent session`] : []),
+    ...(isOld(daemon) ? [`stop the daemon with \`npx whystate stop --port ${port}\` (its log is lost; export_session saves a session first)`] : []),
+    ...(app !== undefined && isOld(app) ? [`install ngx-whystate ${newest} and reload the app`] : []),
+  ];
+  return `whystate versions differ: ${running.join(', ')}. Tell the user to ${steps.join(', then ')}.`;
 }
 
-const OLDER = 'an older version that does not report its number';
+const OLDER = 'an older version';

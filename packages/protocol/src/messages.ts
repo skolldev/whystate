@@ -19,6 +19,13 @@ export function daemonProtocolIn(refusal: string): number | undefined {
   return match ? Number(match[1]) : undefined;
 }
 
+export function isOlderVersion(version: string, other: string): boolean {
+  const parts = version.split('.').map(Number);
+  const otherParts = other.split('.').map(Number);
+  const differing = parts.findIndex((part, index) => part !== otherParts[index]);
+  return differing !== -1 && parts[differing]! < (otherParts[differing] ?? 0);
+}
+
 export interface WelcomeMessage {
   type: 'welcome';
   version: string;

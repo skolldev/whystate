@@ -16,7 +16,7 @@ Decisions about `packages/whystate/src` that stood in code comments until ADR 31
 
 ## The daemon's HTTP API
 - `GET /health` tells a whystate daemon apart from anything else on the port.
-  - Built in #235: it also gives the daemon's package version, and each query names the front end asking and its version. The daemon compares those and the app's (`versionNotice` in `version.ts`) and says in the answer, or in the error, when they differ. It says so in every answer, not once, since it holds no state per front end. A daemon whose `/health` has no version is too old to compare, so the front end adds the notice itself; a query that names no front end comes from an older one.
+  - Built in #235: it also gives the daemon's package version, and each query names the front end asking and its version. The daemon compares those and the app's (`versionNotice` in `version.ts`) and says in the answer, or in the error, when they differ, with steps only for the older ones, since stopping the daemon loses its log. An app that is no longer connected isn't compared. It says so in every answer, not once, since it holds no state per front end. A daemon whose `/health` has no version is too old to compare, so the front end adds the notice itself; a query that names no front end comes from an older one.
 - `POST` requests must have the content type `application/json`. A browser then sends a CORS preflight, which the daemon never answers, so a web page can't query or stop it.
 - Built in #242: a query that fails for any reason but a refusal (`QueryError`) answers HTTP 500 with an error that says the fault is whystate's and names the tool (`internalError` in `daemon.ts`), so that an agent doesn't take it for a wrong input.
 

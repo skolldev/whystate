@@ -52,6 +52,8 @@ describe('a daemon that speaks another protocol version', () => {
       const imported = await runCli(['import', fixturePath('shop'), '--port', port]);
       expect(query.code).toBe(1);
       expect(query.stderr).toMatch(/speaks protocol 9999, `whystate query` speaks \d+\./);
+      expect(query.stderr).toContain('restart the agent session');
+      expect(query.stderr).not.toContain('Stop the daemon');
       expect(imported.code).toBe(1);
       expect(imported.stderr).toMatch(/speaks protocol 9999, `whystate import` speaks \d+\./);
     } finally {

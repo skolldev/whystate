@@ -321,7 +321,7 @@ describe('export and import', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
       openApp().addItem('pear', 4);
-      await expect.poll(() => warn.mock.calls.some(([message]) => String(message).includes("can't reach the daemon"))).toBe(true);
+      await expect.poll(() => warn.mock.calls.some(([message]) => String(message).includes(`Session ${session} is an imported session`))).toBe(true);
     } finally {
       warn.mockRestore();
     }

@@ -20,4 +20,5 @@ Project name: **whystate**. The Angular library is `ngx-whystate`; the CLI is `w
 - **Tool**: one query an agent can run against the daemon, such as `path_history` or `find_first`, with a name, a description and inputs. Each tool either only reads or writes to the app; write tools are off unless turned on. Agents reach the same tools through the MCP server or the CLI. _Avoid_: command, for a tool; `import` and `stop` are CLI commands, not tools.
 - **Response cap**: the most a tool's response holds, 20,000 bytes of compact JSON (ADR 30). A list returns the items that fit, with the total that matched; a value left out for size is an **`Omitted` marker** giving its size, which `get_state` with its path expands. Exports are never cut to it.
 - **MCP server**: serves the tools to agents over MCP (`whystate mcp`).
+- **Front end**: what an agent asks through: the MCP server or a CLI command such as `whystate query`. It passes the question to the daemon, which may run another version.
 - **CLI**: the `whystate` command. It runs the daemon, its commands (`import`, `stop`), and the tools for agents that can't use MCP (`whystate query <tool>`).

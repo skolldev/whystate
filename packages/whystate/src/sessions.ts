@@ -529,9 +529,9 @@ export class Sessions {
     return `Answered from session ${chosen.id} (${chosen.url ?? 'URL unknown'}${state}), ${how}. Pass session to choose another; list_sessions lists them.`;
   }
 
-  appVersion(sessionId: unknown): string | undefined {
+  connectedAppVersion(sessionId: unknown): string | undefined {
     const session = typeof sessionId === 'string' ? this.#sessions.get(sessionId) : this.#defaultLive();
-    return session?.appVersion;
+    return session !== undefined && session.sockets > 0 ? session.appVersion : undefined;
   }
 
   #session(sessionId: string | undefined): Session {

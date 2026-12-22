@@ -110,13 +110,14 @@ async function handleHttp(
 
   if (isJsonPost(request, path, '/query')) {
     const { tool, args, asker } = JSON.parse(await readBody(request)) as QueryRequest;
+    const sessionless = SESSIONLESS_TOOLS.has(tool);
     const reply = (status: number, body: QueryResponse): void => {
-      const app = SESSIONLESS_TOOLS.has(tool) ? undefined : sessions.appVersion(args['session']);
+      const app = sessionless ? undefined : sessions.connectedAppVersion(args['session']);
       send(response, status, withNotice(body, versionNotice({ port: request.socket.localPort!, daemon: WHYSTATE_VERSION, asker, app })));
     };
     try {
       const result = tool === 'export_session' ? answer(sessions, tool, args) : fitAnswer(answer(sessions, tool, args));
-      const notice = SESSIONLESS_TOOLS.has(tool) ? undefined : sessions.defaultNotice(optionalString(args, 'session'));
+      const notice = sessionless ? undefined : sessions.defaultNotice(optionalString(args, 'session'));
       reply(200, notice === undefined ? { result } : { result, notice });
     } catch (error) {
       if (!(error instanceof QueryError)) {

@@ -8,6 +8,7 @@ import {
   REFUSED_CLOSE_CODE,
   applyPatch,
   daemonProtocolIn,
+  isOlderVersion,
   type AppMessage,
   type GuessedCause,
   type ChangeMessage,
@@ -244,15 +245,18 @@ export class WhyStateConnection {
   #warnIfVersionsDiffer(daemon: string): void {
     const own = ownVersion();
     if (own === undefined || own === daemon) return;
+    const advice = isOlderVersion(own, daemon)
+      ? `Install ngx-whystate ${daemon} and reload the app.`
+      : `The daemon is older, probably left running by an upgrade. ${this.#replaceDaemon()}`;
     this.warnOnce(
       `version: ${daemon}`,
-      `whystate: the daemon at ${this.#url} is whystate ${daemon}, but this app has ngx-whystate ${own}. Install both at the same version. If the daemon was left running by an upgrade: ${this.#replaceDaemon()}`,
+      `whystate: the daemon at ${this.#url} is whystate ${daemon}, but this app has ngx-whystate ${own}. ${advice}`,
     );
   }
 
   #replaceDaemon(): string {
-    const { port } = new URL(this.#url);
-    return `End any agent session, stop the daemon with \`npx whystate stop${port === '' ? '' : ` --port ${port}`}\` (its log is lost), then start the session again.`;
+    const port = new URL(this.#url, globalThis.location?.href).port || '80';
+    return `End any agent session, stop the daemon with \`npx whystate stop --port ${port}\` (its log is lost), then start the session again.`;
   }
 
   #warnUnreachable(): void {
