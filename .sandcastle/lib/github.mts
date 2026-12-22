@@ -123,13 +123,28 @@ export async function findOpenPr(branch: string): Promise<number | undefined> {
   return prs[0]?.number;
 }
 
-export interface Check {
-  name?: string;
-  context?: string;
-  status?: string;
-  conclusion?: string;
-  state?: string;
+export type CheckStatus = "COMPLETED" | "IN_PROGRESS" | "PENDING" | "QUEUED" | "REQUESTED" | "WAITING";
+
+export type CheckConclusion =
+  | "ACTION_REQUIRED" | "CANCELLED" | "FAILURE" | "NEUTRAL" | "SKIPPED"
+  | "STALE" | "STARTUP_FAILURE" | "SUCCESS" | "TIMED_OUT";
+
+export type CommitStatusState = "ERROR" | "EXPECTED" | "FAILURE" | "PENDING" | "SUCCESS";
+
+export interface CheckRun {
+  __typename: "CheckRun";
+  name: string;
+  status: CheckStatus;
+  conclusion: CheckConclusion | "";
 }
+
+export interface StatusContext {
+  __typename: "StatusContext";
+  context: string;
+  state: CommitStatusState;
+}
+
+export type Check = CheckRun | StatusContext;
 
 export interface PrStatus {
   state: "OPEN" | "CLOSED" | "MERGED";
@@ -147,15 +162,22 @@ export async function prStatus(pr: number): Promise<PrStatus> {
 
 export type ChecksVerdict = "none" | "pending" | "failed" | "green";
 
+const GREEN_CONCLUSIONS: ReadonlySet<CheckConclusion> = new Set<CheckConclusion>(["SUCCESS", "NEUTRAL", "SKIPPED"]);
+
+function checkVerdict(check: Check): Exclude<ChecksVerdict, "none"> {
+  if (check.__typename === "StatusContext") {
+    if (check.state === "PENDING" || check.state === "EXPECTED") return "pending";
+    return check.state === "SUCCESS" ? "green" : "failed";
+  }
+  if (check.status !== "COMPLETED" || !check.conclusion) return "pending";
+  return GREEN_CONCLUSIONS.has(check.conclusion) ? "green" : "failed";
+}
+
 export function checksVerdict(checks: Check[]): ChecksVerdict {
   if (checks.length === 0) return "none";
-  const results = checks.map((c) => {
-    if (c.state) return c.state === "PENDING" || c.state === "EXPECTED" ? "PENDING" : c.state;
-    return c.status === "COMPLETED" ? (c.conclusion ?? "PENDING") : "PENDING";
-  });
-  if (results.some((r) => ["FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"].includes(r))) return "failed";
-  if (results.some((r) => r === "PENDING")) return "pending";
-  return "green";
+  const verdicts = checks.map(checkVerdict);
+  if (verdicts.includes("failed")) return "failed";
+  return verdicts.includes("pending") ? "pending" : "green";
 }
 
 export async function failedLog(headSha: string, tailLines = 300): Promise<string> {
