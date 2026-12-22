@@ -36,7 +36,7 @@ export const WHYSTATE_OPTIONS = new InjectionToken<WhyStateOptions>('WHYSTATE_OP
 const SESSION_KEY = 'whystate.sessionId';
 const INSTANCES_KEY = 'whystate.instances';
 const MAX_BUFFERED = 1000;
-const MAX_RETRY_DELAY = 10_000;
+export const MAX_RETRY_DELAY = 10_000;
 
 type StoreMessage = Exclude<AppMessage, HelloMessage>;
 
