@@ -154,7 +154,7 @@ describe('importing an export', () => {
       expect(await seam.agent.call('list_sessions')).toEqual([]);
     });
 
-    describe('a change whose patch names an array element that is not there', () => {
+    describe('a change whose patch names an array element or object key that is not there', () => {
       const withPearOperation = (operation: object) => {
         const shop = readFixture('shop');
         const entries = shop['entries'] as { id: number; kind: string; patch?: { op: string; path: string }[] }[];
@@ -173,6 +173,11 @@ describe('importing an export', () => {
         ['removes at `-`', { op: 'remove', path: '/items/-' }],
         ['replaces at an index that is not a number', { op: 'replace', path: '/items/x', value }],
         ['replaces past the end of the array', { op: 'replace', path: '/items/1', value }],
+        ['removes a key the state lacks', { op: 'remove', path: '/nothere' }],
+        ['replaces a key the state lacks', { op: 'replace', path: '/nothere', value }],
+        ['removes a key an object in the state lacks', { op: 'remove', path: '/items/0/nothere' }],
+        ['removes a key the state only inherits', { op: 'remove', path: '/constructor' }],
+        ['replaces a key the state only inherits', { op: 'replace', path: '/__proto__', value }],
       ])('refuses one that %s', async (_, operation) => {
         const { shop, pear } = withPearOperation(operation);
         const path = seam.file('malformed.whystate.json', JSON.stringify(shop));
@@ -202,6 +207,7 @@ describe('importing an export', () => {
 
       it.each([
         ['removes at an index that is not a number', [{ op: 'remove', path: '/items/x' }]],
+        ['removes a key the state lacks', [{ op: 'remove', path: '/nothere' }]],
         ['names a path below a key the state lacks', [{ op: 'add', path: '/missing/key', value: 1 }]],
       ])('refuses one whose patch %s', async (_, patch) => {
         const { capped, pear } = withPearPatch(patch);
