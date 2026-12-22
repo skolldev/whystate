@@ -127,14 +127,12 @@ export class Sessions {
   connect(sessionId: string, hello: Pick<HelloMessage, 'url' | 'pageId' | 'version' | 'time'>, now: number): void {
     const session = this.#sessions.get(sessionId) ?? this.#create(sessionId, now);
     const url = typeof hello.url === 'string' ? hello.url : undefined;
-    const pageId = hello.pageId;
     session.sockets += 1;
     session.appVersion = hello.version;
     session.url = url ?? session.url;
     session.lastActiveAt = now;
-    if (pageId === undefined) return;
-    const reloaded = session.pageId !== undefined && session.pageId !== pageId;
-    session.pageId = pageId;
+    const reloaded = session.pageId !== undefined && session.pageId !== hello.pageId;
+    session.pageId = hello.pageId;
     if (!reloaded) return;
     const time = timeOf(hello.time, now);
     this.#append(session, { kind: 'reload', id: session.lastEntryId + 1, time, url });

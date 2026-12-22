@@ -75,7 +75,7 @@ function acceptApp(sessions: Sessions, ws: WebSocket): void {
         ws.close(REFUSED_CLOSE_CODE, `Session ${message.sessionId} is an imported session, which no app can connect to`);
         return;
       }
-      if (message.pageId !== undefined && typeof message.pageId !== 'string') {
+      if (typeof message.pageId !== 'string') {
         throw new Error('A hello\'s pageId must be a string');
       }
       if (message.version !== undefined && typeof message.version !== 'string') {
