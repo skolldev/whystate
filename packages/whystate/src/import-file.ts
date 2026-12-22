@@ -12,6 +12,9 @@ export async function importFile(
   try {
     text = await readFile(file, 'utf8');
   } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      throw new Error(`Can't read ${file}: there is no file at that path. Pass the path of a file export_session wrote.`, { cause: error });
+    }
     throw new Error(`Can't read ${file}: ${errorMessage(error)}`, { cause: error });
   }
   let document: unknown;

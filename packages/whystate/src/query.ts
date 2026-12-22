@@ -69,7 +69,7 @@ export async function runQuery(argv: string[]): Promise<void> {
     return fail(`whystate query ${tool.name}: ${flagNames(z.prettifyError(checked.error), inputs)}\n${helpHint}`);
   }
 
-  const daemon = new DaemonClient(port);
+  const daemon = new DaemonClient(port, CLI_FRONT_END.self);
   try {
     const { result, notice } = await tool.run(checked.data, (query, input) => daemon.answer(query, input, { start: false }));
     console.log(JSON.stringify(result));

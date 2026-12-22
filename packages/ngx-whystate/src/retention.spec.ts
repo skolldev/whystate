@@ -150,14 +150,12 @@ describe('retention', () => {
       const { light, ticks } = await tickAround();
 
       const dropped = ticks[0]!.id - 1;
-      expect(await seam.agent.callError('get_entry', { id: dropped })).toContain(`#${dropped} has been dropped from the log`);
-      expect(await seam.agent.callError('get_state', { store: 'clock', at: dropped })).toContain(
-        `The oldest entry of clock still in the log is #${ticks[0]!.id}.`,
-      );
-      expect(await seam.agent.callError('get_state', { store: 'clock', at: light.id })).toContain(
-        `its state is known only from #${ticks[0]!.id}`,
-      );
-      expect(await seam.agent.callError('diff', { store: 'clock', from: light.id })).toContain(`its state is known only from #${ticks[0]!.id}`);
+      expect(await seam.agent.callError('get_entry', { id: dropped })).toContain(`#${dropped} was dropped from the log`);
+      expect(await seam.agent.call('get_state', { store: 'clock', at: dropped })).toEqual({ ticks: 33 });
+      expect(await seam.agent.call('get_state', { store: 'settings', at: dropped })).toEqual({ theme: 'light' });
+      const unknown = await seam.agent.callError('get_state', { store: 'clock', at: light.id });
+      expect(unknown).toContain(`Pass #${dropped} or later`);
+      expect(await seam.agent.callError('diff', { store: 'clock', from: light.id })).toBe(unknown);
     });
 
     it('exports and imports the log with its gaps', async () => {
