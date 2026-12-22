@@ -11,7 +11,7 @@ interface Input {
   kind: InputKind;
   required: boolean;
   choices: string[];
-  fallback: unknown;
+  defaultValue: unknown;
   description: string | undefined;
 }
 
@@ -98,9 +98,9 @@ function inputsOf(tool: Tool): Input[] {
   return Object.entries(tool.inputSchema ?? {}).map(([name, schema]) => {
     let inner = schema as z.ZodType;
     let description = inner.description;
-    let fallback: unknown;
+    let defaultValue: unknown;
     while (inner instanceof z.ZodOptional || inner instanceof z.ZodDefault) {
-      if (inner instanceof z.ZodDefault) fallback = inner.def.defaultValue;
+      if (inner instanceof z.ZodDefault) defaultValue = inner.def.defaultValue;
       inner = inner.unwrap() as z.ZodType;
       description ??= inner.description;
     }
@@ -109,7 +109,7 @@ function inputsOf(tool: Tool): Input[] {
       kind: kindOf(inner),
       required: !(schema as z.ZodType).safeParse(undefined).success,
       choices: inner instanceof z.ZodArray && inner.element instanceof z.ZodEnum ? inner.element.options.map(String) : [],
-      fallback,
+      defaultValue,
       description,
     };
   });
@@ -173,7 +173,7 @@ function toolHelp(tool: Tool, inputs: Input[]): string {
       if (input.kind === 'list') notes.push('repeat the flag for each value');
       if (input.kind === 'json') notes.push('JSON');
       if (input.choices.length > 0) notes.push(`one of ${input.choices.join(', ')}`);
-      if (input.fallback !== undefined) notes.push(`default ${String(input.fallback)}`);
+      if (input.defaultValue !== undefined) notes.push(`default ${String(input.defaultValue)}`);
       lines.push(`  ${flagOf(input)} (${notes.join('; ')})`);
       if (input.description !== undefined) lines.push(`      ${input.description}`);
     }
