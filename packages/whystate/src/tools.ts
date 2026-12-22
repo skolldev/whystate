@@ -225,7 +225,7 @@ export const TOOLS: readonly Tool[] = [
     'get_entry',
     "Returns one log entry in full. For a change it adds the values before and after, the arguments and payloads in its cause, and the app's stack frames. " +
       'For an NgRx event: its payload and, if it was dispatched from async work, its `origin`. ' +
-      'A `likely` or `ambiguous` cause or origin is a guess from the async methods running at the time. For an `unknown` cause, its `reason` or the stack frames are the only lead.',
+      'A `likely` or `ambiguous` cause or origin is a guess from the async methods running at the time. For an `unknown` cause, the stack frames are the only lead.',
     {
       id: entryId.describe("An entry id from another tool's result."),
       session,
