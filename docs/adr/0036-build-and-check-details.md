@@ -8,6 +8,7 @@ Decisions that stood in code and workflow comments until ADR 31. ADR 22 covers t
 - Both bundle `@whystate/protocol` from its sources, because it is never published. Everything in `dependencies` and `peerDependencies` stays external, with its subpaths.
 - `ngx-whystate`'s build builds the protocol first. `ng build` reads the protocol's types from its `dist`, and without them fails with misleading errors such as `never` types in `connection.ts`.
 - Its esbuild pass targets ES2022, as the Angular build does, so nothing is lowered twice. It leaves tree shaking off: the app's build drops what it doesn't use.
+  - Built in #235: that pass replaces `NGX_WHYSTATE_VERSION` with the package's version, and the build fails if the bundle doesn't hold it. Run from source, as in the tests and the demo, the name is undefined and the app sends no version; the seam 1 tests set it as a global to play an app of another version.
 
 ## The packed-install checks (`packages/*/scripts/check-packed-install.ts`)
 - **`whystate`:** installs the tarball with npm outside the workspace, starts the daemon from it, connects `whystate mcp` and compares the tools it lists with those in the sources. It speaks MCP over stdio by hand, so that nothing is installed beyond the package under test.

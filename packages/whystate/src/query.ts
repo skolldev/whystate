@@ -143,7 +143,7 @@ function toolList(served: Tool[]): string {
     'Usage: whystate query <tool> [--<input> <value>]... [--port <port>]',
     '',
     'Runs one whystate tool against the running daemon and prints its result as JSON.',
-    'Which session answered, when it was a default, and errors go to stderr.',
+    'Which session answered, when it was a default, a version mismatch, and errors go to stderr.',
     'Run `whystate query <tool> --help` for a tool\'s full description and inputs.',
     '',
     'Tools:',

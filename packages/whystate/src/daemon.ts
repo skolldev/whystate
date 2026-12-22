@@ -1,10 +1,11 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { WebSocketServer, type RawData, type WebSocket } from 'ws';
-import { APP_SOCKET_PATH, CONFIDENCE_LEVELS, DAEMON_HOST, holdsOmitted, PROTOCOL_VERSION, type AppMessage, type JsonValue } from '@whystate/protocol';
+import { APP_SOCKET_PATH, CONFIDENCE_LEVELS, DAEMON_HOST, holdsOmitted, PROTOCOL_VERSION, protocolMismatch, REFUSED_CLOSE_CODE, type AppMessage, type DaemonMessage, type JsonValue } from '@whystate/protocol';
 import { fitAnswer, fitError } from './fit.ts';
 import { ENTRY_KINDS, QueryError, Sessions, type Condition, type EntryMatch } from './sessions.ts';
-import { errorMessage, type Health, type QueryRequest, type QueryResponse, type StopResponse } from './daemon-api.ts';
+import { errorMessage, withNotice, type Health, type QueryRequest, type QueryResponse, type StopResponse } from './daemon-api.ts';
+import { versionNotice, WHYSTATE_VERSION } from './version.ts';
 
 export interface RunningDaemon {
   port: number;
@@ -63,22 +64,26 @@ function acceptApp(sessions: Sessions, ws: WebSocket): void {
     }
     if (sessionId === undefined) {
       if (message.type !== 'hello') {
-        ws.close(1008, 'The first message must be hello');
+        ws.close(REFUSED_CLOSE_CODE, 'The first message must be hello');
         return;
       }
       if (message.protocolVersion !== PROTOCOL_VERSION) {
-        ws.close(1008, `Protocol version ${message.protocolVersion} is not supported; this daemon speaks ${PROTOCOL_VERSION}`);
+        ws.close(REFUSED_CLOSE_CODE, protocolMismatch(message.protocolVersion));
         return;
       }
       if (sessions.isImported(message.sessionId)) {
-        ws.close(1008, `Session ${message.sessionId} is an imported session, which no app can connect to`);
+        ws.close(REFUSED_CLOSE_CODE, `Session ${message.sessionId} is an imported session, which no app can connect to`);
         return;
       }
       if (message.pageId !== undefined && typeof message.pageId !== 'string') {
         throw new Error('A hello\'s pageId must be a string');
       }
+      if (message.version !== undefined && typeof message.version !== 'string') {
+        throw new Error('A hello\'s version must be a string');
+      }
       sessionId = message.sessionId;
       sessions.connect(sessionId, message, Date.now());
+      ws.send(JSON.stringify({ type: 'welcome', version: WHYSTATE_VERSION } satisfies DaemonMessage));
       return;
     }
     sessions.record(sessionId, message, Date.now());
@@ -98,23 +103,28 @@ async function handleHttp(
   const path = new URL(request.url ?? '/', 'http://localhost').pathname;
 
   if (request.method === 'GET' && path === '/health') {
-    const health: Health = { app: 'whystate', protocolVersion: PROTOCOL_VERSION, pid: process.pid };
+    const health: Health = { app: 'whystate', protocolVersion: PROTOCOL_VERSION, version: WHYSTATE_VERSION, pid: process.pid };
     send(response, 200, health);
     return;
   }
 
   if (isJsonPost(request, path, '/query')) {
-    const { tool, args } = JSON.parse(await readBody(request)) as QueryRequest;
+    const { tool, args, asker } = JSON.parse(await readBody(request)) as QueryRequest;
+    const sessionless = SESSIONLESS_TOOLS.has(tool);
+    const reply = (status: number, body: QueryResponse): void => {
+      const app = sessionless ? undefined : sessions.connectedAppVersion(args['session']);
+      send(response, status, withNotice(body, versionNotice({ port: request.socket.localPort!, daemon: WHYSTATE_VERSION, asker, app })));
+    };
     try {
       const result = tool === 'export_session' ? answer(sessions, tool, args) : fitAnswer(answer(sessions, tool, args));
-      const notice = SESSIONLESS_TOOLS.has(tool) ? undefined : sessions.defaultNotice(optionalString(args, 'session'));
-      send(response, 200, (notice === undefined ? { result } : { result, notice }) satisfies QueryResponse);
+      const notice = sessionless ? undefined : sessions.defaultNotice(optionalString(args, 'session'));
+      reply(200, notice === undefined ? { result } : { result, notice });
     } catch (error) {
       if (!(error instanceof QueryError)) {
-        send(response, 500, { error: fitError(internalError(tool, error)) } satisfies QueryResponse);
+        reply(500, { error: fitError(internalError(tool, error)) });
         return;
       }
-      send(response, 200, { error: fitError(error.message) } satisfies QueryResponse);
+      reply(200, { error: fitError(error.message) });
     }
     return;
   }

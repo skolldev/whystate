@@ -20,7 +20,8 @@ if (protocol.status !== 0) {
 const ng = spawnSync(join('node_modules', '.bin', 'ng'), ['build', 'ngx-whystate'], { stdio: 'inherit', shell });
 if (ng.status !== 0) process.exit(ng.status ?? 1);
 
-const { dependencies, peerDependencies } = JSON.parse(readFileSync('package.json', 'utf8')) as {
+const { version, dependencies, peerDependencies } = JSON.parse(readFileSync('package.json', 'utf8')) as {
+  version: string;
   dependencies: Record<string, string>;
   peerDependencies: Record<string, string>;
 };
@@ -34,11 +35,17 @@ await build({
   platform: 'neutral',
   target: 'es2022',
   conditions: ['source'],
+  define: { NGX_WHYSTATE_VERSION: JSON.stringify(version) },
   external: Object.keys({ ...dependencies, ...peerDependencies }).flatMap((name) => [name, `${name}/*`]),
   sourcemap: true,
   treeShaking: false,
   logLevel: 'warning',
 });
+
+if (!readFileSync(bundle, 'utf8').includes(JSON.stringify(version))) {
+  console.error(`build: ${bundle} does not hold version ${version}, so an app could not say which version it runs.`);
+  process.exit(1);
+}
 
 writeFileSync(types, readFileSync(types, 'utf8').replace(/^import ["']@whystate\/[^"']*["'];\r?\n/gm, ''));
 const leaks = files('dist').filter((file) => !file.endsWith('.map') && readFileSync(file, 'utf8').includes('@whystate/'));

@@ -33,6 +33,7 @@ interface Session {
   lastFocusedAt: number | undefined;
   sockets: number;
   pageId: string | undefined;
+  appVersion: string | undefined;
   stores: Map<string, StoreInstance>;
   instances: StoreInstance[];
   log: Map<number, LogEntry>;
@@ -122,11 +123,12 @@ export class Sessions {
     return this.#sessions.get(sessionId)?.imported !== undefined;
   }
 
-  connect(sessionId: string, hello: Pick<HelloMessage, 'url' | 'pageId' | 'time'>, now: number): void {
+  connect(sessionId: string, hello: Pick<HelloMessage, 'url' | 'pageId' | 'version' | 'time'>, now: number): void {
     const session = this.#sessions.get(sessionId) ?? this.#create(sessionId, now);
     const url = typeof hello.url === 'string' ? hello.url : undefined;
     const pageId = hello.pageId;
     session.sockets += 1;
+    session.appVersion = hello.version;
     session.url = url ?? session.url;
     session.lastActiveAt = now;
     if (pageId === undefined) return;
@@ -527,6 +529,11 @@ export class Sessions {
     return `Answered from session ${chosen.id} (${chosen.url ?? 'URL unknown'}${state}), ${how}. Pass session to choose another; list_sessions lists them.`;
   }
 
+  connectedAppVersion(sessionId: unknown): string | undefined {
+    const session = typeof sessionId === 'string' ? this.#sessions.get(sessionId) : this.#defaultLive();
+    return session !== undefined && session.sockets > 0 ? session.appVersion : undefined;
+  }
+
   #session(sessionId: string | undefined): Session {
     if (sessionId !== undefined) {
       const session = this.#sessions.get(sessionId);
@@ -551,6 +558,7 @@ export class Sessions {
       lastFocusedAt: undefined,
       sockets: 0,
       pageId: undefined,
+      appVersion: undefined,
       stores: new Map(),
       instances: [],
       log: new Map(),
@@ -627,6 +635,7 @@ export class Sessions {
       lastFocusedAt: undefined,
       sockets: 0,
       pageId: undefined,
+      appVersion: undefined,
       stores: new Map(parsed.stores.map((store) => [store.id, store])),
       instances: parsed.instances,
       log: new Map(),

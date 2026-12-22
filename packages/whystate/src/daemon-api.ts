@@ -1,15 +1,18 @@
 import { spawn } from 'node:child_process';
 import { DAEMON_HOST, PROTOCOL_VERSION } from '@whystate/protocol';
+import { versionNotice, WHYSTATE_VERSION, type Asker } from './version.ts';
 
 export interface Health {
   app: 'whystate';
   protocolVersion: number;
+  version?: string;
   pid: number;
 }
 
 export interface QueryRequest {
   tool: string;
   args: Record<string, unknown>;
+  asker?: Asker;
 }
 
 export interface Answer {
@@ -21,6 +24,12 @@ export type QueryResponse = Answer | { error: string };
 
 export interface StopResponse {
   stopped: true;
+}
+
+export function withNotice(response: QueryResponse, notice: string | undefined): QueryResponse {
+  if (notice === undefined) return response;
+  if ('error' in response) return { error: `${response.error}\n${notice}` };
+  return { ...response, notice: response.notice === undefined ? notice : `${response.notice}\n${notice}` };
 }
 
 export function errorMessage(error: unknown): string {
@@ -42,17 +51,19 @@ export class DaemonClient {
   }
 
   async query(tool: string, args: Record<string, unknown>, { start = true } = {}): Promise<QueryResponse> {
-    if (start) {
-      await this.ensureRunning();
-    } else if (!(await this.#isRunning())) {
+    const found = start ? await this.ensureRunning() : await this.#health();
+    if (!start && found === undefined) {
       throw new Error(`No whystate daemon is running on port ${this.#port}. Start one with \`npx whystate\`, or pass --port to reach another.`);
     }
+    const asker: Asker = { name: this.#asker, version: WHYSTATE_VERSION };
     const response = await fetch(`${this.#base}/query`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ tool, args } satisfies QueryRequest),
+      body: JSON.stringify({ tool, args, asker } satisfies QueryRequest),
     });
-    return (await response.json()) as QueryResponse;
+    const answered = (await response.json()) as QueryResponse;
+    const predatesVersions = found !== undefined && found.version === undefined;
+    return predatesVersions ? withNotice(answered, versionNotice({ port: this.#port, daemon: undefined, asker })) : answered;
   }
 
   async ask(tool: string, args: Record<string, unknown>, options?: { start?: boolean }): Promise<unknown> {
@@ -117,9 +128,11 @@ export class DaemonClient {
   async #health(): Promise<Health | undefined> {
     const health = await this.#healthAnyVersion();
     if (health !== undefined && health.protocolVersion !== PROTOCOL_VERSION) {
-      throw new Error(
-        `The whystate daemon on port ${this.#port} speaks protocol ${health.protocolVersion}, ${this.#asker} speaks ${PROTOCOL_VERSION}. Stop the daemon (\`npx whystate stop --port ${this.#port}\`, or end process ${health.pid}) so a matching one can start.`,
-      );
+      const advice =
+        health.protocolVersion > PROTOCOL_VERSION
+          ? `The daemon is newer: install whystate ${health.version ?? 'at its version'} and restart the agent session.`
+          : `Stop the daemon (\`npx whystate stop --port ${this.#port}\`, or end process ${health.pid}) so a matching one can start.`;
+      throw new Error(`The whystate daemon on port ${this.#port} speaks protocol ${health.protocolVersion}, ${this.#asker} speaks ${PROTOCOL_VERSION}. ${advice}`);
     }
     return health;
   }

@@ -5,10 +5,14 @@ import {
   DEFAULT_PORT,
   DEFAULT_SNAPSHOT_EVERY,
   PROTOCOL_VERSION,
+  REFUSED_CLOSE_CODE,
   applyPatch,
+  daemonProtocolIn,
+  isOlderVersion,
   type AppMessage,
   type GuessedCause,
   type ChangeMessage,
+  type DaemonMessage,
   type EventDispatch,
   type FocusMessage,
   type HelloMessage,
@@ -25,6 +29,12 @@ export interface WhyStateOptions {
    * The changes in between are sent as JSON patches. Defaults to 50.
    */
   snapshotEvery?: number;
+}
+
+declare const NGX_WHYSTATE_VERSION: string | undefined;
+
+function ownVersion(): string | undefined {
+  return typeof NGX_WHYSTATE_VERSION === 'undefined' ? undefined : NGX_WHYSTATE_VERSION;
 }
 
 function defaultUrl(): string {
@@ -171,6 +181,7 @@ export class WhyStateConnection {
       const hello: HelloMessage = {
         type: 'hello',
         protocolVersion: PROTOCOL_VERSION,
+        version: ownVersion(),
         sessionId: this.#sessionId,
         pageId: this.#pageId,
         url: globalThis.location?.href,
@@ -183,10 +194,18 @@ export class WhyStateConnection {
       for (const store of this.#live.values()) this.#markSent(store);
     });
     socket.addEventListener('error', () => undefined);
-    socket.addEventListener('close', () => {
+    socket.addEventListener('message', (event) => {
+      const message = JSON.parse(String(event.data)) as DaemonMessage;
+      if (message.type === 'welcome') this.#warnIfVersionsDiffer(message.version);
+    });
+    socket.addEventListener('close', (event) => {
       if (this.#destroyed) return;
       if (opened) this.#resume();
-      this.#warnUnreachable();
+      if (event.code === REFUSED_CLOSE_CODE) {
+        this.#warnRefused(event.reason);
+      } else {
+        this.#warnUnreachable();
+      }
       this.#retryTimer = setTimeout(() => this.#connect(), this.#retryDelay);
       this.#retryDelay = Math.min(this.#retryDelay * 2, MAX_RETRY_DELAY);
     });
@@ -206,6 +225,38 @@ export class WhyStateConnection {
     if (this.#warnedKeys.has(key)) return;
     this.#warnedKeys.add(key);
     console.warn(message);
+  }
+
+  #warnRefused(reason: string): void {
+    const daemonProtocol = daemonProtocolIn(reason);
+    let advice = '';
+    if (daemonProtocol !== undefined) {
+      advice =
+        daemonProtocol < PROTOCOL_VERSION
+          ? ` The daemon is older than this app's ngx-whystate, probably left running by an upgrade. ${this.#replaceDaemon()}`
+          : " The daemon is newer than this app's ngx-whystate. Install ngx-whystate at the version of whystate.";
+    }
+    this.warnOnce(
+      `refused: ${reason}`,
+      `whystate: the daemon at ${this.#url} refuses this app, so its changes are not recorded: ${reason}.${advice} The app keeps trying to connect.`,
+    );
+  }
+
+  #warnIfVersionsDiffer(daemon: string): void {
+    const own = ownVersion();
+    if (own === undefined || own === daemon) return;
+    const advice = isOlderVersion(own, daemon)
+      ? `Install ngx-whystate ${daemon} and reload the app.`
+      : `The daemon is older, probably left running by an upgrade. ${this.#replaceDaemon()}`;
+    this.warnOnce(
+      `version: ${daemon}`,
+      `whystate: the daemon at ${this.#url} is whystate ${daemon}, but this app has ngx-whystate ${own}. ${advice}`,
+    );
+  }
+
+  #replaceDaemon(): string {
+    const port = new URL(this.#url, globalThis.location?.href).port || '80';
+    return `End any agent session, stop the daemon with \`npx whystate stop --port ${port}\` (its log is lost), then start the session again.`;
   }
 
   #warnUnreachable(): void {

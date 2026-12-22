@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -7,7 +7,31 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { afterEach, beforeEach } from 'vitest';
 
-const cli = [process.execPath, '--conditions=source', join(import.meta.dirname, '..', 'src', 'cli.ts')] as const;
+const packageDir = join(import.meta.dirname, '..');
+const cli = [process.execPath, '--conditions=source', join(packageDir, 'src', 'cli.ts')] as const;
+
+export interface OtherVersion {
+  run(args: string[]): Promise<CliRun>;
+  startDaemon(): Promise<{ port: string; stop(): Promise<void> }>;
+  remove(): void;
+}
+
+export function whystateAtVersion(version: string): OtherVersion {
+  const dir = mkdtempSync(join(tmpdir(), 'whystate-other-version-'));
+  const manifest = JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8')) as Record<string, unknown>;
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({ ...manifest, version }));
+  cpSync(join(packageDir, 'src'), join(dir, 'src'), { recursive: true });
+  symlinkSync(join(packageDir, 'node_modules'), join(dir, 'node_modules'), 'junction');
+  const command = [cli[0], cli[1], join(dir, 'src', 'cli.ts')] as const;
+  return {
+    run: (args) => runCommand(command, args),
+    async startDaemon() {
+      const daemon = spawn(command[0], [...command.slice(1), '--port', '0'], { stdio: ['ignore', 'pipe', 'inherit'] });
+      return { port: String(await readPort(daemon)), stop: () => stopProcess(daemon) };
+    },
+    remove: () => rmSync(dir, { recursive: true, force: true }),
+  };
+}
 
 export type Fixture = 'shop' | 'capped' | 'reloads' | 'large';
 
@@ -53,7 +77,11 @@ export interface CliRun {
 }
 
 export function runCli(args: string[]): Promise<CliRun> {
-  const child = spawn(cli[0], [...cli.slice(1), ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
+  return runCommand(cli, args);
+}
+
+function runCommand(command: readonly [string, ...string[]], args: string[]): Promise<CliRun> {
+  const child = spawn(command[0], [...command.slice(1), ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
   let stdout = '';
   let stderr = '';
   child.stdout.setEncoding('utf8').on('data', (chunk: string) => (stdout += chunk));
@@ -68,6 +96,7 @@ export interface SeamThree {
   readonly agent: Agent;
   query(args: string[]): Promise<CliRun>;
   readonly session: string;
+  readonly port: string;
   file(name: string, contents: string): string;
   entries(filter?: Record<string, unknown>): Promise<Entry[]>;
   changes(store: string, path?: string): Promise<Entry[]>;
@@ -125,6 +154,9 @@ export function useSeamThree(fixture?: Fixture): SeamThree {
     async changes(store, path) {
       const changes = await entries(path === undefined ? { store } : { store, path });
       return changes.filter((entry) => entry.kind === 'change');
+    },
+    get port() {
+      return String(started().port);
     },
     get session() {
       const { session } = started();
