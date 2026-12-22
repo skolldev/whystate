@@ -4,6 +4,7 @@ import {
   CONFIDENCE_LEVELS,
   diff,
   formatStatePath,
+  isArrayIndex,
   parsePointer,
   parseStatePath,
   storeNameOf,
@@ -1403,10 +1404,6 @@ function isEventDispatch(value: unknown): value is EventDispatch {
   );
 }
 
-function isArrayIndex(segment: string): boolean {
-  return /^(0|[1-9]\d*)$/.test(segment);
-}
-
 function overlaps(a: string[], b: string[]): boolean {
   const length = Math.min(a.length, b.length);
   for (let index = 0; index < length; index += 1) if (a[index] !== b[index]) return false;
@@ -1428,5 +1425,5 @@ function parseTime(time: string): number {
 }
 
 function formatPath(segments: string[]): string {
-  return formatStatePath(segments.map((segment) => (/^\d+$/.test(segment) ? Number(segment) : segment)));
+  return formatStatePath(segments.map((segment) => (isArrayIndex(segment) ? Number(segment) : segment)));
 }

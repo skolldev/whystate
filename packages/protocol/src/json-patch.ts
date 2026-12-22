@@ -105,12 +105,14 @@ function overlap(first: number[], second: number[]): number {
   return matched;
 }
 
-const ARRAY_INDEX = /^(0|[1-9][0-9]*)$/;
+export function isArrayIndex(segment: string): boolean {
+  return /^(0|[1-9][0-9]*)$/.test(segment) && Number.isSafeInteger(Number(segment));
+}
 
 function arrayIndex(array: JsonValue[], key: string, operation: JsonPatchOperation): number {
   const isAdd = operation.op === 'add';
   if (isAdd && key === '-') return array.length;
-  if (!ARRAY_INDEX.test(key)) throw new Error(`Path ${operation.path} does not end in an array index`);
+  if (!isArrayIndex(key)) throw new Error(`Path ${operation.path} does not end in an array index`);
   const index = Number(key);
   if (index > (isAdd ? array.length : array.length - 1)) {
     throw new Error(`Path ${operation.path} is past the end of an array of ${array.length} elements`);
@@ -145,7 +147,7 @@ function escape(key: string): string {
 
 function child(value: JsonValue, segment: string): JsonValue | undefined {
   if (Array.isArray(value)) {
-    return ARRAY_INDEX.test(segment) && Number(segment) < value.length ? value[Number(segment)] : undefined;
+    return isArrayIndex(segment) && Number(segment) < value.length ? value[Number(segment)] : undefined;
   }
   return isObject(value) && Object.hasOwn(value, segment) ? value[segment] : undefined;
 }
