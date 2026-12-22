@@ -1326,7 +1326,7 @@ function contentsOf(value: JsonValue): string {
   const keys = Object.keys(value);
   if (keys.length === 0) return 'is an empty object';
   const more = keys.length > MAX_KEYS_NAMED ? ` and ${keys.length - MAX_KEYS_NAMED} more` : '';
-  return `has the ${keys.length === 1 ? 'key' : 'keys'} ${keys.slice(0, MAX_KEYS_NAMED).join(', ')}${more}`;
+  return `has the ${keys.length === 1 ? 'key' : 'keys'} ${keys.slice(0, MAX_KEYS_NAMED).map((key) => formatStatePath([key])).join(', ')}${more}`;
 }
 
 function capitalize(text: string): string {

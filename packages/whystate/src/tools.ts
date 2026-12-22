@@ -2,7 +2,7 @@ import { writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { z } from 'zod';
 import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
-import { CONFIDENCE_LEVELS, tagExamples } from '@whystate/protocol';
+import { CONFIDENCE_LEVELS, formatStatePath, tagExamples } from '@whystate/protocol';
 import { errorMessage, type Answer } from './daemon-api.ts';
 import { importFile } from './import-file.ts';
 import { DEFAULT_LIST_LIMIT, ENTRY_KINDS, type SessionExport } from './sessions.ts';
@@ -92,6 +92,8 @@ export const INSTRUCTIONS = [
   'Without `session`, a tool answers from the tab the person used last.',
 ].join('\n\n');
 
+const quotedKeys = `Quote a key that contains a dot or bracket: \`${formatStatePath(['users', 'a.b', 'name'])}\`.`;
+
 const session = z.string().optional().describe('From list_sessions. Omit it for the default session.');
 
 const store = z.string().describe('A store name (`cart`) or an instance id (`cart#2`).');
@@ -116,7 +118,7 @@ const entryFilters = {
   path: z
     .string()
     .optional()
-    .describe('Only changes that touched this path, such as `items[0].price`: the path itself, a parent of it or anything inside it.'),
+    .describe(`Only changes that touched this path, such as \`items[0].price\`: the path itself, a parent of it or anything inside it. ${quotedKeys}`),
   since: since('entries'),
   confidence: z.array(z.enum(CONFIDENCE_LEVELS)).optional().describe('Only changes whose cause has one of these confidence levels.'),
   kind: z.array(z.enum(ENTRY_KINDS)).optional(),
@@ -145,7 +147,7 @@ export const TOOLS: readonly Tool[] = [
 
   forwarded('get_state', 'Returns the state of a store, or the value at a path within it, now or as of an entry in the log.', {
     store,
-    path: z.string().optional().describe('A path into the state, such as `items[0].price`. Omit it for the whole state.'),
+    path: z.string().optional().describe(`A path into the state, such as \`items[0].price\`. ${quotedKeys} Omit it for the whole state.`),
     at: entryId
       .optional()
       .describe(
@@ -176,7 +178,7 @@ export const TOOLS: readonly Tool[] = [
       'To find only when the value first met a condition, use find_first.',
     {
       store,
-      path: z.string().describe('A path into the state, such as `items[0].price`. An empty path follows the whole state.'),
+      path: z.string().describe(`A path into the state, such as \`items[0].price\`. ${quotedKeys} An empty path follows the whole state.`),
       since: since('items'),
       limit,
       session,
@@ -191,7 +193,7 @@ export const TOOLS: readonly Tool[] = [
       'For what made a value what it is now, use path_history: its newest items are the latest changes. Pass `equals` or `matches`.',
     {
       store,
-      path: z.string().describe('A path into the state, such as `items[0].price`.'),
+      path: z.string().describe(`A path into the state, such as \`items[0].price\`. ${quotedKeys}`),
       equals: z
         .unknown()
         .optional()
@@ -216,7 +218,7 @@ export const TOOLS: readonly Tool[] = [
       store,
       from: entryId.describe('An entry id, of any store: the state right after it is the `before` side.'),
       to: entryId.optional().describe('An entry id for the `after` side. Omit it for the current state.'),
-      path: z.string().optional().describe('Limits the diff to the value at this path, such as `items[0]`.'),
+      path: z.string().optional().describe(`Limits the diff to the value at this path, such as \`items[0]\`. ${quotedKeys}`),
       session,
     },
   ),

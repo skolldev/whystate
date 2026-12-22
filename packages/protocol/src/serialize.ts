@@ -1,5 +1,5 @@
 import type { JsonValue } from './json-patch.ts';
-import { formatStatePath, parseStatePath } from './state-path.ts';
+import { formatStatePath, parseStatePathSegments, type StatePathSegment } from './state-path.ts';
 
 export interface SerializeOptions {
   exclude?: readonly string[];
@@ -7,7 +7,7 @@ export interface SerializeOptions {
 
 export function serialize(value: unknown, options: SerializeOptions = {}): JsonValue {
   try {
-    return new Walk((options.exclude ?? []).map(parseStatePath)).toJson(value);
+    return new Walk((options.exclude ?? []).map(parseStatePathSegments)).toJson(value);
   } catch (error) {
     return unserializable(error);
   }
@@ -36,9 +36,9 @@ export function tagExamples(): { date: string; nan: string; omitted: string } {
 class Walk {
   readonly #path: (string | number)[] = [];
   readonly #ancestors: { object: object; pathLength: number }[] = [];
-  readonly #exclude: string[][];
+  readonly #exclude: StatePathSegment[][];
 
-  constructor(exclude: string[][]) {
+  constructor(exclude: StatePathSegment[][]) {
     this.#exclude = exclude;
   }
 
@@ -123,7 +123,7 @@ class Walk {
     return this.#exclude.some(
       (pattern) =>
         pattern.length === this.#path.length &&
-        pattern.every((segment, index) => segment === '*' || segment === String(this.#path[index])),
+        pattern.every(({ key, quoted }, index) => (key === '*' && !quoted) || key === String(this.#path[index])),
     );
   }
 }
