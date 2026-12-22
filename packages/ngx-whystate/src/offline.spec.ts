@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { patchState, signalStore, withMethods, withState } from '@ngrx/signals';
 import { provideWhyState, withWhyState } from './public-api';
-import { appUrl, connectAgent, freePort, linkTo, startDaemon, type Agent, type Daemon, type Entry, type Link } from './testing/harness';
+import { appUrl, connectAgent, freePort, linkTo, reconnect, startDaemon, type Agent, type Daemon, type Entry, type Link } from './testing/harness';
 
 const CartStore = signalStore(
   { providedIn: 'root' },
@@ -16,8 +16,6 @@ const CartStore = signalStore(
   })),
   withWhyState('cart'),
 );
-
-const reconnect = { timeout: 20_000 };
 
 describe('while the daemon is down', { timeout: 2 * reconnect.timeout + 5_000 }, () => {
   let port: number;
@@ -51,15 +49,17 @@ describe('while the daemon is down', { timeout: 2 * reconnect.timeout + 5_000 },
     return agent;
   }
 
-  function retryAFewTimes(): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, 1_600));
+  async function openLink(): Promise<Link> {
+    link = await linkTo(port);
+    return link;
   }
 
   it('sends the changes made before the daemon started once it does, and warns once', async () => {
-    const cart = openApp();
+    const link = await openLink();
+    const cart = openApp({ url: link.url });
     cart.add(1);
     cart.add(2);
-    await retryAFewTimes();
+    await expect.poll(() => link.failedConnects(), reconnect).toBeGreaterThanOrEqual(3);
 
     const agent = await startDaemonAndAgent();
 
@@ -72,7 +72,8 @@ describe('while the daemon is down', { timeout: 2 * reconnect.timeout + 5_000 },
 
   it('sends the changes made while the daemon restarted to the new daemon', async () => {
     let agent = await startDaemonAndAgent();
-    const cart = openApp();
+    const link = await openLink();
+    const cart = openApp({ url: link.url });
     cart.add(1);
     await agent.entries([{ kind: 'created' }, { kind: 'change' }]);
 
@@ -81,7 +82,7 @@ describe('while the daemon is down', { timeout: 2 * reconnect.timeout + 5_000 },
     await expect.poll(() => warn).toHaveBeenCalled();
     cart.add(2);
     cart.add(3);
-    await retryAFewTimes();
+    await expect.poll(() => link.failedConnects(), reconnect).toBeGreaterThanOrEqual(2);
     agent = await startDaemonAndAgent();
 
     const [created, first] = await agent.entries(
@@ -121,7 +122,7 @@ describe('while the daemon is down', { timeout: 2 * reconnect.timeout + 5_000 },
 
   it('carries on in the same log when the connection drops but the daemon stays up', async () => {
     const agent = await startDaemonAndAgent();
-    link = await linkTo(port);
+    const link = await openLink();
     const cart = openApp({ url: link.url });
     cart.add(1);
     await agent.entries([{ kind: 'created' }, { kind: 'change' }]);
@@ -138,7 +139,7 @@ describe('while the daemon is down', { timeout: 2 * reconnect.timeout + 5_000 },
 
   it('brings a daemon that stayed up up to date when the buffer dropped changes', async () => {
     const agent = await startDaemonAndAgent();
-    link = await linkTo(port);
+    const link = await openLink();
     const cart = openApp({ url: link.url, snapshotEvery: 100_000 });
     cart.add(1);
     const [, first] = await agent.entries([{ kind: 'created' }, { kind: 'change' }]);
