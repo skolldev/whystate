@@ -2,7 +2,7 @@ import { parseArgs, type ParseArgsOptionsConfig } from 'node:util';
 import { z } from 'zod';
 import { DEFAULT_PORT } from '@whystate/protocol';
 import { DaemonClient, errorMessage } from './daemon-api.ts';
-import { CLI_FRONT_END, parseInput, tools, type Tool } from './tools.ts';
+import { INSTRUCTIONS, parseInput, TOOLS, type Tool } from './tools.ts';
 
 type InputKind = 'text' | 'integer' | 'id or time' | 'list' | 'flag' | 'json';
 
@@ -10,11 +10,13 @@ interface Input {
   name: string;
   kind: InputKind;
   required: boolean;
-  description: string;
+  choices: string[];
+  defaultValue: unknown;
+  description: string | undefined;
 }
 
 export async function runQuery(argv: string[]): Promise<void> {
-  const served = tools(CLI_FRONT_END).filter((tool) => !tool.writesApp);
+  const served = TOOLS.filter((tool) => !tool.writesApp);
   const [name, ...rest] = argv;
 
   if (name === undefined || name === '--help' || name === '-h') {
@@ -69,7 +71,7 @@ export async function runQuery(argv: string[]): Promise<void> {
     return fail(`whystate query ${tool.name}: ${flagNames(z.prettifyError(checked.error), inputs)}\n${helpHint}`);
   }
 
-  const daemon = new DaemonClient(port, CLI_FRONT_END.self);
+  const daemon = new DaemonClient(port, '`whystate query`');
   try {
     const { result, notice } = await tool.run(checked.data, (query, input) => daemon.answer(query, input, { start: false }));
     console.log(JSON.stringify(result));
@@ -96,7 +98,9 @@ function inputsOf(tool: Tool): Input[] {
   return Object.entries(tool.inputSchema ?? {}).map(([name, schema]) => {
     let inner = schema as z.ZodType;
     let description = inner.description;
+    let defaultValue: unknown;
     while (inner instanceof z.ZodOptional || inner instanceof z.ZodDefault) {
+      if (inner instanceof z.ZodDefault) defaultValue = inner.def.defaultValue;
       inner = inner.unwrap() as z.ZodType;
       description ??= inner.description;
     }
@@ -104,7 +108,9 @@ function inputsOf(tool: Tool): Input[] {
       name,
       kind: kindOf(inner),
       required: !(schema as z.ZodType).safeParse(undefined).success,
-      description: description ?? '',
+      choices: inner instanceof z.ZodArray && inner.element instanceof z.ZodEnum ? inner.element.options.map(String) : [],
+      defaultValue,
+      description,
     };
   });
 }
@@ -146,6 +152,8 @@ function toolList(served: Tool[]): string {
     'Which session answered, when it was a default, a version mismatch, and errors go to stderr.',
     'Run `whystate query <tool> --help` for a tool\'s full description and inputs.',
     '',
+    INSTRUCTIONS,
+    '',
     'Tools:',
     ...lines,
   ].join('\n');
@@ -164,7 +172,10 @@ function toolHelp(tool: Tool, inputs: Input[]): string {
       const notes = [input.required ? 'required' : 'optional'];
       if (input.kind === 'list') notes.push('repeat the flag for each value');
       if (input.kind === 'json') notes.push('JSON');
-      lines.push(`  ${flagOf(input)} (${notes.join('; ')})`, `      ${input.description}`);
+      if (input.choices.length > 0) notes.push(`one of ${input.choices.join(', ')}`);
+      if (input.defaultValue !== undefined) notes.push(`default ${String(input.defaultValue)}`);
+      lines.push(`  ${flagOf(input)} (${notes.join('; ')})`);
+      if (input.description !== undefined) lines.push(`      ${input.description}`);
     }
   }
   lines.push('', `  --port <port> (optional) The daemon's port. Defaults to ${DEFAULT_PORT}.`);

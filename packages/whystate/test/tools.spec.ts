@@ -2,6 +2,53 @@ import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { fixturePath, readFixture, useSeamThree } from './harness.ts';
 
+const TOOLS_LIST_CAP = 12_000;
+const TOOL_CAP = 2_000;
+const INSTRUCTIONS_CAP = 1_500;
+
+const bytes = (value: unknown) => Buffer.byteLength(typeof value === 'string' ? value : JSON.stringify(value));
+
+describe('what an agent is told before a call', () => {
+  const seam = useSeamThree();
+
+  it('fits the caps of ADR 30', async () => {
+    const tools = await seam.agent.tools();
+    const total = bytes({ tools });
+    const instructions = bytes(seam.agent.instructions());
+    const sizes = [
+      `tools/list: ${total} bytes, cap ${TOOLS_LIST_CAP}`,
+      ...tools.map((tool) => `  ${tool.name}: ${bytes(tool)}, cap ${TOOL_CAP}`),
+      `instructions: ${instructions} bytes, cap ${INSTRUCTIONS_CAP}`,
+    ].join('\n');
+
+    expect(total, sizes).toBeLessThanOrEqual(TOOLS_LIST_CAP);
+    expect(tools.filter((tool) => bytes(tool) > TOOL_CAP).map((tool) => tool.name), sizes).toEqual([]);
+    expect(instructions, sizes).toBeLessThanOrEqual(INSTRUCTIONS_CAP);
+  });
+
+  it("never sends an agent to another tool's description", async () => {
+    for (const { name, description, inputSchema } of await seam.agent.tools()) {
+      const inputs = Object.values((inputSchema['properties'] ?? {}) as Record<string, { description?: string }>);
+      for (const text of [description, ...inputs.map((input) => input.description)]) expect(text ?? '', name).not.toMatch(/description/i);
+    }
+  });
+
+  it('explains in the instructions what the tools share', () => {
+    const instructions = seam.agent.instructions();
+
+    expect(instructions).toMatch(/^whystate records, in dev mode, each state change/);
+    for (const shared of [
+      'A session is one browser tab',
+      'A store is named by its name (`cart`)',
+      '`ambiguous`: several were running',
+      '`{"$type":"Date","value":"2026-01-01T00:00:00.000Z"}`',
+      '`{"$type":"Omitted","bytes":48211}`',
+    ]) {
+      expect(instructions).toContain(shared);
+    }
+  });
+});
+
 describe('the tools, as tools/list gives them', () => {
   const seam = useSeamThree();
 

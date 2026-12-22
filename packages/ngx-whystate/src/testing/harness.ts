@@ -122,7 +122,6 @@ export interface Agent {
   call(tool: string, args?: Record<string, unknown>): Promise<unknown>;
   callWithNotes(tool: string, args?: Record<string, unknown>): Promise<{ result: unknown; notes: string[] }>;
   callError(tool: string, args?: Record<string, unknown>): Promise<string>;
-  describe(tool: string, input?: string): Promise<string>;
   stderr(): string;
   entries(
     expected: Record<string, unknown>[],
@@ -186,15 +185,6 @@ export async function connectAgent(port: number, options: { cwd?: string; args?:
       const text = texts.join('\n');
       if (!isError) throw new Error(`${tool} succeeded unexpectedly: ${text}`);
       return text;
-    },
-    async describe(tool, input) {
-      const { tools } = await client.listTools();
-      const found = tools.find((candidate) => candidate.name === tool);
-      if (!found) throw new Error(`no tool named ${tool}`);
-      if (input === undefined) return found.description ?? '';
-      const properties = found.inputSchema.properties ?? {};
-      if (!Object.hasOwn(properties, input)) throw new Error(`${tool} has no input named ${input}`);
-      return (properties[input] as { description?: string }).description ?? '';
     },
     async entries(expected, args = {}, poll = {}) {
       let entries: Entry[] = [];

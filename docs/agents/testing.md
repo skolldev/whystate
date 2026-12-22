@@ -54,6 +54,7 @@ Vitest without Angular, in `packages/whystate/test/`. Example: `import.spec.ts`.
 - **The fixtures** are `packages/whystate/test/fixtures/*.whystate.json`. Read one to know what to expect, but still take ids from entries the test matched.
 - **Regenerate them with `pnpm fixtures`**, never by hand: change the generator (`packages/ngx-whystate/src/fixtures/generate.ts`) to add a case. Rerunning it unchanged leaves no diff.
 - **A change to the export format, or to what the app records, regenerates the fixtures in the same change**: bump the export format version in `packages/whystate/src/sessions.ts` if the format changed, rerun `pnpm fixtures`, and check the diff holds only what you meant. If the format moved a field the generator rewrites, update `stabilize()` in the generator.
+- **What agents are told has a size cap** (ADR 30). `tools.spec.ts` reads `tools/list` and the server's `instructions` through the MCP client, fails over a cap and prints each tool's size. Shorten the text: a cap is raised only when the ticket names the new number.
 
 ## Orchestrator
 

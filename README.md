@@ -56,7 +56,7 @@ Needs Angular 22+, `@ngrx/signals` 22+, `@angular/router` 22+, RxJS 7.4+ and Nod
    **Without MCP.** Where MCP is turned off or the agent doesn't support it, the agent can run the same tools from the shell, one per command, against a daemon you started with `npx whystate`:
 
    ```sh
-   npx whystate query --help                     # lists the tools
+   npx whystate query --help                     # explains what the tools share, and lists them
    npx whystate query find_first --help          # one tool's description and inputs
    npx whystate query find_first --store cart --path total --equals '{"$type":"Number","value":"NaN"}'
    ```

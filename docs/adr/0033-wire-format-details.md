@@ -18,6 +18,11 @@ Decisions about `@whystate/protocol` that stood in code comments until ADR 31. A
 - `-0` is written as `0`, as JSON does. Keeping it would log a change from `0` that shows as no change.
 - Fields that are `undefined` are left out, as JSON leaves them.
 - Paths follow the serialized shape, so a `Map`'s values are at `entries[*][1]`.
+- Built in #243: the guides that spelled out every tag for agents are gone, since a tag names its type and an agent reads the rest from the value (ADR 30). `tagExamples` gives the three that tool texts show, made by the code that writes them. What a value doesn't say by itself:
+  - a `Circular` marker's `path` is that of the enclosing value it refers back to, empty for the root;
+  - an `Omitted` value in a list or diff item is fetched by `get_state` with its path and the entry's id as `at` (`N-1` for a `before`), since without `at` it gives the current value. An omitted payload or argument can't be fetched, because `get_state` reads state only;
+  - a class instance has its class name in `$class`, and an `Error` its `name` and `message` too, which aren't enumerable;
+  - a path takes an array index in brackets or after a dot, so `items.0.price` is `items[0].price` (`parseStatePath`).
 - Objects are built with `Object.create(null)`, so an own `__proto__` key is kept like any other.
 
 ## Patches (`json-patch.ts`)

@@ -10,7 +10,7 @@ whystate records every state change of an Angular app's NgRx SignalStores in dev
 ## Reach the tools
 
 - **With the whystate MCP tools** (`list_entries`, `find_first` and so on), use them.
-- **Without them**, run the same tools from the shell. `npx whystate query --help` lists them; `npx whystate query <tool> --help` prints a tool's full description and inputs. Read that before the first call: the description is the tool's contract.
+- **Without them**, run the same tools from the shell. `npx whystate query --help` explains sessions, store names and causes, then lists the tools; `npx whystate query <tool> --help` prints one tool's description and inputs. Read both before the first call.
 
   ```sh
   npx whystate query summarize_entries
@@ -31,4 +31,4 @@ whystate records every state change of an Angular app's NgRx SignalStores in dev
 3. `get_entry` on that entry for its cause in full.
 4. `get_state` with `at`, or `diff`, for the whole state around it.
 
-Each tool's description says what it takes and returns. Take entry ids from results, never guess them. An `unknown` cause means the change happened outside any store method whystate could see, such as in a store's own `onInit` hook, an effect or a timer; the README's "When the cause is unknown" section (https://github.com/skolldev/whystate#when-the-cause-is-unknown) lists the usual reasons and how to name such work with `causedBy`.
+Each tool's description says when to use it and how to call it; what came back is read from the result. Take entry ids from results, never guess them. An `unknown` cause means the change happened outside any store method whystate could see, such as in a store's own `onInit` hook, an effect or a timer; the README's "When the cause is unknown" section (https://github.com/skolldev/whystate#when-the-cause-is-unknown) lists the usual reasons and how to name such work with `causedBy`.

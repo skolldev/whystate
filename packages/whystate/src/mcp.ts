@@ -3,13 +3,13 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult, type Tool as McpTool } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { DaemonClient, errorMessage } from './daemon-api.ts';
-import { jsonSchemaOf, MCP_FRONT_END, parseInput, tools, type Tool } from './tools.ts';
+import { INSTRUCTIONS, jsonSchemaOf, parseInput, TOOLS, type Tool } from './tools.ts';
 import { WHYSTATE_VERSION } from './version.ts';
 
 export async function serveMcp(port: number, { maxEntries }: { maxEntries?: number } = {}): Promise<void> {
-  const daemon = new DaemonClient(port, MCP_FRONT_END.self, { maxEntries });
-  const server = new Server({ name: 'whystate', version: WHYSTATE_VERSION }, { capabilities: { tools: {} } });
-  const served = tools(MCP_FRONT_END).filter((tool) => !tool.writesApp);
+  const daemon = new DaemonClient(port, 'this MCP server', { maxEntries });
+  const server = new Server({ name: 'whystate', version: WHYSTATE_VERSION }, { capabilities: { tools: {} }, instructions: INSTRUCTIONS });
+  const served = TOOLS.filter((tool) => !tool.writesApp);
   const listed: McpTool[] = served.map((tool) => ({
     name: tool.name,
     description: tool.description,

@@ -1326,7 +1326,7 @@ function contentsOf(value: JsonValue): string {
   return `has the ${keys.length === 1 ? 'key' : 'keys'} ${keys.slice(0, MAX_KEYS_NAMED).join(', ')}${more}`;
 }
 
-export function capitalize(text: string): string {
+function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
