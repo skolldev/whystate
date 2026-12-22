@@ -139,7 +139,7 @@ describe('path_history', () => {
   describe('on a capped log', () => {
     const seam = useSeamThree('capped');
 
-    it('starts at the oldest entry still in the log when the creation was dropped', async () => {
+    it('starts just before the oldest entry still in the log when the creation was dropped', async () => {
       const entries = await seam.entries();
       const [oldest] = entries;
       expect(entries).not.toContainEqual(expect.objectContaining({ kind: 'created' }));
@@ -148,7 +148,7 @@ describe('path_history', () => {
       expect(await seam.agent.call('path_history', { store: 'cart', path: 'total' })).toEqual({
         total: totals.length + 1,
         items: [
-          { id: oldest!.id, kind: 'log start', time: oldest!.time, value: 3 },
+          { id: oldest!.id - 1, kind: 'log start', time: new Date(Date.parse(oldest!.time) - 1000).toISOString(), value: 3 },
           ...totals.map((entry, index) => ({
             id: entry.id,
             kind: 'change',

@@ -8,8 +8,8 @@ Decisions about `packages/whystate/src/sessions.ts` and `fit.ts` that stood in c
 - Changes, creations, destructions, navigations, events and reloads share one sequence of ids, so `at` and `since` take any of them.
 - Each instance has a `base`: its state as of entry `baseEntry`, just before its oldest change still in the log. Dropping a change folds it into the base, so the state stays known from there on.
   - Built in #233: a change dropped from after one still kept leaves a **gap** in its instance's `history`, which holds the state after it and merges with the gaps next to it (`leaveGap`). So there is at most one gap per kept change, and the state is known everywhere but inside a gap. The base moves only when the instance's oldest change is dropped, and then takes in the gap after it.
-  - Built in #233: an instance's creation is dropped before its oldest change is (`nextToDrop`). A creation left in front of a gap would add only the initial state, and the base would have to stay behind for it.
-  - Built in #233: a gap holds a state rather than a patch, so that dropping the next change is one patch on it and not a replay. `share` makes that state reuse the parts that equal the previous gap's, or a large state would be held once per gap. An export holds the patch instead.
+  - Built in #233: an instance's creation is dropped before its oldest change is (`nextToDrop`), though the rest of its entries no longer go oldest first. A creation left in front of a gap would add only the initial state, and the base would have to stay behind for it.
+  - Built in #233: a gap holds a state rather than a patch, so that dropping the next change is one patch on it and not a replay. `reuseParts` makes that state reuse the parts that equal the previous gap's, or a large state would be held once per gap. An export holds the patch instead.
 - A change that carries a snapshot sets the state to the snapshot, which also repairs it if a patch was lost on the way.
 - A malformed patch or cause is refused when it arrives, so that it can't break a later query.
 - An announcement of an instance the daemon already has in that state is ignored. Any other replaces the instance, and the log keeps the old one for `at` queries until its changes are dropped.
@@ -26,6 +26,7 @@ Decisions about `packages/whystate/src/sessions.ts` and `fit.ts` that stood in c
 - `find_first` from a `since` the cap dropped starts at the newest entry before it. The value there is the same, because the dropped changes are older than the start.
   - Revised in #233: the start is the state as of `since` itself, which may be the last change of a gap. A `since` inside a gap, where the state is unknown, starts just before the gap, so the search covers more than asked and never less.
 - Built in #233: `at`, `from` and `to` inside a gap are refused, naming the ids just before and at the end of it (`stateDropped`). The id before an entry still gives the state before it, since a gap's state is known from its last id on.
+- Built in #233: a store's history starts at its base (`baseEntry`, `baseTime`), not at the oldest entry left. That entry can be a user's change that stays for a long time, and as the `log start` it would be shown without its cause.
 - Built in #233: `path_history` lists a gap as an item of kind `dropped changes`, with the first id, the number dropped and the value after them. Without it, the next change would seem to have made the whole difference. It is listed even where the value is the same, since the path may have changed and changed back, but gaps in a row with one value are one item (`mergeDropped`).
 - Built in #233: `find_first` tests the value after a gap, and answers `among dropped changes`, without a cause, when that is the first to meet the condition. `untestedDroppedChanges` counts the changes it could not test up to its answer, the ones in the answer's own gap included.
 - Built in #233: an instance can be dropped whole while an older one of its store keeps a rare change. The numbers of the instances left show it (`instancesDroppedBefore`): a point between them is refused by name, `path_history` marks the next instance's first item, and `find_first` counts them in `untestedDroppedInstances`.
@@ -50,7 +51,7 @@ Decisions about `packages/whystate/src/sessions.ts` and `fit.ts` that stood in c
   - a log with instances holds the newest entry, because the cap never drops it and queries rely on that;
   - a change's id is above its instance's base entry, since earlier changes are already in the base;
   - a `created` entry is gone once the base has moved on, because the cap drops an instance's entries oldest first;
-  - a gap follows a change of its instance and covers no entry of it (built in #233);
+  - a gap follows a change of its instance and covers no change of it (built in #233). It may cover its destruction, since a change can still arrive after that;
   - an entry at a base that has moved on is absent, since it was the dropped change;
   - instances with the same id follow one another, each replaced before the next was created;
   - a snapshot is never `null`, which queries would read as a snapshot and the replay as none;

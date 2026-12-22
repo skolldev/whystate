@@ -30,6 +30,7 @@
         "handling": 0
       },
       "baseEntry": 1,
+      "baseTime": 1797152401000,
       "gaps": []
     },
     {
@@ -46,6 +47,7 @@
         "pinned": false
       },
       "baseEntry": 16,
+      "baseTime": 1797152416000,
       "gaps": []
     },
     {
@@ -60,6 +62,7 @@
         "pinned": false
       },
       "baseEntry": 19,
+      "baseTime": 1797152419000,
       "gaps": []
     }
   ],

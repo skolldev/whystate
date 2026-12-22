@@ -296,6 +296,7 @@ function stabilize(document: SessionExport, name: string): SessionExport {
     instances: document.instances.map((instance) => ({
       ...instance,
       createdAt: timeOf(instance.createdEntry),
+      baseTime: timeOf(instance.baseEntry),
       gaps: instance.gaps.map((gap) => ({ ...gap, time: timeOf(gap.id) })),
       ...(instance.destroyedEntry === undefined ? {} : { destroyedAt: timeOf(instance.destroyedEntry) }),
     })),

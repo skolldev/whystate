@@ -159,7 +159,7 @@ describe('a store that lost changes from between those it kept', () => {
       ['a gap over a kept change', ([gap, next]: Gap[]) => [{ ...gap!, id: next!.id }], 'is not between two of its changes'],
       ['a gap before every kept change', ([gap]: Gap[]) => [{ ...gap!, firstDropped: 1 }], 'is not between two of its changes'],
       ['two gaps with no change between', ([gap]: Gap[]) => [{ ...gap!, id: 5, dropped: 2 }, { ...gap!, firstDropped: 6, dropped: 2 }], 'is not between two of its changes'],
-      ['a gap past the newest entry', ([gap]: Gap[]) => [{ ...gap!, firstDropped: 100, id: 105 }], 'is after its instance was replaced'],
+      ['a gap past the newest entry', ([gap]: Gap[]) => [{ ...gap!, firstDropped: 100, id: 105 }], 'or after the newest entry'],
       ['a patch that does not apply', ([gap]: Gap[]) => [{ ...gap!, patch: [{ op: 'remove', path: '/nope' }] }], 'does not apply'],
     ])('refuses %s', async (_, change, reason) => {
       expect(await refusal(change)).toContain(reason);

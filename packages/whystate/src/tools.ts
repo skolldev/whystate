@@ -81,7 +81,7 @@ export const INSTRUCTIONS = [
   'A session is one browser tab that ran the app, or an imported export. ' +
     'Its log is a list of entries with rising ids, of kind `change` (one state update), `created` or `destroyed` (a store instance), `navigation`, `event` (an NgRx event) or `reload`. ' +
     '`at`, `from`, `to`, `since` and `id` take entry ids from results. ' +
-    'The log is capped: the busiest store loses the oldest changes of its most frequent cause first, so ids, counts and history have gaps.',
+    'The log is capped: the busiest store loses the oldest changes of its most frequent cause first, so ids have gaps, counts can be too low and history can miss changes.',
   "A store is named by its name (`cart`) or by one instance's id (`cart#2`). " +
     "A name follows the store's instances across reloads as one history; where several were alive together, the error lists the ids to choose from.",
   "A change's cause has a confidence. `exact`: made inside the chain shown, such as `cart.checkout > [Order] placed`. " +

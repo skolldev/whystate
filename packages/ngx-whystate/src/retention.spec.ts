@@ -120,8 +120,8 @@ describe('retention', () => {
         ],
       });
       const clock = ((await seam.agent.call('path_history', { store: 'clock', path: 'ticks' })) as { items: Entry[] }).items;
-      expect(clock[0]).toMatchObject({ id: ticks[0]!.id, kind: 'log start', value: 34 });
-      expect(clock.slice(1)).toMatchObject(ticks.slice(1).map((tick, index) => ({ id: tick.id, kind: 'change', value: 35 + index })));
+      expect(clock[0]).toMatchObject({ id: ticks[0]!.id - 1, kind: 'log start', value: 33 });
+      expect(clock.slice(1)).toMatchObject(ticks.map((tick, index) => ({ id: tick.id, kind: 'change', value: 34 + index })));
     });
 
     it('finds the first change across the gaps', async () => {
@@ -135,9 +135,9 @@ describe('retention', () => {
         found: 'change',
         id: ticks[6]!.id,
       });
-      expect(await seam.agent.call('find_first', { store: 'clock', path: 'ticks', equals: 34, since: light.id + 1 })).toMatchObject({
+      expect(await seam.agent.call('find_first', { store: 'clock', path: 'ticks', equals: 33, since: light.id + 1 })).toMatchObject({
         found: 'already true',
-        id: ticks[0]!.id,
+        id: ticks[0]!.id - 1,
         from: 'log start',
       });
     });
@@ -213,6 +213,7 @@ describe('retention', () => {
       telemetry(30);
       fleet.launch();
       telemetry(30);
+      await expect.poll(() => seam.agent.call('get_state', { store: 'fleet' })).toEqual({ fuel: 40, launched: 1 });
       const telemetryChange = { store: 'fleet#1', kind: 'change', cause: { chain: 'telemetry timer > fleet.applyTelemetry' } };
       const entries = await seam.agent.entries([
         { store: 'fleet#1', kind: 'change', cause: { chain: 'ship inspector > fleet.refuel' } },
@@ -244,13 +245,58 @@ describe('retention', () => {
 
       const { items } = (await seam.agent.call('path_history', { store: 'fleet', path: 'fuel' })) as { items: Entry[] };
 
-      expect(items.slice(0, 4)).toMatchObject([
-        { id: refuel.id, kind: 'log start', value: 100 },
+      expect(items.slice(0, 5)).toMatchObject([
+        { id: refuel.id - 1, kind: 'log start', value: 95 },
+        { id: refuel.id, kind: 'change', value: 100, cause: { chain: 'ship inspector > fleet.refuel' } },
         { id: launch.id - 1, kind: 'dropped changes', firstDropped: refuel.id + 1, dropped: 30, value: 70 },
         { id: ticks[0]!.id - 1, kind: 'dropped changes', firstDropped: launch.id + 1, dropped: 12, value: 58 },
         { id: ticks[0]!.id, kind: 'change', value: 57 },
       ]);
     });
+  });
+
+  it('gives the cause of the oldest change left, which made the value what the search asks for', async () => {
+    await openApp(5);
+    const fleet = TestBed.inject(FleetStore);
+    fleet.applyTelemetry();
+    fleet.applyTelemetry();
+    fleet.launch();
+    for (let time = 0; time < 10; time += 1) fleet.applyTelemetry();
+    await expect.poll(() => seam.agent.call('get_state', { store: 'fleet' })).toEqual({ fuel: 88, launched: 1 });
+
+    expect(await seam.agent.call('find_first', { store: 'fleet', path: 'launched', equals: 1 })).toMatchObject({
+      found: 'change',
+      cause: { chain: 'fleet.launch' },
+    });
+  });
+
+  it('merges the dropped changes on both sides of a rare change dropped later', async () => {
+    await openApp(12, 7);
+    const fleet = TestBed.inject(FleetStore);
+    const telemetry = () => {
+      for (let time = 0; time < 12; time += 1) fleet.applyTelemetry();
+    };
+    fleet.launch();
+    telemetry();
+    fleet.refuel();
+    telemetry();
+    fleet.launch();
+    telemetry();
+    for (let time = 0; time < 20; time += 1) fleet.launch();
+    await expect.poll(() => seam.agent.call('get_state', { store: 'fleet' })).toEqual({ fuel: 76, launched: 22 });
+
+    const [refuel] = await seam.agent.entries([{ kind: 'change', cause: { chain: 'fleet.refuel' } }], { cause: 'refuel' });
+    const { items } = (await seam.agent.call('path_history', { store: 'fleet', path: 'fuel' })) as { items: Entry[] };
+    expect(items.slice(0, 3)).toMatchObject([
+      { id: refuel!.id - 1, kind: 'log start', value: 88 },
+      { id: refuel!.id, kind: 'change', value: 100 },
+      { kind: 'dropped changes', firstDropped: refuel!.id + 1 },
+    ]);
+    const [, , gap, next] = items as [Entry, Entry, Entry, Entry];
+    expect(gap['dropped']).toBe(gap.id - refuel!.id);
+    expect(gap['dropped']).toBeGreaterThan(13);
+    expect(next).toMatchObject({ id: gap.id + 1, kind: 'change', value: (gap['value'] as number) - 1 });
+    expect(await seam.agent.call('get_state', { store: 'fleet', at: gap.id })).toEqual({ fuel: gap['value'], launched: 2 });
   });
 
   it('drops the busiest store\'s changes, even where another store has a more frequent cause', async () => {
