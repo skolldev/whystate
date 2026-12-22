@@ -244,14 +244,14 @@ describe('async causes', () => {
       catalog.searchAll('apples');
       catalog.search('pears');
       api.reply('apples', ['granny smith']);
-      const onUnhandledError = config.onUnhandledError;
-      config.onUnhandledError = () => undefined;
+      const previous = config.onUnhandledError;
+      const onUnhandledError = vi.fn();
+      config.onUnhandledError = onUnhandledError;
       try {
         api.fail('pears');
-        await settle();
-        await settle();
+        await expect.poll(() => onUnhandledError).toHaveBeenCalledWith(new Error('pears failed'));
       } finally {
-        config.onUnhandledError = onUnhandledError;
+        config.onUnhandledError = previous;
       }
       vi.spyOn(console, 'warn').mockImplementation(() => undefined);
       patchState(catalog, { items: ['from outside'] });
