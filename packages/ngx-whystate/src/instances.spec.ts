@@ -1,4 +1,4 @@
-import { Component, inject } from '@angular/core';
+import { Component, Directive, inject } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { patchState, signalStore, withMethods, withState } from '@ngrx/signals';
 import { withWhyState } from './public-api';
@@ -23,6 +23,31 @@ class CartComponent {
   readonly cart = inject(CartStore);
 }
 
+@Directive()
+class HostDirective {}
+
+@Component({
+  selector: 'app-hosted-cart',
+  template: '',
+  hostDirectives: [HostDirective],
+  providers: [CartStore],
+})
+class HostedCartComponent {
+  readonly cart = inject(CartStore);
+}
+
+@Directive({ selector: '[appCart]', providers: [CartStore] })
+class CartDirective {
+  readonly cart = inject(CartStore);
+}
+
+@Component({
+  selector: 'app-page',
+  imports: [HostedCartComponent, CartDirective],
+  template: `<app-hosted-cart /><p appCart></p>`,
+})
+class PageComponent {}
+
 describe('store instances', () => {
   const seam = useSeamOne();
 
@@ -38,6 +63,15 @@ describe('store instances', () => {
     ]);
     expect(await seam.agent.call('get_state', { store: 'cart#1' })).toEqual({ total: 3 });
     expect(await seam.agent.call('get_state', { store: 'cart#2' })).toEqual({ total: 4 });
+  });
+
+  it('names a component that has host directives, and no component for a directive on a plain element', async () => {
+    TestBed.createComponent(PageComponent);
+
+    await expect.poll(() => seam.agent.call('list_stores')).toMatchObject([
+      { id: 'cart#1', component: 'HostedCartComponent' },
+      { id: 'cart#2', component: null },
+    ]);
   });
 
   it('records the creation and destruction of an instance in the log', async () => {
