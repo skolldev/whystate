@@ -123,28 +123,28 @@ export async function findOpenPr(branch: string): Promise<number | undefined> {
   return prs[0]?.number;
 }
 
-export type CheckStatus = "COMPLETED" | "IN_PROGRESS" | "PENDING" | "QUEUED" | "REQUESTED" | "WAITING";
+type CheckStatus = "COMPLETED" | "IN_PROGRESS" | "PENDING" | "QUEUED" | "REQUESTED" | "WAITING";
 
-export type CheckConclusion =
+type CheckConclusion =
   | "ACTION_REQUIRED" | "CANCELLED" | "FAILURE" | "NEUTRAL" | "SKIPPED"
   | "STALE" | "STARTUP_FAILURE" | "SUCCESS" | "TIMED_OUT";
 
-export type CommitStatusState = "ERROR" | "EXPECTED" | "FAILURE" | "PENDING" | "SUCCESS";
+type CommitStatusState = "ERROR" | "EXPECTED" | "FAILURE" | "PENDING" | "SUCCESS";
 
-export interface CheckRun {
+interface CheckRun {
   __typename: "CheckRun";
   name: string;
   status: CheckStatus;
   conclusion: CheckConclusion | "";
 }
 
-export interface StatusContext {
+interface StatusContext {
   __typename: "StatusContext";
   context: string;
   state: CommitStatusState;
 }
 
-export type Check = CheckRun | StatusContext;
+type Check = CheckRun | StatusContext;
 
 export interface PrStatus {
   state: "OPEN" | "CLOSED" | "MERGED";
@@ -164,7 +164,7 @@ export type ChecksVerdict = "none" | "pending" | "failed" | "green";
 
 const GREEN_CONCLUSIONS: ReadonlySet<CheckConclusion> = new Set<CheckConclusion>(["SUCCESS", "NEUTRAL", "SKIPPED"]);
 
-function checkVerdict(check: Check): Exclude<ChecksVerdict, "none"> {
+function verdictOf(check: Check): Exclude<ChecksVerdict, "none"> {
   if (check.__typename === "StatusContext") {
     if (check.state === "PENDING" || check.state === "EXPECTED") return "pending";
     return check.state === "SUCCESS" ? "green" : "failed";
@@ -175,7 +175,7 @@ function checkVerdict(check: Check): Exclude<ChecksVerdict, "none"> {
 
 export function checksVerdict(checks: Check[]): ChecksVerdict {
   if (checks.length === 0) return "none";
-  const verdicts = checks.map(checkVerdict);
+  const verdicts = checks.map(verdictOf);
   if (verdicts.includes("failed")) return "failed";
   return verdicts.includes("pending") ? "pending" : "green";
 }
