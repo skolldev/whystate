@@ -210,4 +210,23 @@ describe('causedBy', () => {
     ]);
     expect(dispatched).not.toHaveProperty('origin');
   });
+
+  it('still comes after a call that a new call made inside it cancels', async () => {
+    TestBed.inject(FleetStore);
+    const tank = TestBed.inject(TankStore);
+    tank.wait();
+    causedBy('Api', () => {
+      tank.wait();
+      patchState(tank, { fuel: 3 });
+      TestBed.inject(Dispatcher).dispatch(reset({ speed: 4 }));
+    });
+
+    await seam.agent.entries([
+      { kind: 'created', store: 'fleet#1' },
+      { kind: 'created', store: 'tank#1' },
+      { kind: 'change', store: 'tank#1', cause: { confidence: 'likely', chain: 'tank.wait > Api' } },
+      { kind: 'event', event: '[Fleet] reset', origin: { confidence: 'likely', chain: 'tank.wait > Api' } },
+      { kind: 'change', store: 'fleet#1', cause: { confidence: 'likely', chain: 'tank.wait > Api > [Fleet] reset' } },
+    ]);
+  });
 });

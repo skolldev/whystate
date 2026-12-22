@@ -119,7 +119,7 @@ interval(250).subscribe(() => causedBy('telemetry sampler', () => fleet.applyTel
 track: signalMethod<Position>((position) => causedBy('track position', () => patchState(store, { position }))),
 ```
 
-It nests like a method call: inside a method, it comes after the method (`fleet.load > cache refill`). `list_entries`' `cause` filter finds the changes it labels by the label's exact text. Called outside any method or event, such as in an `rxMethod` callback or after an `await`, it keeps what whystate would have said without it, and adds the label:
+It nests like a method call: inside a method, it comes after the method (`fleet.load > cache refill`). `list_entries`' `cause` filter finds the changes it labels by the label's exact text. Called outside any method or event, such as in an `rxMethod` callback or after an `await`, it keeps what whystate would have said just before it ran, and adds the label:
 
 - a `patchState` made directly inside it is put down to that store's method calls in flight, as `likely` or `ambiguous`, with the label after them (`fleet.refuel > Api`), and is `exact` with the label alone (`Api`) when that store has none;
 - an event dispatched directly inside it is put down to the calls in flight on any store, likewise (`fleet.refuel > Api > [Fleet] refueled`);
